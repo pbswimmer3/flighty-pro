@@ -39,14 +39,14 @@ Airport list from mwgg/Airports under the MIT License; the notice is in Settings
 Contact: entered in App Store Connect (kept out of this public repo)
 ```
 
-Count: **3159 / 4000 bytes**
+Count: **3135 / 4000 bytes**
 
 ## 2. App Review contact
 
 | Field | Value |
 | --- | --- |
-| First name | Pradyun |
-| Last name | Biswas |
+| First name | entered in App Store Connect (kept out of this public repo) |
+| Last name | entered in App Store Connect (kept out of this public repo) |
 | Phone | entered in App Store Connect (kept out of this public repo) |
 | Email | entered in App Store Connect (kept out of this public repo) |
 | Sign-in required | No |

@@ -1,0 +1,97 @@
+# TEMPORARY end-to-end probe for the TestFlight feedback pipeline.
+# Lives only on branch claude/project-thread-blgh4g; delete with the branch.
+name: Pipeline e2e probe (temporary)
+on:
+  push:
+    branches: [claude/project-thread-blgh4g]
+    paths: [.github/workflows/zz-pipeline-e2e-probe.yml]
+permissions:
+  contents: read
+jobs:
+  secrets-and-webhook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Secret shape check (never prints values)
+        env:
+          S_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          S_ANTHROPIC: ${{ secrets.ANTHROPIC_API_KEY }}
+          S_APPLE: ${{ secrets.APPLE_WEBHOOK_SECRET }}
+          S_KEYID: ${{ secrets.ASC_KEY_ID }}
+          S_ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          S_APPID: ${{ secrets.ASC_APP_ID }}
+          S_RELAY: ${{ secrets.RELAY_URL }}
+          S_PEM: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          for n in ["S_CLAUDE","S_ANTHROPIC","S_APPLE","S_KEYID","S_ISSUER","S_APPID","S_RELAY","S_PEM"]:
+              v = os.environ.get(n, "")
+              if not v:
+                  print(f"{n}: EMPTY"); continue
+              edge = v != v.strip()
+              inner = bool(re.search(r"\s", v.strip())) if n != "S_PEM" else False
+              extra = ""
+              if n == "S_CLAUDE":
+                  extra = f" prefix_ok={v.strip().startswith('sk-ant-oat')}"
+              print(f"{n}: len={len(v)} edge_whitespace={edge} inner_whitespace={inner}{extra}")
+          PY
+      - name: Send bad-signature, signed ping and signed feedback webhooks to the relay
+        env:
+          SECRET: ${{ secrets.APPLE_WEBHOOK_SECRET }}
+          RELAY: https://flightdeck-feedback-relay.pradbiswas.workers.dev
+        run: |
+          zeros=0000000000000000000000000000000000000000000000000000000000000000
+          body='{"data":{"type":"betaFeedbackScreenshotSubmissionCreated","id":"e2e-probe-event","relationships":{"instance":{"data":{"type":"betaFeedbackScreenshotSubmissions","id":"e2e-probe-20261129"}}}}}'
+          echo "--- bad signature (expect 401)"
+          curl -s -w "HTTP %{http_code}\n" -X POST -H "x-apple-signature: hmacsha256=$zeros" --data-binary "$body" "$RELAY"
+          if [ -z "$SECRET" ]; then echo "APPLE_WEBHOOK_SECRET is not a repo secret; cannot sign."; exit 0; fi
+          echo "--- signed ping (expect 200, no dispatch)"
+          ping='{"data":{"type":"webhookPingCreated","id":"e2e-ping"}}'
+          sig=$(printf '%s' "$ping" | openssl dgst -sha256 -hmac "$SECRET" -hex | awk '{print $NF}')
+          curl -s -w "HTTP %{http_code}\n" -X POST -H "x-apple-signature: hmacsha256=$sig" --data-binary "$ping" "$RELAY"
+          echo "--- signed feedback event with a probe id (expect 202 dispatch)"
+          sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$SECRET" -hex | awk '{print $NF}')
+          curl -s -w "HTTP %{http_code}\n" -X POST -H "x-apple-signature: hmacsha256=$sig" --data-binary "$body" "$RELAY"
+
+  dead-token:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Claude with a deliberately dead token
+        id: claude
+        continue-on-error: true
+        uses: anthropics/claude-code-action@acfe7992852970efb4fee683d63d628e3e52df67 # v1
+        with:
+          claude_code_oauth_token: sk-ant-oat01-deliberately-dead-token-for-pipeline-probe
+          github_token: ${{ github.token }}
+          claude_args: |
+            --allowedTools "Read"
+            --max-turns 2
+          prompt: Reply with the word ok.
+      - name: Run the pipeline's own failure classifier on it
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          OUTCOME: ${{ steps.claude.outcome }}
+        run: |
+          echo "claude step outcome: $OUTCOME"
+          echo "execution file: ${EXECUTION_FILE:-<none>}"
+          python3 - <<'PY'
+          import json, os
+          code = "error"
+          try:
+              log = json.load(open(os.environ.get("EXECUTION_FILE") or "", encoding="utf-8"))
+              result = next(m for m in reversed(log if isinstance(log, list) else [log])
+                            if isinstance(m, dict) and m.get("type") == "result")
+              print("result:", {k: result.get(k) for k in ("subtype","is_error","num_turns","total_cost_usd")})
+              if result.get("subtype") == "error_max_turns":
+                  code = "max_turns"
+              elif (result.get("num_turns") or 0) <= 1 and not result.get("total_cost_usd"):
+                  code = "auth"
+          except Exception as e:
+              print("classifier exception:", type(e).__name__, e)
+          print("FAILURE code would be:", code)
+          PY

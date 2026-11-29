@@ -5,10 +5,13 @@ on:
   push:
     branches: [claude/project-thread-blgh4g]
     paths: [.github/workflows/zz-pipeline-e2e-probe.yml]
+  pull_request:
+    paths: [.github/workflows/zz-pipeline-e2e-probe.yml]
 permissions:
   contents: read
 jobs:
   secrets-and-webhook:
+    if: false # already ran once (run 46298782057); don't dispatch again
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -55,6 +58,7 @@ jobs:
           curl -s -w "HTTP %{http_code}\n" -X POST -H "x-apple-signature: hmacsha256=$sig" --data-binary "$body" "$RELAY"
 
   dead-token:
+    if: github.event_name == 'pull_request' # claude-code-action refuses push events
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

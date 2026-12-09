@@ -1,40 +1,35 @@
 # FlightDeck
 My personal flight tracker for iPhone, built without a Mac.
-**Now:** New UI and a full App Store kit are ready in a pull request. Nothing is live yet.
-**Next:** Pick the store name: reply "Overwing" or name another. ~2 min
-Updated 2026-11-11
+**Now:** Everything Claude can do for the App Store is done; submitting is App Store Connect form-filling only you can do.
+**Next:** Follow [submit-checklist.md](docs/store/submit-checklist.md). ~35 min
+Updated 2026-12-09
 
 ## Needs you
-- [ ] **Pick the App Store name**: "FlightDeck - Flight Tracker" is taken by another app. ~2 min
-  1. Read section 2 of [store-review.md](docs/store/store-review.md) (3 ranked options)
-  2. Reply with your pick (recommended: "Overwing: Flight Tracker")
-- [ ] **Look at the new screens and store cards**: they are rendered from the cloud simulator. ~5 min
-  1. Open [contact-sheet.png](docs/store/contact-sheet.png)
-  2. Good looks like: no screen looks broken, text is readable
-- [ ] **Merge the pull request**: merging uploads a new TestFlight build for you. ~2 min
-  1. Open the "App Store prep" pull request on GitHub and press Merge
-  2. Install the new build from TestFlight and tap through each tab
-- [ ] **Fill in the contact details**: Apple needs a name, phone and email for review. ~5 min
-  1. Open [review-notes.md](docs/store/review-notes.md) and replace each `<<OWNER: …>>`
+- [ ] **Submit to App Store review**: 9 steps in App Store Connect. ~35 min
+  1. Open [submit-checklist.md](docs/store/submit-checklist.md) and work top to bottom
+  2. Good looks like: version 1.0 shows "Waiting for Review"
+- [ ] **Send the Friends TestFlight link** to dad and friends. ~5 min
 
 ## Later
-- [ ] **Host the privacy policy**: the app links to pbswimmer3.github.io/flighty-pro/privacy. ~10 min
-- [ ] **Open outside testing**: Claude can make the public link and send build 6+ to Apple once you say go. ~5 min
+- [ ] **Revoke the Codemagic token pasted into chat on 2026-10-29**, if not done. ~3 min
+- [ ] **Add a Codemagic token to the cloud environment** so Claude can check builds. ~5 min
 
 ## What changed
-- ✅ **Every screen reworked.** Welcome sheet, "sample" labels, bigger-text support, VoiceOver labels, new icon.
-- ✅ **Compiles and runs.** Codemagic built it and captured 9 screens with no errors.
-- ✅ **App Store kit.** 8 screenshot cards (2 sizes), listing copy, review notes, privacy answers, support page.
-- ✅ **Privacy manifest and Acknowledgements screen added.** Both are Apple requirements.
-- ⚠️ **Not tried on your phone yet.**
+- ✅ **2026-12-09 · Store kit PR merged.** No TestFlight feedback PRs were open; all feedback issues are closed.
+- ✅ **2026-11-29 · Store kit final check.** Old name gone from the listing, counts recomputed by script, all 8 screenshot cards approved, privacy answers re-checked against the code, reviewer names out of the public repo.
+- ✅ **2026-11-23 · TestFlight feedback pipeline 1.0.0** merged.
+- ✅ **2026-11-11 · New UI, App Store kit, rename to Flight Dash** merged; build 6 approved for outside testers.
 
 ## Decisions
 - **2026-11-11 · iPhone-only for version 1** _(auto)_
   - Why: no layout was checked on iPad; reviewers test there.
   - Undo: TARGETED_DEVICE_FAMILY back to "1,2" in the Xcode project.
-- **2026-11-11 · Recommended renaming to "Overwing: Flight Tracker"** _(auto)_
-  - Why: the FlightDeck name is taken on the store.
-  - Undo: pick another name; the copy says which fields to change.
+- **2026-11-11 · Store name "Flight Dash: Flight Tracker"** _(Prad)_
+  - Why: "FlightDeck - Flight Tracker" is taken on the store.
+  - Undo: change the name in App Store Connect and listing.md.
+- **2026-11-29 · Ship all 8 screenshot cards; recommend manual release** _(auto)_
+  - Why: cards 7 and 8 show real traffic and a seeded delay history; manual release lets you pick the day.
+  - Undo: delete cards 7–8 in App Store Connect; switch release option.
 - **2026-11-11 · Work happens on a branch, not main** _(auto)_
   - Why: every push to main uploads a TestFlight build.
   - Undo: merge or close the pull request.

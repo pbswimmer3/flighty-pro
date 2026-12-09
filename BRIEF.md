@@ -2,13 +2,12 @@
 My personal flight tracker for iPhone, built without a Mac.
 **Now:** Everything Claude can do for the App Store is done; submitting is App Store Connect form-filling only you can do.
 **Next:** Follow [submit-checklist.md](docs/store/submit-checklist.md). ~35 min
-Updated 2026-11-29
+Updated 2026-12-09
 
 ## Needs you
 - [ ] **Submit to App Store review**: 9 steps in App Store Connect. ~35 min
   1. Open [submit-checklist.md](docs/store/submit-checklist.md) and work top to bottom
   2. Good looks like: version 1.0 shows "Waiting for Review"
-- [ ] **Merge the store-copy pull request**: docs and a script only; merging uploads an identical TestFlight build. ~1 min
 - [ ] **Send the Friends TestFlight link** to dad and friends. ~5 min
 
 ## Later
@@ -16,6 +15,7 @@ Updated 2026-11-29
 - [ ] **Add a Codemagic token to the cloud environment** so Claude can check builds. ~5 min
 
 ## What changed
+- ✅ **2026-12-09 · Store kit PR merged.** No TestFlight feedback PRs were open; all feedback issues are closed.
 - ✅ **2026-11-29 · Store kit final check.** Old name gone from the listing, counts recomputed by script, all 8 screenshot cards approved, privacy answers re-checked against the code, reviewer names out of the public repo.
 - ✅ **2026-11-23 · TestFlight feedback pipeline 1.0.0** merged.
 - ✅ **2026-11-11 · New UI, App Store kit, rename to Flight Dash** merged; build 6 approved for outside testers.

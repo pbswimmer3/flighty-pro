@@ -11,7 +11,7 @@ Everything left before Flight Dash goes to App Review. Written 2026-11-29. Paste
 - [x] Review notes: reviewer contact names moved out of the public repo too (phone and email already were).
 - [x] App code has not changed since 2026-11-11, so build 6 and every later build are the same app.
 
-## Only Prad can do (App Store Connect, about 35 minutes)
+## Only the owner can do (App Store Connect, about 35 minutes)
 
 1. **Phone check, ~5 min.** Install the newest TestFlight build and tap through each tab. Open Settings → Privacy Policy and the support page (https://pbswimmer3.github.io/flight-dash/); both must load. Claude could not reach github.io from the cloud to confirm.
 2. **App Information, ~5 min.** Subtitle; Category Travel, secondary Utilities; Privacy Policy URL; Content Rights: Yes (review-notes.md section 5); Age Rating questionnaire (listing.md table, all lowest → 4+).

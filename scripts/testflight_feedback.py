@@ -772,6 +772,26 @@ def is_protected(path: str) -> bool:
     return any(s in path + "/" if s.endswith("/") else path.endswith(s) for s in PROTECTED_SUFFIXES)
 
 
+# Paths safe to write into a Claude permission rule as they are.
+RULE_PATH = re.compile(r"^[A-Za-z0-9._/-]+$")
+
+
+def fix_guardrails() -> dict:
+    """What the fix job is told it may not edit. The publish job drops these
+    files whatever Claude does; saying so up front makes a fix that needs one
+    stop and ask, instead of opening a PR whose code relies on an edit that
+    never lands (and so can't compile)."""
+    owner = [p for p in (CONFIG.get("protected") or ()) if RULE_PATH.match(p) and ".." not in p]
+    deny = ["Edit(%s)" % (p + "**" if p.endswith("/") else p) for p in owner]
+    deny += ["Edit(**/%s)" % name for name in PROTECTED_NAMES]
+    listed = ", ".join("`%s`" % p for p in owner)
+    note = ("Never edit " + (listed + ", or " if listed else "")
+            + "build, signing or dependency files (package.json and lockfiles, Podfile, project.yml, "
+              "Xcode project files, entitlements, eas.json, app.json, CLAUDE.md): the pipeline drops "
+              "those edits before the pull request opens, so code that relies on one won't compile.")
+    return {"deny": ",".join(deny), "protected": note}
+
+
 def is_allowed(path: str) -> bool:
     if path.startswith('"') or any(ch in path for ch in "*?[\\"):
         return False  # git quotes odd names; refuse rather than guess

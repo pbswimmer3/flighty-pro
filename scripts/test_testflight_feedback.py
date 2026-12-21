@@ -423,6 +423,20 @@ class Config(unittest.TestCase):
         for path in ("FlightDeck/Views/Map.swift", "app/src/screens/Home.tsx", "docs/notes.md"):
             self.assertFalse(tf.is_protected(path), path)
 
+    def test_fix_job_is_told_what_it_may_not_edit(self):
+        config = {"protected": ["packages/core/src/types.ts", "captures/", "odd path/x.ts", "../up"]}
+        with mock.patch.object(tf, "CONFIG", config):
+            guard = tf.fix_guardrails()
+        rules = guard["deny"].split(",")
+        self.assertIn("Edit(packages/core/src/types.ts)", rules)
+        self.assertIn("Edit(captures/**)", rules)
+        self.assertIn("Edit(**/package.json)", rules)
+        self.assertFalse([r for r in rules if "odd path" in r or ".." in r], rules)
+        self.assertIn("`packages/core/src/types.ts`", guard["protected"])
+        self.assertNotIn("\n", guard["protected"])  # a single GITHUB_OUTPUT line
+        with mock.patch.object(tf, "CONFIG", {}):
+            self.assertTrue(tf.fix_guardrails()["protected"].startswith("Never edit build,"))
+
     def test_verify_workflow_is_dispatched_on_the_fix_branch(self):
         github = mock.Mock()
         with mock.patch.object(tf, "VERIFY_WORKFLOW", "ci.yml"):

@@ -136,12 +136,17 @@ jobs:
 
       - name: Claude fixes it
         id: claude
-        uses: anthropics/claude-code-action@acfe7992852970efb4fee683d63d628e3e52df67 # v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         with:
           # Set whichever one you have; the other stays empty.
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ github.token }} # read-only here
+          # `@claude` redos are started by testflight-feedback-followup.yml with the
+          # workflow token, so this run's actor is the github-actions bot, which the
+          # action refuses by default. That workflow already checks the comment is the
+          # repo owner's and starts with "@claude".
+          allowed_bots: github-actions
           claude_args: |
             --allowedTools "${{ steps.cfg.outputs.tools }}"
             --disallowedTools "Bash,WebFetch,WebSearch,Read(.git/**),Read(//proc/**),Read(//home/runner/work/_temp/**)"

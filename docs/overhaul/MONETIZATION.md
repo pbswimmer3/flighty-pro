@@ -38,6 +38,12 @@ is needed for TestFlight users.
 - **Plus:** compare every flight on a US route by its on-time record before booking; backup flights for the
   same route when yours goes wrong. The first three route comparisons are free.
 
+**A weak spot to know about.** Tested on October 2026 (622,354 arrivals held back from the data), a flight's
+own history predicted lateness only 3.5% better than the plain national rate (Brier score 0.15404 against
+0.15969), and most of that came from the airport and time of day. The records are real and useful for
+comparing, but they do not foresee a late flight. The purchase screen says so, and no copy may promise more.
+Backup flights are the more dependable half of Plus.
+
 Plus covers flights within the US only. The purchase screen has to say that before the price.
 
 ## Product

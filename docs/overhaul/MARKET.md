@@ -28,7 +28,7 @@ Sources, dates and links are in research-market.md. Odds are judgement, not a fo
 |---|---|
 | Live traffic around your own flight | Best chance of being noticed, because it films well. Demand unproven |
 | A logbook you own, with real import and export | Small but winnable. Searches for "flight log" and "flight passport" are weak apart from Flighty |
-| Delay odds that show their working | Builds trust. Not a reason people go looking for an app |
+| Delay odds that show their working | Builds trust. Not a reason people go looking for an app, and past records predict lateness only slightly better than the national average |
 | No account, no subscription | A good promise. Many small apps make it and stay unknown |
 
 So the map is the hook, the logbook is the reason to keep it, and the odds tools are what Plus sells.

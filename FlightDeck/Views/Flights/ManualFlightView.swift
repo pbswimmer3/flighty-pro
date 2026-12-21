@@ -85,7 +85,7 @@ struct ManualFlightView: View {
             Text("Flight")
         } footer: {
             if let route, let airline = route.airlineName {
-                Text("\(airline), from the keyless route database.")
+                Text("\(airline), from a community route guess that can be out of date or a different leg.")
             }
         }
     }
@@ -136,6 +136,11 @@ struct ManualFlightView: View {
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .frame(minWidth: 90)
+                // A filled-in code reads as settled fact; the chip and pencil
+                // say it's a field, so a stale prefill can't pass as the answer.
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                 .onChange(of: text.wrappedValue) { _, newValue in
                     // Three letters is the whole format; trimming as they type
                     // beats validating after the fact.
@@ -143,6 +148,10 @@ struct ManualFlightView: View {
                     if cleaned != newValue { text.wrappedValue = String(cleaned.prefix(3)) }
                     else if cleaned.count > 3 { text.wrappedValue = String(cleaned.prefix(3)) }
                 }
+            Image(systemName: "pencil")
+                .font(.footnote)
+                .foregroundStyle(Theme.textSecondary)
+                .accessibilityHidden(true)
         }
     }
 
@@ -157,7 +166,7 @@ struct ManualFlightView: View {
         guard !missing.isEmpty else {
             return route == nil
                 ? "Three-letter IATA codes."
-                : "Prefilled from the route database — it knows the route this flight number usually flies, so check it's the leg you're on."
+                : "Prefilled from a community guess that can be out of date or a different leg. Not your leg? Tap the airport codes to change them."
         }
         // Being explicit beats silently using the phone's timezone and
         // quietly dropping the flight out of the Passport's mileage.

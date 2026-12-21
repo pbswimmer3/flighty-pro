@@ -157,7 +157,7 @@ struct AddFlightView: View {
                                 .scaledFont(15, weight: .bold)
                                 .foregroundStyle(Theme.textPrimary)
                             if let route = lookedUpRoute {
-                                Text("\(route.arrow)\(route.airlineName.map { " · \($0)" } ?? "")")
+                                Text("Last known: \(route.arrow)\(route.airlineName.map { " · \($0)" } ?? "")")
                                     .scaledFont(13, weight: .heavy)
                                     .foregroundStyle(Theme.accent)
                             } else if isLookingUpRoute {
@@ -174,7 +174,7 @@ struct AddFlightView: View {
             } footer: {
                 Text(lookedUpRoute == nil
                      ? "Works for any flight, any date, anywhere — including ones the live feed doesn't carry."
-                     : "Route and airline come from a free community database keyed on flight number. It's the route this number usually flies, so check it matches your leg — everything is editable.")
+                     : "The route is a community guess keyed on flight number. It can be out of date or a different leg of this number. Not your leg? Tap the airport codes to change them.")
             }
         }
     }

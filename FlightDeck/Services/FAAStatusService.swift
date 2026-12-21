@@ -13,6 +13,12 @@ actor FAAStatusService {
     private var cache: (events: [AirportEvent], fetched: Date)?
     private let cacheTTL: TimeInterval = 120
 
+    /// Whether the feed has answered recently. An empty list means "no
+    /// programs" only when it has.
+    var hasAnswered: Bool {
+        cache.map { Date.now.timeIntervalSince($0.fetched) < 10 * 60 } ?? false
+    }
+
     func events(for iata: String) async -> [AirportEvent] {
         let all = await allEvents()
         return all.filter { $0.airportIATA == iata.uppercased() }
@@ -28,7 +34,9 @@ actor FAAStatusService {
         do {
             var request = URLRequest(url: url)
             request.setValue("application/xml", forHTTPHeaderField: "Accept")
-            let (data, _) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            // An error page parses as "no delays anywhere".
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
             let parser = FAAXMLParser()
             let events = parser.parse(data: data)
             cache = (events, .now)

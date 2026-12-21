@@ -117,7 +117,7 @@ struct RouteComparison: Hashable {
     }
 }
 
-private struct RouteComparisonView: View {
+struct RouteComparisonView: View {
     let comparison: RouteComparison
     @State private var byTime = false
 

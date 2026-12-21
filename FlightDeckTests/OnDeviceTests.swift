@@ -78,6 +78,10 @@ final class OnDeviceTests: XCTestCase {
         XCTAssertGreaterThan(bad.probability, 0.4)
         XCTAssertGreaterThan(bad.lateArrival, good.lateArrival)
         XCTAssertGreaterThan(good.confidence, .none)
+        // 90% of these flights land within 15 minutes of early: the window has
+        // to be narrow, not the width of the worst flight on record.
+        XCTAssertLessThan(good.lateArrival.timeIntervalSince(good.earlyArrival), 90 * 60)
+        XCTAssertGreaterThan(good.lateArrival, good.earlyArrival)
         XCTAssertEqual(try XCTUnwrap(good.cancellationRate), 3.0 / 303, accuracy: 0.0001)
     }
 

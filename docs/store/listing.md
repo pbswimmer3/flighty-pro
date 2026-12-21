@@ -241,14 +241,15 @@ Built by `python scripts/make_store_cards.py` from raw captures in `docs/store/r
 
 | # | File | Headline | Line under it | Screen |
 | --- | --- | --- | --- | --- |
-| 1 | `01-your-flight-live.png` | Your flight, live. | Countdown, gates, and a forecast of when you'll land. | Flight page |
-| 2 | `02-every-flight-one-glance.png` | Every flight, one glance. | Delays shown in the airport's own time zone. | Flights tab |
-| 3 | `03-who-is-around-you.png` | See who's around you. | Real aircraft on the map, in the air and on the ground. | Tracking map |
-| 4 | `04-will-you-make-it.png` | Will you make it? | Connections rated from live times, not the schedule. | Connection tab |
-| 5 | `05-passport.png` | A Passport that writes itself. | Miles, hours, airports, countries — from the flights you take. | Passport |
-| 6 | `06-airport-status.png` | Airport status, in plain English. | FAA delays and decoded weather. No key needed. | Airport page |
-| 7 | `07-taxiway.png` | Who's ahead on the taxiway. | Ground traffic on satellite imagery, aircraft by aircraft. | Airport-Wide Traffic (optional) |
-| 8 | `08-every-minute-lost.png` | Every minute lost, counted. | On-time rate and worst delays, the way the DOT counts them. | Delay Tracker (optional) |
+| 1 | `01-your-flight-live.png` | Your flight, live. | Countdown, timeline, and when you'll really land. | Flight page |
+| 2 | `02-who-is-around-you.png` | See who's around you. | Real aircraft on the map, in the air and on the ground. | Tracking map |
+| 3 | `03-add-it-your-way.png` | Add it your way. | Number, boarding pass, calendar or email. No account. | Add Flight |
+| 4 | `04-how-they-did.png` | See how each flight has done. | Every nonstop on a US route, by its on-time record. | Route comparison (Plus after three routes) |
+| 5 | `05-will-you-make-it.png` | Will you make it? | Connections rated from the latest times. | Connection check |
+| 6 | `06-logbook.png` | A logbook that's yours. | Miles, hours and airports. Import and export any time. | Logbook |
+| 7 | `07-airport-status.png` | Airport status, in plain English. | FAA delays and decoded weather. | Airport page |
+| 8 | `08-taxiway.png` | Who's ahead on the taxiway. | Ground traffic on satellite imagery, aircraft by aircraft. | Airport-Wide Traffic |
+| 9 | `09-every-minute-lost.png` | Every minute lost, counted. | On-time rate and worst delays, the way the DOT counts them. | Delay Tracker |
 
 | Set | Folder | Size | ASC slot |
 | --- | --- | --- | --- |

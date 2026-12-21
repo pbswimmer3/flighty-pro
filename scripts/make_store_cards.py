@@ -15,7 +15,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 BRAND = "Flight Dash"
-BUILT = "2026-11-11"  # fixed so output is deterministic
+BUILT = "2026-12-21"  # fixed so output is deterministic
 ROOT = Path(__file__).resolve().parent.parent
 STORE = ROOT / "docs" / "store"
 FONT_PATH = Path(__file__).resolve().parent / "fonts" / "Manrope[wght].ttf"
@@ -30,27 +30,30 @@ ACCENTS = {
     "red": (0xFF, 0x47, 0x4D), "purple": (0xA8, 0x78, 0xFF), "cyan": (0x40, 0xC7, 0xEB),
 }
 DOT = "\u00b7"
-FOOT_DEMO = f"Sample trip shown {DOT} Demo Mode"
+FOOT_DEMO = "Sample trip shown"
 FOOT_LIVE = f"Live data shown {DOT} times and traffic vary"
-FOOT_MIX = f"Sample flight shown with live traffic {DOT} Demo Mode"
+FOOT_MIX = "Sample flight shown with live traffic"
+FOOT_DOT = f"US Bureau of Transportation Statistics {DOT} past year"
 
 # (file, scene, accent, headline, subline, footer)
 CARDS = [
     ("01-your-flight-live", "detail", "orange", "Your flight, live.",
-     "Countdown, gates, and a forecast of when you'll land.", FOOT_DEMO),
-    ("02-every-flight-one-glance", "flights", "blue", "Every flight,|one glance.",
-     "Delays shown in the airport's own time zone.", FOOT_DEMO),
-    ("03-who-is-around-you", "tracking", "cyan", "See who's|around you.",
+     "Countdown, timeline, and when you'll really land.", FOOT_DEMO),
+    ("02-who-is-around-you", "tracking", "cyan", "See who's|around you.",
      "Real aircraft on the map, in the air and on the ground.", FOOT_MIX),
-    ("04-will-you-make-it", "connection", "red", "Will you|make it?",
-     "Connections rated from live times, not the schedule.", FOOT_DEMO),
-    ("05-passport", "passport", "purple", "A Passport that|writes itself.",
-     "Miles, hours, airports, countries \u2014 from the flights you take.", FOOT_DEMO),
-    ("06-airport-status", "airports", "green", "Airport status,|in plain English.",
-     "FAA delays and decoded weather. No key needed.", FOOT_LIVE),
-    ("07-taxiway", "airportTraffic", "cyan", "Who's ahead|on the taxiway.",
+    ("03-add-it-your-way", "add", "blue", "Add it|your way.",
+     "Number, boarding pass, calendar or email. No account.", "Flight search covers the US"),
+    ("04-how-they-did", "compare", "green", "See how each|flight has done.",
+     "Every nonstop on a US route, by its on-time record.", FOOT_DOT),
+    ("05-will-you-make-it", "connection", "red", "Will you|make it?",
+     "Connections rated from the latest times.", FOOT_DEMO),
+    ("06-logbook", "passport", "purple", "A logbook|that's yours.",
+     "Miles, hours and airports. Import and export any time.", FOOT_DEMO),
+    ("07-airport-status", "airports", "green", "Airport status,|in plain English.",
+     "FAA delays and decoded weather.", FOOT_LIVE),
+    ("08-taxiway", "airportTraffic", "cyan", "Who's ahead|on the taxiway.",
      "Ground traffic on satellite imagery, aircraft by aircraft.", FOOT_LIVE),
-    ("08-every-minute-lost", "delays", "orange", "Every minute|lost, counted.",
+    ("09-every-minute-lost", "delays", "orange", "Every minute|lost, counted.",
      "On-time rate and worst delays, the way the DOT counts them.", FOOT_DEMO),
 ]
 

@@ -48,7 +48,7 @@ MIN_OPERATIONS = 8
 
 # The strengths the app uses, repeated here so --evaluate can score them.
 # Must match OnTimeHistory.
-APP_STRENGTHS = (20, 20, 40)  # airport hour, route, flight
+APP_STRENGTHS = (20, 320, 20)  # airport hour, route, flight
 
 
 def month_list(last, count):

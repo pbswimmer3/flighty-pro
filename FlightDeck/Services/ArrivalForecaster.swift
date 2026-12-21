@@ -141,7 +141,7 @@ enum ArrivalForecaster {
         let sample = matches.narrowest
         let stage: ArrivalForecast.Stage = hasDeparted(flight, now: now) ? .inFlight : .beforeDeparture
 
-        let historicalMedian = record.map { Double($0.profile.delay(atPercentile: 50)) }
+        let historicalMedian = record.map { Double($0.profile.delay(atPercentile: 0.5)) }
             ?? sample.map { percentile($0.sortedDelays, 0.5) } ?? 0
         let baseSpread = record.map { spreadMinutes($0.profile) } ?? sample.map(spreadMinutes) ?? defaultSpreadMinutes
 
@@ -275,8 +275,8 @@ enum ArrivalForecaster {
         if stage == .beforeDeparture, let profile = record?.profile {
             // Real arrivals aren't symmetric: a few minutes early at best,
             // hours late at worst.
-            early = max(historicalMedian - Double(profile.delay(atPercentile: 20)), 0) * 60
-            late = max(Double(profile.delay(atPercentile: 80)) - historicalMedian, 0) * 60
+            early = max(historicalMedian - Double(profile.delay(atPercentile: 0.2)), 0) * 60
+            late = max(Double(profile.delay(atPercentile: 0.8)) - historicalMedian, 0) * 60
         }
         let sampleSize = record.flatMap { flights(behind: $0.basis) } ?? sample?.count ?? 0
 
@@ -298,7 +298,9 @@ enum ArrivalForecaster {
 
     private static func hasDeparted(_ flight: Flight, now: Date) -> Bool {
         if flight.actualDeparture != nil { return true }
-        return flight.effectivePhase.isAirborne
+        // The clock passing departure time isn't a departure. Without a word
+        // from the aircraft, the past record is still the best guide there is.
+        return flight.hasLiveInformation && flight.effectivePhase.isAirborne
     }
 
     /// What a live airport program contributes, in minutes and log-odds.
@@ -396,11 +398,11 @@ enum ArrivalForecaster {
     /// the estimate below it.
     private static func shrunkProbability(_ matches: Matches, record: Record?) -> Double {
         var estimate = record.map { 1 - $0.profile.chanceOnTime } ?? baselineDelayRate
-        let shrinkageWeight = record == nil ? shrinkageWeight : recordShrinkageWeight
+        let weight = record == nil ? shrinkageWeight : recordShrinkageWeight
         for tier in matches.tiers {
             let delayed = Double(tier.observations.filter(\.isDelayed).count)
             let n = Double(tier.count)
-            estimate = (delayed + shrinkageWeight * estimate) / (n + shrinkageWeight)
+            estimate = (delayed + weight * estimate) / (n + weight)
         }
         return estimate
     }
@@ -415,7 +417,7 @@ enum ArrivalForecaster {
     }
 
     private static func spreadMinutes(_ profile: DelayProfile) -> Double {
-        let sigma = Double(profile.delay(atPercentile: 75) - profile.delay(atPercentile: 25)) / 1.349
+        let sigma = Double(profile.delay(atPercentile: 0.75) - profile.delay(atPercentile: 0.25)) / 1.349
         return min(max(sigma, 6), 90)
     }
 

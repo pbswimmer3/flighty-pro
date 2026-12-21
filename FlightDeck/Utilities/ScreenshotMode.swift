@@ -12,6 +12,7 @@ import SwiftUI
 enum ScreenshotMode {
 
     enum Scene: String, CaseIterable {
+        case welcome, add, plus, compare
         case flights, odds, detail, tracking, passport, airports, airportTraffic, delays, connection, settings
         // `forecast` is deliberately absent: FlightDetailView has no scroll
         // anchor for the forecast card, and adding one means editing a view.
@@ -23,6 +24,7 @@ enum ScreenshotMode {
             case .passport: 1
             case .odds: 3
             case .settings: 4
+            case .welcome, .add, .plus, .compare: nil
             case .connection, .detail, .tracking, .airports, .airportTraffic, .delays: nil
             }
         }
@@ -37,7 +39,7 @@ enum ScreenshotMode {
 
     static var isActive: Bool { scene != nil }
 
-    /// Scenes that read the Passport stats get ~10 extra past flights.
+    /// Scenes that read the logbook totals get ~10 extra past flights.
     static var seedsPastFlights: Bool { scene == .passport || scene == .delays }
 
     /// Call right after the store is built. In-memory only, screenshot mode only.
@@ -72,6 +74,15 @@ struct ScreenshotRoot: View {
                 if let a = AirportDatabase.shared.airport(iata: "JFK") { AirportTrafficView(airport: a) }
             case .connection:
                 ConnectionView()
+            case .compare:
+                if let route = RouteComparison(from: "SFO", to: "JFK") { RouteComparisonView(comparison: route) }
+            // These bring their own navigation bar, so they stand as sheets do.
+            case .welcome:
+                Color.clear.sheet(isPresented: .constant(true)) { WelcomeView() }
+            case .add:
+                Color.clear.sheet(isPresented: .constant(true)) { AddFlightView() }
+            case .plus:
+                Color.clear.sheet(isPresented: .constant(true)) { PlusView() }
             case .delays:
                 DelayTrackerView(stats: store.passport())
             default:

@@ -63,7 +63,7 @@ struct FlightDraft: Equatable {
         let code = airlineCode.uppercased()
         let airline = AirlineDirectory.airline(iata: code)
         var flight = Flight(
-            airlineName: airlineName ?? airline?.name ?? code,
+            airlineName: airline?.name ?? airlineName ?? code,
             airlineCode: code,
             flightNumber: flightNumber,
             callSign: callSign ?? AirlineDirectory.callsign(airlineCode: operatedBy ?? code, number: flightNumber),

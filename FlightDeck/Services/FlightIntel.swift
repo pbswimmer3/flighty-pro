@@ -61,10 +61,18 @@ enum FlightIntel {
             }
         }
 
+        var unanswered: [String] = []
+        if origin?.isUS == true || destination?.isUS == true, !(await FAAStatusService.shared.hasAnswered) {
+            unanswered.append("FAA airport status")
+        }
+
         // 3) IFR/LIFR weather at either end.
         for airport in [origin, destination].compactMap({ $0 }) {
-            if let metar = await WeatherService.shared.metar(for: airport),
-               ["IFR", "LIFR"].contains((metar.fltCat ?? "").uppercased()) {
+            guard let metar = await WeatherService.shared.metar(for: airport) else {
+                unanswered.append("weather at \(airport.iata)")
+                continue
+            }
+            if ["IFR", "LIFR"].contains((metar.fltCat ?? "").uppercased()) {
                 var detail = "Low visibility/ceilings (\(metar.fltCat ?? "IFR") conditions)"
                 if let wx = metar.conditionsSummary { detail += " — \(wx)" }
                 detail += ". Expect reduced arrival rates."
@@ -85,12 +93,20 @@ enum FlightIntel {
                 detail: "Times shown reflect the latest estimates."))
         }
 
-        if signals.isEmpty {
+        if signals.isEmpty, !unanswered.isEmpty {
+            signals.append(IntelSignal(
+                severity: .info,
+                icon: "questionmark.circle.fill",
+                title: "Couldn't check everything",
+                detail: "No answer for \(unanswered.formatted(.list(type: .and)))."))
+        } else if signals.isEmpty {
             signals.append(IntelSignal(
                 severity: .info,
                 icon: "checkmark.seal.fill",
                 title: "Nothing flagged right now",
-                detail: "No FAA delay program and no low visibility reported at either airport."))
+                detail: origin?.isUS == true || destination?.isUS == true
+                    ? "No FAA delay program and no low visibility reported at either airport."
+                    : "No low visibility reported at either airport."))
         }
         return signals
     }

@@ -46,17 +46,22 @@ final class OnTimeHistory: @unchecked Sendable {
     }
 
     /// How many flights' worth of the broader level each narrower one is mixed
-    /// with. Scored by holding out Oct 2026 (622,354 arrivals; `--evaluate` in
-    /// the build script). Brier score of "15+ late", lower is better:
-    /// national rate 0.15969, + airport hour 0.15567 (2.5% better),
-    /// + route 0.15453 (3.2%), + flight number 0.15404 (3.5%). The flight
-    /// number adds little over the route, so it is held back harder.
+    /// with. Scored by predicting one month from the other eleven (Oct, Jul,
+    /// Jan and Apr 2026; `--evaluate` in the build script repeats part of it).
+    /// Brier score of "15+ late" against the plain national rate, mean of the
+    /// four months: airport hour 3.7% better, + route 3.4%, + flight number
+    /// 5.8%. In Oct alone: national 0.15926, airport hour 0.15391, + route
+    /// 0.15464, + flight 0.15403. So route history adds nothing by itself,
+    /// which is why it is held back hard (it loses the time of day), and the
+    /// flight number adds a little, in some months none.
     static let airportStrength = 20.0
-    static let routeStrength = 20.0
-    static let flightStrength = 40.0
+    static let routeStrength = 320.0
+    static let flightStrength = 20.0
 
-    /// Fewer past flights than this is not worth naming as the basis.
+    /// Fewer past flights than this is not worth naming as the basis. A route
+    /// needs more, because at its strength a handful barely move the answer.
     static let minimumEvidence = 8
+    static let minimumRouteEvidence = 90
 
     /// Nil only if the database did not ship or will not open.
     static let shared: OnTimeHistory? = Bundle.main.url(forResource: "ontime", withExtension: "sqlite")
@@ -148,11 +153,12 @@ final class OnTimeHistory: @unchecked Sendable {
         guard var estimate = seasonal ?? record("SELECT outcomes FROM national") else { return nil }
         var basis = Basis.national
 
-        func narrow(to evidence: DelayProfile?, strength: Double, as name: (Int) -> Basis) {
+        func narrow(to evidence: DelayProfile?, strength: Double, atLeast: Int = OnTimeHistory.minimumEvidence,
+                    as name: (Int) -> Basis) {
             guard let evidence, evidence.total > 0 else { return }
             estimate = evidence.blended(with: estimate, strength: strength)
             let count = Int(evidence.total)
-            if count >= Self.minimumEvidence { basis = name(count) }
+            if count >= atLeast { basis = name(count) }
         }
 
         let anyHour = "SELECT outcomes FROM slot WHERE origin = ?"
@@ -167,7 +173,8 @@ final class OnTimeHistory: @unchecked Sendable {
         let everyone = "SELECT outcomes FROM route WHERE origin = ? AND destination = ?"
         let ends: [Value] = [.text(origin), .text(destination)]
         let own = airline.flatMap { record(everyone + " AND airline = ?", ends + [.text($0)]) }
-        narrow(to: own ?? record(everyone, ends), strength: Self.routeStrength, as: Basis.route)
+        narrow(to: own ?? record(everyone, ends), strength: Self.routeStrength,
+               atLeast: Self.minimumRouteEvidence, as: Basis.route)
 
         if let airline, let number = number.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }) {
             let leg = record("SELECT outcomes FROM flight WHERE airline = ? AND number = ? "

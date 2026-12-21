@@ -63,13 +63,19 @@ final class OnTimeHistory: @unchecked Sendable {
     static let minimumEvidence = 8
     static let minimumRouteEvidence = 90
 
-    /// Nil only if the database did not ship or will not open.
-    static let shared: OnTimeHistory? = Bundle.main.url(forResource: "ontime", withExtension: "sqlite")
-        .flatMap { OnTimeHistory(url: $0) }
+    /// The bundled records. If they did not ship or will not open, every
+    /// lookup comes back empty, so callers need no special case.
+    static let shared: OnTimeHistory = Bundle.main.url(forResource: "ontime", withExtension: "sqlite")
+        .flatMap { OnTimeHistory(url: $0) } ?? OnTimeHistory()
 
-    private let database: OpaquePointer
+    private let database: OpaquePointer?
     /// One connection serves every thread, one query at a time.
     private let lock = NSLock()
+
+    /// No records at all.
+    private init() {
+        database = nil
+    }
 
     /// Nil if the file is missing or is not this database. Damage found later
     /// shows up as empty results.
@@ -245,6 +251,7 @@ final class OnTimeHistory: @unchecked Sendable {
     /// Runs one query. Any error gives no rows at all, so a damaged file never
     /// yields a partial answer.
     private func rows<Row>(_ sql: String, _ values: [Value] = [], read: (OpaquePointer) -> Row?) -> [Row] {
+        guard let database else { return [] }
         lock.lock()
         defer { lock.unlock() }
 

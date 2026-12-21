@@ -6,7 +6,9 @@ import XCTest
 final class OnTimeHistoryTests: XCTestCase {
 
     private func bundled() throws -> OnTimeHistory {
-        try XCTUnwrap(OnTimeHistory.shared, "ontime.sqlite is not in the app bundle")
+        let history = OnTimeHistory.shared
+        XCTAssertFalse(history.coverage.isEmpty, "ontime.sqlite is not in the app bundle")
+        return history
     }
 
     // MARK: - Lookups

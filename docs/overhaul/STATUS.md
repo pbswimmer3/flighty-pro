@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-21 15:42 · Branch `overhaul/app-store` · Starting commit `e0e15fd`
+Updated: 2026-12-21 15:46 · Branch `overhaul/app-store` · Starting commit `e0e15fd`
 
 **Phase:** 5 of 7, Build. The code for the new version is written. **It has never been compiled or run.**
 
@@ -12,12 +12,13 @@ through the queue on 2026-12-21.
 - Research, PLAN.md, MARKET.md, MONETIZATION.md, HUMAN_ACTIONS.md, docs/live-service.md
 - Code: flights without a key, imports, one add/edit form, widgets, Live Activity, background refresh,
   links, Odds tab, backup flights, Plus purchase, logbook CSV, credits, light and dark
+- US on-time records bundled: 12 months to October 2026, 62,507 flights, 4.4 MB; October recounted from the
+  source and matches
 - Unit tests, a fresh-install walk-through, a purchase test and an accessibility audit: written, not run
 - Store text rewritten and within Apple's limits
 
 **Running**
 - In the queue: first compile of the new version, measurements of the original, then the unit tests
-- Helper: last checks on the bundled US on-time records
 
 **Next**
 1. Fix what the compiler and tests find, commit in small steps

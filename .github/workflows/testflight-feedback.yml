@@ -132,6 +132,12 @@ jobs:
           print("skill=" + (("Before changing code, read `%s`. It explains the architecture and the invariants that are easy to break." % skill)
                             if skill else "Before changing code, read CLAUDE.md and README.md if they exist."))
           print("build=" + one(c.get("build_note") or "You cannot build or run the app here. A check runs on the pull request, so re-read every edit for correctness: types, optionals, imports, exhaustive switches."))
+          import sys
+          sys.path.insert(0, "scripts")
+          import testflight_feedback as tf
+          guard = tf.fix_guardrails()
+          print("deny=" + guard["deny"])
+          print("protected=" + guard["protected"])
           PY
 
       - name: Claude fixes it
@@ -149,7 +155,7 @@ jobs:
           allowed_bots: github-actions
           claude_args: |
             --allowedTools "${{ steps.cfg.outputs.tools }}"
-            --disallowedTools "Bash,WebFetch,WebSearch,Read(.git/**),Read(//proc/**),Read(//home/runner/work/_temp/**)"
+            --disallowedTools "Bash,WebFetch,WebSearch,Read(.git/**),Read(//proc/**),Read(//home/runner/work/_temp/**),${{ steps.cfg.outputs.deny }}"
             --max-turns 80
           prompt: |
             You are fixing a problem reported through TestFlight for
@@ -182,6 +188,7 @@ jobs:
             2. Make the smallest change that fixes it, matching the surrounding
                style and comment density. You can only edit files under
                ${{ steps.cfg.outputs.folders }}.
+               ${{ steps.cfg.outputs.protected }}
             3. ${{ steps.cfg.outputs.build }}
             4. Write `.testflight-feedback/${{ matrix.item.id }}/SUMMARY.md`.
                First line: a pull-request title, at most 70 characters, no
@@ -194,6 +201,12 @@ jobs:
             change no code. Write SUMMARY.md explaining what you found and
             ask one specific question the developer can answer in a sentence;
             it will be posted on the issue.
+
+            If the fix can't be made without changing a file you may not edit
+            (a new field in a shared type, a dependency, a build or signing
+            setting), change no code either. Write SUMMARY.md naming the file
+            and the exact change it needs, and ask the developer to make that
+            change and then reply with a comment starting `@claude`.
 
       - name: Package the change for the publish job
         run: |

@@ -1,29 +1,34 @@
 import SwiftUI
 
-/// Central design tokens for the Flighty-style dark look:
-/// near-black background, elevated dark cards, saturated status colors,
-/// heavy rounded type for airport codes.
+/// Central design tokens. Colours live in `Palette`, which the widgets share;
+/// views use the names here.
+///
+/// The look is the app's own: ink on paper in light mode, instrument lights on
+/// navy in dark, condensed signage type for airport codes, and the dashed
+/// route (`DashBar`) as the one recurring mark.
 enum Theme {
     // MARK: Colors
 
-    static let background = Color(red: 0.043, green: 0.043, blue: 0.059)   // #0B0B0F
-    static let card = Color(red: 0.098, green: 0.098, blue: 0.122)         // #19191F
-    static let cardElevated = Color(red: 0.137, green: 0.137, blue: 0.169) // #232330
-    static let separator = Color.white.opacity(0.08)
+    static let background = Palette.background
+    static let card = Palette.card
+    static let cardElevated = Palette.cardElevated
+    static let separator = Palette.separator
+    static let track = Palette.track
 
-    static let accent = Color(red: 0.30, green: 0.56, blue: 1.0)           // primary accent
-    static let textPrimary = Color.white
-    static let textSecondary = Color.white.opacity(0.55)
-    static let textTertiary = Color.white.opacity(0.48)
+    static let accent = Palette.accent
+    static let onAccent = Palette.onAccent
+    static let textPrimary = Palette.textPrimary
+    static let textSecondary = Palette.textSecondary
+    static let textTertiary = Palette.textTertiary
 
-    static let green = Color(red: 0.20, green: 0.84, blue: 0.50)
-    static let orange = Color(red: 1.00, green: 0.62, blue: 0.15)
-    static let red = Color(red: 1.00, green: 0.28, blue: 0.30)
-    static let purple = Color(red: 0.66, green: 0.47, blue: 1.00)
-    static let cyan = Color(red: 0.25, green: 0.78, blue: 0.92)
+    static let green = Palette.green
+    static let orange = Palette.orange
+    static let red = Palette.red
+    static let purple = Palette.purple
+    static let cyan = Palette.cyan
 
-    /// Semantic colour for anything generated rather than real — Demo Mode
-    /// banners, "Sample" badges, the simulated-history warning.
+    /// Semantic colour for anything generated rather than real: the sample
+    /// trip, "Sample" badges, the simulated-history warning.
     static let sample = purple
 
     // MARK: Corner radii
@@ -34,17 +39,6 @@ enum Theme {
     static let radiusInner: CGFloat = 12
     /// Chips, legends and small overlays.
     static let radiusChip: CGFloat = 10
-
-    // MARK: Typography
-
-    /// Big bold airport codes, e.g. "SFO → JFK"
-    static func codeFont(_ size: CGFloat) -> Font {
-        .system(size: size, weight: .heavy, design: .rounded)
-    }
-
-    static func monoFont(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
-    }
 }
 
 // MARK: - Card container
@@ -111,9 +105,15 @@ struct ScaledSystemFont: ViewModifier {
 }
 
 extension View {
+    /// Airport codes and other headline numerals: condensed and heavy, like the
+    /// boards they are read from.
+    func signageFont(_ size: CGFloat, relativeTo style: Font.TextStyle = .title) -> some View {
+        scaledFont(size, weight: .heavy, relativeTo: style).fontWidth(.condensed)
+    }
+
     func scaledFont(_ size: CGFloat,
                     weight: Font.Weight = .regular,
-                    design: Font.Design = .rounded,
+                    design: Font.Design = .default,
                     relativeTo style: Font.TextStyle = .body) -> some View {
         modifier(ScaledSystemFont(size: size, weight: weight, design: design, relativeTo: style))
     }

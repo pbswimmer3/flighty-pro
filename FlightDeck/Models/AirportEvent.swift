@@ -38,7 +38,7 @@ struct AirportEvent: Identifiable, Hashable {
         }
     }
 
-    /// Plain-English one-liner in the spirit of Flighty's Airport Intelligence.
+    /// Plain-English one-liner for the airport page.
     var summary: String {
         var s: String
         switch kind {

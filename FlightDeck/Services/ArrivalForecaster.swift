@@ -55,8 +55,8 @@ struct ArrivalForecast {
     var factors: [Factor]
     /// Share of matched historical flights that arrived on time.
     var historicalOnTimeRate: Double?
-    /// True when Demo Mode's synthetic history is doing the talking.
-    var usesSimulatedHistory: Bool
+    /// How often flights like this one were cancelled, when the record says.
+    var cancellationRate: Double?
     var stage: Stage
 
     var percentText: String { "\(Int((probability * 100).rounded()))%" }
@@ -84,13 +84,13 @@ struct ForecastContext {
     var destinationIsIFR: Bool = false
 }
 
-/// Turns 60 days of punctuality history plus live conditions into an arrival
-/// forecast.
+/// Turns the punctuality record plus live conditions into an arrival forecast.
 ///
 /// The model is deliberately simple and inspectable rather than a black box:
 ///
-/// 1. **Hierarchical shrinkage** for the probability. Start from a published
-///    baseline delay rate, then refine it with progressively narrower slices of
+/// 1. **Hierarchical shrinkage** for the probability. Start from what the US
+///    government recorded for this flight over the last year (`OnTimeHistory`),
+///    or a national average where there is no record, then refine it with progressively narrower slices of
 ///    history — origin airport, then that airline at that airport, then the
 ///    route, then that airline on that route, then that time of day — each
 ///    pulled toward the tier below it in proportion to how little data it has.
@@ -112,6 +112,10 @@ enum ArrivalForecaster {
     /// means history has to work harder to move the estimate.
     private static let shrinkageWeight = 5.0
 
+    /// The bundled record already covers a year of flights, so a handful of
+    /// observations on top of it should only nudge it.
+    private static let recordShrinkageWeight = 30.0
+
     /// Spread of arrival delays assumed when history is too thin to measure it.
     private static let defaultSpreadMinutes = 22.0
 
@@ -121,10 +125,13 @@ enum ArrivalForecaster {
 
     // MARK: - Entry point
 
+    typealias Record = (profile: DelayProfile, basis: OnTimeHistory.Basis)
+
     /// `nil` once the flight is down or cancelled — there's nothing left to
     /// forecast.
     static func forecast(for flight: Flight,
                          history: [DelayObservation],
+                         record: Record? = nil,
                          context: ForecastContext = ForecastContext(),
                          now: Date = .now) -> ArrivalForecast? {
 
@@ -134,8 +141,9 @@ enum ArrivalForecaster {
         let sample = matches.narrowest
         let stage: ArrivalForecast.Stage = hasDeparted(flight, now: now) ? .inFlight : .beforeDeparture
 
-        let historicalMedian = sample.map { percentile($0.sortedDelays, 0.5) } ?? 0
-        let baseSpread = sample.map(spreadMinutes) ?? defaultSpreadMinutes
+        let historicalMedian = record.map { Double($0.profile.delay(atPercentile: 50)) }
+            ?? sample.map { percentile($0.sortedDelays, 0.5) } ?? 0
+        let baseSpread = record.map { spreadMinutes($0.profile) } ?? sample.map(spreadMinutes) ?? defaultSpreadMinutes
 
         // Origin-side and destination-side evidence are kept apart: once the
         // aircraft is in the air, whatever happened at the departure airport is
@@ -217,9 +225,17 @@ enum ArrivalForecaster {
         case .beforeDeparture:
             expectedDelay = historicalMedian + originMinutes + destinationMinutes
             effectiveSpread = baseSpread
-            probability = logistic(logit(shrunkProbability(matches)) + originOdds + destinationOdds)
+            probability = logistic(logit(shrunkProbability(matches, record: record)) + originOdds + destinationOdds)
 
-            if let sample, sample.count >= 3 {
+            if let record {
+                factors.append(.init(
+                    icon: "chart.bar.fill",
+                    label: recordLabel(record, flight: flight),
+                    detail: "\(percent(record.profile.chanceOnTime)) arrived within 15 minutes of schedule. "
+                        + "Half arrived \(lateness(Int(historicalMedian))) or better.",
+                    minutes: Int(historicalMedian.rounded()),
+                    raisesRisk: record.profile.chanceOnTime < 1 - baselineDelayRate))
+            } else if let sample, sample.count >= 3 {
                 factors.append(.init(
                     icon: "chart.bar.fill",
                     label: "\(sample.count) similar flights, last \(DelayObservation.analysisWindowDays) days",
@@ -254,20 +270,29 @@ enum ArrivalForecaster {
 
         let predicted = flight.scheduledArrival.addingTimeInterval(expectedDelay * 60)
         // ±0.8416σ spans the 20th–80th percentile of a normal distribution.
-        let band = 0.8416 * effectiveSpread * 60
+        var early = 0.8416 * effectiveSpread * 60
+        var late = early
+        if stage == .beforeDeparture, let profile = record?.profile {
+            // Real arrivals aren't symmetric: a few minutes early at best,
+            // hours late at worst.
+            early = max(historicalMedian - Double(profile.delay(atPercentile: 20)), 0) * 60
+            late = max(Double(profile.delay(atPercentile: 80)) - historicalMedian, 0) * 60
+        }
+        let sampleSize = record.flatMap { flights(behind: $0.basis) } ?? sample?.count ?? 0
 
         return ArrivalForecast(
             probability: probability,
             expectedDelayMinutes: Int(expectedDelay.rounded()),
             predictedArrival: predicted,
-            earlyArrival: predicted.addingTimeInterval(-band),
-            lateArrival: predicted.addingTimeInterval(band),
-            sampleSize: sample?.count ?? 0,
-            basis: basisText(matches, stage: stage),
-            confidence: confidence(for: sample?.count ?? 0, stage: stage),
+            earlyArrival: predicted.addingTimeInterval(-early),
+            lateArrival: predicted.addingTimeInterval(late),
+            sampleSize: sampleSize,
+            basis: record.map { basisText($0, flight: flight, stage: stage) } ?? basisText(matches, stage: stage),
+            confidence: record.map { confidence(for: $0.basis, stage: stage) }
+                ?? confidence(for: sample?.count ?? 0, stage: stage),
             factors: factors,
-            historicalOnTimeRate: sample.map { 1 - $0.delayRate },
-            usesSimulatedHistory: sample?.hasSimulatedData ?? false,
+            historicalOnTimeRate: record?.profile.chanceOnTime ?? sample.map { 1 - $0.delayRate },
+            cancellationRate: record?.profile.chanceCancelled,
             stage: stage)
     }
 
@@ -323,10 +348,6 @@ enum ArrivalForecaster {
         var sortedDelays: [Double] {
             observations.map { Double($0.arrivalDelayMinutes) }.sorted()
         }
-
-        var hasSimulatedData: Bool {
-            observations.contains(where: { $0.source == .simulated })
-        }
     }
 
     /// The tier ladder, broadest first. Each tier is a subset of an earlier
@@ -373,8 +394,9 @@ enum ArrivalForecaster {
 
     /// Walk the ladder from the global prior upward, each tier shrunk toward
     /// the estimate below it.
-    private static func shrunkProbability(_ matches: Matches) -> Double {
-        var estimate = baselineDelayRate
+    private static func shrunkProbability(_ matches: Matches, record: Record?) -> Double {
+        var estimate = record.map { 1 - $0.profile.chanceOnTime } ?? baselineDelayRate
+        let shrinkageWeight = record == nil ? shrinkageWeight : recordShrinkageWeight
         for tier in matches.tiers {
             let delayed = Double(tier.observations.filter(\.isDelayed).count)
             let n = Double(tier.count)
@@ -392,6 +414,21 @@ enum ArrivalForecaster {
         return min(max(sigma, 6), 90)
     }
 
+    private static func spreadMinutes(_ profile: DelayProfile) -> Double {
+        let sigma = Double(profile.delay(atPercentile: 75) - profile.delay(atPercentile: 25)) / 1.349
+        return min(max(sigma, 6), 90)
+    }
+
+    private static func confidence(for basis: OnTimeHistory.Basis,
+                                   stage: ArrivalForecast.Stage) -> ArrivalForecast.Confidence {
+        if stage == .inFlight { return .high }
+        switch basis {
+        case .flight(let count): return count >= 60 ? .high : .medium
+        case .route: return .medium
+        case .airport, .national: return .low
+        }
+    }
+
     private static func confidence(for sampleSize: Int,
                                    stage: ArrivalForecast.Stage) -> ArrivalForecast.Confidence {
         if stage == .inFlight { return sampleSize >= 5 ? .high : .medium }
@@ -401,6 +438,35 @@ enum ArrivalForecaster {
         case 5..<15: return .medium
         default: return .high
         }
+    }
+
+    private static func flights(behind basis: OnTimeHistory.Basis) -> Int? {
+        switch basis {
+        case .flight(let count), .route(let count), .airport(let count): return count
+        case .national: return nil
+        }
+    }
+
+    // MARK: - Words for the record
+
+    private static func recordLabel(_ record: Record, flight: Flight) -> String {
+        switch record.basis {
+        case .flight(let count): return "\(count.formatted()) past \(flight.displayNumber) flights"
+        case .route(let count): return "\(count.formatted()) past \(flight.originIATA) to \(flight.destinationIATA) flights"
+        case .airport(let count): return "\(count.formatted()) past flights from \(flight.originIATA)"
+        case .national: return "US flights overall"
+        }
+    }
+
+    private static func basisText(_ record: Record, flight: Flight, stage: ArrivalForecast.Stage) -> String {
+        let base = "\(recordLabel(record, flight: flight)), US government records, \(OnTimeHistory.shared.coverage)"
+        return stage == .inFlight ? "\(base), plus the live estimate." : "\(base)."
+    }
+
+    private static func percent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
+
+    private static func lateness(_ minutes: Int) -> String {
+        minutes == 0 ? "on schedule" : minutes < 0 ? "\(-minutes) min early" : "\(minutes) min late"
     }
 
     private static func historyDetail(_ sample: Sample) -> String {
@@ -414,7 +480,7 @@ enum ArrivalForecaster {
         guard let sample = matches.narrowest, sample.count > 0 else {
             return stage == .inFlight
                 ? "Live position and the airline's current estimate."
-                : "No matching history yet — showing the industry baseline until this route builds a record."
+                : "No record for this route yet, so this is the US average. Records cover flights within the US."
         }
         let base = "\(sample.count) \(sample.label) in the last \(DelayObservation.analysisWindowDays) days"
         return stage == .inFlight ? "\(base), plus the live estimate." : "\(base)."

@@ -1,47 +1,25 @@
 import SwiftUI
 
-/// One line at the top of a tab that says the flights on it are samples.
-/// Shown whenever the app is effectively in Demo Mode (toggle on, or no
-/// key), hidden for store screenshots.
+/// One line at the top of a tab saying the flights on it are samples. Shown
+/// only while there are any, and hidden for store screenshots.
 struct DemoBanner: View {
-    @EnvironmentObject private var settings: SettingsStore
-    var text: String
-
-    /// Explicit so other files can pass `text:` — the private
-    /// `@EnvironmentObject` would otherwise make the memberwise init private.
-    init(text: String = "Demo Mode · these flights are samples with made-up times. Airport status, weather and live aircraft are real.") {
-        self.text = text
-    }
-
-    /// Same rule as `SettingsStore.provider`: an empty key means Demo Mode
-    /// even with the toggle off.
-    private var isDemo: Bool { settings.demoMode || settings.aeroDataBoxKey.isEmpty }
+    @EnvironmentObject private var store: FlightStore
+    var text = "These are sample flights with made-up times. They go when you add a real one."
 
     var body: some View {
-        if isDemo && !ScreenshotMode.isActive {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "wand.and.stars")
-                    .scaledFont(12, weight: .bold)
-                    .accessibilityHidden(true)
-                Text(text)
-                    .scaledFont(12, weight: .semibold)
-                    .fixedSize(horizontal: false, vertical: true)
+        if store.showsSamples && !ScreenshotMode.isActive {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "wand.and.stars").accessibilityHidden(true)
+                Text(text).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
+                Button("Remove") { store.removeSamples() }
+                    .fontWeight(.semibold)
+                    .accessibilityLabel("Remove sample flights")
             }
+            .scaledFont(13, weight: .medium)
             .foregroundStyle(Theme.sample)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.sample.opacity(0.12),
-                        in: RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous))
-            .accessibilityElement(children: .combine)
+            .padding(12)
+            .background(Theme.sample.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous))
         }
     }
-}
-
-#Preview {
-    DemoBanner()
-        .padding()
-        .background(Theme.background)
-        .environmentObject(SettingsStore())
 }

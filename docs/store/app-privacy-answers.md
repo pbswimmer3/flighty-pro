@@ -1,6 +1,6 @@
 # Flight Dash: App Privacy answers
 
-What to enter in App Store Connect → App Privacy. Checked against the code at HEAD of `claude/app-store-prep` on 2026-11-11.
+What to enter in App Store Connect → App Privacy. Checked against the code on branch `overhaul/app-store` on 2026-12-21.
 
 ## The answer
 
@@ -18,7 +18,10 @@ Apple counts data as "collected" when it is sent off the device in a way that le
 | No location permission; no `NSLocation…` key, no `CLLocationManager` | grep of `FlightDeck/` and `project.pbxproj` |
 | Notifications are local (`UNUserNotificationCenter`), scheduled on the device; no push token exists | `Services/NotificationService.swift` |
 | Flights stored in `flights.json`, punctuality history in `delay-history.json` (Application Support) | `Stores/FlightStore.swift`, `Stores/DelayHistoryStore.swift` |
-| Settings, favourite airports, alert choices and the AeroDataBox key stored in UserDefaults | `Stores/SettingsStore.swift` |
+| Settings, favourite airports and alert choices stored in UserDefaults; an AeroDataBox key, if one was ever added, in the Keychain | `Stores/SettingsStore.swift` |
+| Boarding passes, photos, calendar events and pasted text are read on the device; only the flight is kept, not the name or booking code | `Import/` |
+| The widget reads the next flights from a Keychain item shared only between the app and its widget | `FlightDashShared/` |
+| Purchases are handled by Apple; the app only asks StoreKit whether Plus is owned | `Stores/PlusStore.swift` |
 | Deleted with Settings → Remove All Flights / Clear Punctuality History, or by deleting the app | `Views/Settings/SettingsView.swift` |
 
 ## Every network request the app makes
@@ -30,9 +33,9 @@ All go straight from the phone to a public service. The developer never sees thi
 | `nasstatus.faa.gov` | nothing beyond the feed request | US airport delay programs and ground stops |
 | `aviationweather.gov` | an airport code | METAR weather |
 | `api.adsb.lol` | an aircraft callsign, or a latitude/longitude and radius around an **airport or the flight's own estimated position** (never the phone's location) | live aircraft positions |
-| `api.adsbdb.com` | an aircraft callsign | route for a callsign |
+| `vrs-standing-data.adsb.lol` | an aircraft callsign | route for a callsign |
 | Apple Maps (MapKit) | map tiles for the area shown | maps; covered by Apple's own policy |
-| `aerodatabox.p.rapidapi.com` | **only if the user adds a key:** flight number, date, and the user's own RapidAPI key | flight schedules and status |
+| `aerodatabox.p.rapidapi.com` | **only for people who added a key in an earlier version:** flight number, date, and the user's own RapidAPI key | flight schedules and status |
 
 Nothing in these requests identifies the user. The only user-provided value that leaves the device, the AeroDataBox key, goes to the user's own account at that service, which is the service the user signed up for.
 

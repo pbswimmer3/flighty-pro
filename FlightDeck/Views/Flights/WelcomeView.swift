@@ -1,13 +1,9 @@
 import SwiftUI
 
-/// The one-time first-run sheet, presented from `MyFlightsView`.
-///
-/// A fresh install opens on a sample trip, and a tester who isn't told so
-/// takes "DL 482, late 14 min" for a real flight. This says what the app does,
-/// that the flights behind it are made up, and the two ways to get real ones —
-/// manual entry (no key needed) and an AeroDataBox key.
+/// The one-time first-run sheet: what the app does, what it can't, and one
+/// button that goes straight to adding a flight.
 struct WelcomeView: View {
-    @Environment(\.dismiss) private var dismiss
+    var onAdd: () -> Void = {}
 
     var body: some View {
         ScrollView {
@@ -21,7 +17,7 @@ struct WelcomeView: View {
                         .scaledFont(28, weight: .heavy)
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Live tracking, arrival forecasts and a lifetime Passport for the flights you take.")
+                    Text("No account and no setup. Add a flight and it's ready.")
                         .scaledFont(15, weight: .medium)
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)
@@ -32,23 +28,25 @@ struct WelcomeView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     featureRow(icon: "airplane",
                                title: "Track your flight",
-                               detail: "Gates, delays, the aircraft on a map, and a countdown to boarding.")
+                               detail: "The aircraft on a map, a countdown to boarding, and when you'll really land.")
                     featureRow(icon: "chart.line.uptrend.xyaxis",
                                title: "See it coming",
-                               detail: "A forecast of how late you'll land, with its reasons shown.")
+                               detail: "How often your flight is late, from US government records.")
                     featureRow(icon: "book.closed.fill",
-                               title: "Keep a Passport",
-                               detail: "Miles, hours, airports and every minute lost to delays, built from your flights.")
+                               title: "Keep a logbook",
+                               detail: "Miles, hours and airports, counted from your flights and kept on this iPhone.")
                 }
 
-                sampleTripCard
+                Text("Gate changes and cancellations come from your airline, so keep its app handy too.")
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.textSecondary)
 
                 Button {
-                    dismiss()
+                    onAdd()
                 } label: {
-                    Text("Explore the sample trip")
+                    Text("Add a Flight")
                         .scaledFont(17, weight: .heavy)
-                        .foregroundStyle(.black)
+                        .foregroundStyle(Theme.onAccent)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(Theme.accent, in: Capsule())
                         .contentShape(Capsule())
@@ -59,7 +57,6 @@ struct WelcomeView: View {
         }
         .background(Theme.background)
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
     }
 
     private func featureRow(icon: String, title: String, detail: String) -> some View {
@@ -81,33 +78,6 @@ struct WelcomeView: View {
             }
             Spacer(minLength: 0)
         }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// Same tint and shape as `DemoBanner`, so the two read as one thing when
-    /// the banner turns up on the Flights tab behind this sheet.
-    private var sampleTripCard: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "wand.and.stars")
-                .scaledFont(14, weight: .bold, design: .default)
-                .foregroundStyle(Theme.sample)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("You're starting with a sample trip")
-                    .scaledFont(14, weight: .bold)
-                    .foregroundStyle(Theme.sample)
-                Text("Demo Mode is on, so the flights you'll see are made up. Airport status, weather and live aircraft are always real. Add your own flights any time with *Add Flight → Add your real flight*; for live lookups by flight number, add a free AeroDataBox key in Settings.")
-                    .scaledFont(13, weight: .medium)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.sample.opacity(0.12),
-                    in: RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

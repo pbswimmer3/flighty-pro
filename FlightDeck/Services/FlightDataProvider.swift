@@ -1,6 +1,6 @@
 import Foundation
 
-enum FlightDataError: LocalizedError {
+enum FlightDataError: LocalizedError, Equatable {
     case notFound
     case missingAPIKey
     case network(String)
@@ -17,13 +17,15 @@ enum FlightDataError: LocalizedError {
     /// flight number didn't turn up this week either, so there was no
     /// timetable to project from.
     case dateOutOfRange
+    /// The bundled timetable covers US domestic flights only.
+    case notInTimetable
 
     var errorDescription: String? {
         switch self {
         case .notFound:
             return "No flight found for that number and date."
         case .missingAPIKey:
-            return "Live lookups need an AeroDataBox API key. Add one in Settings, or use Demo Mode."
+            return "AeroDataBox didn't accept your key. Check it in Settings."
         case .network(let msg):
             return "Network error: \(msg)"
         case .decoding(let excerpt):
@@ -35,6 +37,8 @@ enum FlightDataError: LocalizedError {
             return message
         case .dateOutOfRange:
             return "The live feed doesn't have that date yet, and this flight number didn't turn up in this week's schedule to copy from. Check the number, or add it manually below."
+        case .notInTimetable:
+            return "That number isn't in the built-in timetable, which covers flights within the US. Enter the times from your ticket and Flight Dash will follow it on the day."
         }
     }
 
@@ -42,14 +46,15 @@ enum FlightDataError: LocalizedError {
     /// key or a dropped connection is worth fixing instead.
     var isWorthAddingManually: Bool {
         switch self {
-        case .notFound, .decoding, .service, .dateOutOfRange: return true
+        case .notFound, .decoding, .service, .dateOutOfRange, .notInTimetable: return true
         case .missingAPIKey, .network: return false
         }
     }
 }
 
-/// Abstraction over "where flight schedules/status come from" so the app can
-/// swap between Demo Mode and a real API without any UI changes.
+/// Where flight times and status come from. `OnDeviceProvider` is what every
+/// install uses; `AeroDataBoxProvider` adds gates, delays and cancellations
+/// when there is a key or a hosted service to ask.
 protocol FlightDataProvider {
     /// Look up flights by designator (e.g. "DL 482" or "UA1")
     /// on a given calendar date (interpreted in the departure airport's zone

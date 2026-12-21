@@ -19,7 +19,7 @@ struct PassportView: View {
         return NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 14) {
-                    DemoBanner(text: "Demo Mode · this Passport includes sample flights. Add your own and the numbers are yours.")
+                    DemoBanner(text: "Counted from sample flights. Add your own and the numbers are yours.")
 
                     if scopes.count > 1 {
                         ScopePicker(scopes: scopes, selection: $scope)
@@ -52,7 +52,8 @@ struct PassportView: View {
                 .padding(.bottom, 30)
             }
             .background(Theme.background)
-            .navigationTitle("Passport")
+            .navigationTitle("Logbook")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { LogbookFileMenu() } }
             .navigationDestination(for: Flight.self) { flight in
                 FlightDetailView(flightID: flight.id)
             }
@@ -336,9 +337,9 @@ struct PassportView: View {
 
     private var emptyState: some View {
         ContentUnavailableView {
-            Label("Your Passport is empty", systemImage: "book.closed.fill")
+            Label("Your logbook is empty", systemImage: "book.closed.fill")
         } description: {
-            Text("Every flight you take gets folded in here automatically once it lands — distance, hours in the air, airports, airlines, aircraft and every minute you've lost to delays.")
+            Text("Flights move here by themselves after landing. To bring your history over from another app, export a CSV file there and import it with the menu above.")
         } actions: {
             if scope != .allTime {
                 Button("Show all time") { scope = .allTime }

@@ -1,9 +1,8 @@
 import Foundation
 import SwiftUI
 
-/// A single delay-risk signal for a flight (our lightweight take on
-/// Flighty's ML delay predictions — heuristic, but built from the same
-/// classes of evidence: late inbound aircraft, FAA programs, bad weather).
+/// One thing that could slow a flight down: a late inbound aircraft, an FAA
+/// program, bad weather.
 struct IntelSignal: Identifiable, Hashable {
     enum Severity { case info, caution, warning }
 
@@ -31,7 +30,7 @@ enum FlightIntel {
         let origin = db.airport(iata: flight.originIATA)
         let destination = db.airport(iata: flight.destinationIATA)
 
-        // 1) Late inbound aircraft ("Where's my plane").
+        // 1) Late inbound aircraft.
         if let inbound = flight.inbound, inbound.isDelayed, !flight.effectivePhase.isAirborne,
            !flight.effectivePhase.isComplete {
             signals.append(IntelSignal(
@@ -90,8 +89,8 @@ enum FlightIntel {
             signals.append(IntelSignal(
                 severity: .info,
                 icon: "checkmark.seal.fill",
-                title: "No delay signals",
-                detail: "Inbound aircraft, airport programs, and weather all look clear right now."))
+                title: "Nothing flagged right now",
+                detail: "No FAA delay program and no low visibility reported at either airport."))
         }
         return signals
     }

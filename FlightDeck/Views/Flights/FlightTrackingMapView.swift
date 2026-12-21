@@ -237,6 +237,10 @@ struct FlightTrackingMapView: View {
         .overlay(alignment: .bottomTrailing) { controls }
         .overlay(alignment: .bottom) { bottomPanel }
         .ignoresSafeArea(edges: .bottom)
+        // Maps stay in their night look whatever the phone is set to: the
+        // aircraft and labels are drawn light-on-dark over imagery.
+        .environment(\.colorScheme, .dark)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         .navigationTitle(flight.displayNumber)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -358,7 +362,7 @@ struct FlightTrackingMapView: View {
     /// The flight page normally has the tracker running already; this covers
     /// coming back from the background, where it was deliberately stopped.
     private func startTrackingOwnAircraft() {
-        guard flight.isLiveData, flight.isActive, let callSign = flight.callSign else { return }
+        guard !flight.isSample, flight.isActive, let callSign = flight.callSign else { return }
         tracker.start(callSign: callSign)
     }
 
@@ -371,7 +375,7 @@ struct FlightTrackingMapView: View {
     /// before then, so another leg's aircraft sharing the flight number can't
     /// take over a track that's already locked on.
     private func feedOwnAircraftFromTraffic() {
-        guard flight.isLiveData, flight.isActive, let updated = traffic.lastUpdate else { return }
+        guard !flight.isSample, flight.isActive, let updated = traffic.lastUpdate else { return }
         let candidate: TrafficStore.Track?
         if let hex = tracker.track?.report.hex {
             candidate = traffic.tracks.first { $0.report.hex == hex }
@@ -871,9 +875,9 @@ struct FlightTrackingMapView: View {
             }
             if let speed = track.report.groundSpeedKts { parts.append("\(Int(speed)) kt") }
         } else {
-            // A sample or hand-entered flight has no airframe to find, so the
-            // real traffic around it is around a plane that isn't there.
-            if !flight.isLiveData { parts.append("Not a live flight — placed from the schedule") }
+            // The traffic around it is real either way, so say when the
+            // aircraft in the middle of it isn't being seen.
+            parts.append(flight.isSample ? "Sample flight, placed from its times" : "No signal yet, placed from the schedule")
             parts.append("\(Int(flight.progress(at: .now) * 100))% of the way")
             parts.append("lands \(Fmt.relative(flight.bestArrival))")
         }

@@ -85,6 +85,9 @@ struct LiveTrafficMapView: View {
             .overlay(alignment: .bottomLeading) { legend }
             .overlay(alignment: .bottom) { selectedCard }
         }
+        // Maps stay in their night look whatever the phone is set to: the
+        // aircraft and labels are drawn light-on-dark over imagery.
+        .environment(\.colorScheme, .dark)
         .onAppear { startIfActive() }
         .onDisappear { store.stop() }
         .onChange(of: scenePhase) { _, phase in

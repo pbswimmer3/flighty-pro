@@ -11,7 +11,7 @@ struct FlightCard: View {
         VStack(spacing: 14) {
             header
             routeRow
-            ProgressPlaneBar(progress: flight.progress, activeColor: progressColor)
+            DashBar(progress: flight.progress, duration: flight.duration, color: progressColor)
             timesRow
             // Only while there's still something to count down to. On a flight
             // that's over, "Bags in 0m" is noise.
@@ -54,12 +54,12 @@ struct FlightCard: View {
     private var routeRow: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(flight.originIATA)
-                .scaledFont(34, weight: .heavy)
+                .signageFont(40)
             Image(systemName: "arrow.right")
                 .scaledFont(16, weight: .heavy, design: .default)
                 .foregroundStyle(Theme.textTertiary)
             Text(flight.destinationIATA)
-                .scaledFont(34, weight: .heavy)
+                .signageFont(40)
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 Text(Fmt.dayAndDate(flight.scheduledDeparture,
@@ -132,6 +132,12 @@ struct FlightCard: View {
     /// card says "Taxiing" or "Landing soon" rather than a flat "En Route".
     private var statusInfo: (String, Color) {
         let stage = flight.stage()
+        if !flight.hasLiveInformation {
+            // Nothing has confirmed this flight yet, so claim nothing.
+            return stage == .scheduled || stage == .checkInOpen
+                ? ("Scheduled", Theme.textSecondary)
+                : ("By schedule", Theme.textSecondary)
+        }
         switch stage {
         case .cancelled: return ("Cancelled", Theme.red)
         case .diverted: return ("Diverted", Theme.red)

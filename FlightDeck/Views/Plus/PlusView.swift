@@ -1,0 +1,94 @@
+import SwiftUI
+
+/// The purchase screen. Says what is included, where it works and what it
+/// costs, and closes with one tap.
+struct PlusView: View {
+    @EnvironmentObject private var plus: PlusStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var isBuying = false
+    @State private var message: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("See how your options have done").scaledFont(28, weight: .bold)
+                    row("list.number", "Compare every flight on a route", "Side by side: how often each arrived on time and how often it was cancelled, over the past year.")
+                    row("arrow.triangle.swap", "See your backups", "The next flights on your route, ready if yours goes wrong. Works offline.")
+                    Text("Past records are a guide, not a promise. Weather and the time of day matter more than the flight number.")
+                        .scaledFont(14).foregroundStyle(Theme.textSecondary)
+                    Text("Covers flights within the US, using US government records. Everything else in Flight Dash stays free.")
+                        .scaledFont(14).foregroundStyle(Theme.textSecondary)
+                    if plus.isUnlocked {
+                        Label("You have Plus. Thank you.", systemImage: "checkmark.circle.fill")
+                            .scaledFont(17, weight: .semibold).foregroundStyle(Theme.green)
+                    } else {
+                        purchase
+                    }
+                    if let message { Text(message).scaledFont(14).accessibilityAddTraits(.updatesFrequently) }
+                    HStack(spacing: 20) {
+                        Link("Privacy", destination: Self.privacy)
+                        Link("Terms", destination: Self.terms)
+                    }
+                    .scaledFont(14)
+                }
+                .padding(24)
+            }
+            .background(Theme.background)
+            .navigationTitle("Flight Dash Plus")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
+            .task { await plus.loadProduct() }
+        }
+    }
+
+    @ViewBuilder
+    private var purchase: some View {
+        if let product = plus.product {
+            Button { Task { await buy() } } label: {
+                Text(isBuying ? "One moment…" : "Buy for \(product.displayPrice)")
+                    .scaledFont(17, weight: .semibold)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .foregroundStyle(Theme.onAccent)
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(.plain)
+            .disabled(isBuying)
+            Text("One payment. Not a subscription. Shared with your Family Sharing group.")
+                .scaledFont(14).foregroundStyle(Theme.textSecondary)
+        } else if plus.isLoading {
+            ProgressView("Checking the price")
+        } else {
+            Text("The App Store can't be reached right now.").scaledFont(15)
+            Button("Try Again") { Task { await plus.loadProduct() } }
+        }
+        Button("Restore Purchase") {
+            Task { message = await plus.restore() ? nil : "No earlier purchase was found for this Apple Account." }
+        }
+        .frame(minHeight: 44)
+    }
+
+    private func row(_ icon: String, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: icon).scaledFont(20).foregroundStyle(Theme.accent).frame(width: 28).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).scaledFont(17, weight: .semibold)
+                Text(detail).scaledFont(15).foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func buy() async {
+        isBuying = true
+        defer { isBuying = false }
+        switch await plus.buy() {
+        case .bought, .cancelled: message = nil
+        case .pending: message = "Waiting for approval. Plus turns on by itself once it's approved."
+        case .failed(let reason): message = reason
+        }
+    }
+
+    static let privacy = URL(string: "https://pbswimmer3.github.io/flight-dash/privacy/")!
+    static let terms = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
+}

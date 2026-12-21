@@ -20,31 +20,30 @@ struct ConnectionView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    DemoBanner()
-                    if store.flights.count < 2 {
-                        emptyState
-                    } else {
-                        detectedSection
-                        pickerCard
-                        if let assessment {
-                            if assessment.inbound.destinationIATA == assessment.outbound.originIATA {
-                                AssessmentCard(assessment: assessment)
-                            } else {
-                                mismatchWarning
-                            }
+        ScrollView {
+            VStack(spacing: 14) {
+                DemoBanner()
+                if store.flights.count < 2 {
+                    emptyState
+                } else {
+                    detectedSection
+                    pickerCard
+                    if let assessment {
+                        if assessment.inbound.destinationIATA == assessment.outbound.originIATA {
+                            AssessmentCard(assessment: assessment)
+                        } else {
+                            mismatchWarning
                         }
                     }
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 24)
             }
-            .background(Theme.background)
-            .navigationTitle("Connection")
-            .onAppear(perform: autoSelect)
+            .padding(.horizontal)
+            .padding(.bottom, 24)
         }
+        .background(Theme.background)
+        .navigationTitle("Connection")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: autoSelect)
     }
 
     /// Preselect the first detected connection so the tab is useful instantly.

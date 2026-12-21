@@ -1,7 +1,7 @@
 import Foundation
 
 /// Time/date formatting helpers. Flight times are always rendered in the
-/// *airport's* local timezone (like Flighty), not the phone's.
+/// *airport's* local timezone, not the phone's.
 enum Fmt {
 
     static func time(_ date: Date, tz: TimeZone?) -> String {

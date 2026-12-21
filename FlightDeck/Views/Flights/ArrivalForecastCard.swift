@@ -25,8 +25,6 @@ struct ArrivalForecastCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            // The disclaimer comes before the claim, not after the 42 pt number.
-            if forecast.usesSimulatedHistory { simulatedWarning }
             gauge
             arrivalRow
             confidenceRow
@@ -76,7 +74,7 @@ struct ArrivalForecastCard: View {
 
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.09))
+                        Capsule().fill(Theme.track)
                         Capsule().fill(tint)
                             .frame(width: max(geo.size.width * forecast.probability, 4))
                     }
@@ -188,22 +186,5 @@ struct ArrivalForecastCard: View {
         showingFactors
             ? "Hide what's driving this"
             : "Show what's driving this, \(forecast.factors.count) factors"
-    }
-
-    private var simulatedWarning: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "testtube.2")
-                .scaledFont(12, weight: .bold, design: .default)
-                .foregroundStyle(Theme.sample)
-                .accessibilityHidden(true)
-            Text("Demo Mode: this forecast is built from generated history, not real flights. With an AeroDataBox key it uses actual past performance.")
-                .scaledFont(11, weight: .medium)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.sample.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous))
     }
 }

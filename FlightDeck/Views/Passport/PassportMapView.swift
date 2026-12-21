@@ -74,6 +74,9 @@ struct PassportMapView: View {
                             showsTraffic: false))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Map of \(stats.airports.count) airports and \(stats.routes.count) routes you've flown")
+        // Maps stay in their night look whatever the phone is set to: the
+        // aircraft and labels are drawn light-on-dark over imagery.
+        .environment(\.colorScheme, .dark)
         .onAppear { camera = .automatic }
     }
 }
@@ -92,7 +95,7 @@ struct PassportMapCard: View {
                 .overlay(alignment: .topTrailing) {
                     Text("Line weight = how often you fly it")
                         .scaledFont(11, weight: .semibold)
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(.white.opacity(0.85))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 4)
                         .background(.black.opacity(0.6), in: Capsule())

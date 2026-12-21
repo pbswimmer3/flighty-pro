@@ -134,9 +134,8 @@ struct FlightChange: Identifiable, Equatable {
 
         // MARK: Inbound aircraft
         //
-        // The single biggest predictor of a departure delay, and the one
-        // Flighty leans on hardest — worth an alert of its own, well before
-        // the airline moves the departure time.
+        // The single biggest predictor of a departure delay, and worth an
+        // alert of its own, well before the airline moves the departure time.
 
         if let inbound = new.inbound,
            inbound.isDelayed,

@@ -3,8 +3,7 @@ import UserNotifications
 
 /// Flight alerts, delivered without a server.
 ///
-/// The app has no push certificate and no backend — Flighty's alerts are
-/// server-pushed, and matching that would need both. What *is* possible, and
+/// The app has no push certificate and no backend. What *is* possible, and
 /// what this does, is hand iOS the whole schedule up front as local
 /// notifications: boarding, gate close, push-back, an hour before landing,
 /// touchdown, bags. Those fire on time whether or not the app is running,
@@ -36,8 +35,23 @@ final class NotificationService: ObservableObject {
     private let center = UNUserNotificationCenter.current()
     private let foregroundPresenter = ForegroundPresenter()
 
+    /// Called with the flight whose alert was tapped. A tap can start the app,
+    /// arriving before anyone is listening, so the last one is kept.
+    var onOpen: ((UUID) -> Void)? {
+        didSet {
+            guard let id = tappedFlight, let onOpen else { return }
+            tappedFlight = nil
+            onOpen(id)
+        }
+    }
+    private var tappedFlight: UUID?
+
     private init() {
         center.delegate = foregroundPresenter
+        foregroundPresenter.onTap = { [weak self] id in
+            guard let self else { return }
+            if let onOpen = self.onOpen { onOpen(id) } else { self.tappedFlight = id }
+        }
     }
 
     // MARK: - Authorization
@@ -132,7 +146,8 @@ final class NotificationService: ObservableObject {
 
         let number = flight.displayNumber
         let route = "\(flight.originIATA) → \(flight.destinationIATA)"
-        let gate = flight.departureGate.map { "Gate \($0)" } ?? "Gate not posted yet"
+        let gate = flight.departureGate.map { "Gate \($0) at \(flight.originIATA)." }
+            ?? "Check the screens at \(flight.originIATA) for your gate."
         let departsLocal = Fmt.time(flight.bestDeparture, airportIATA: flight.originIATA)
         let arrivesLocal = Fmt.time(flight.bestArrival, airportIATA: flight.destinationIATA)
 
@@ -141,24 +156,24 @@ final class NotificationService: ObservableObject {
             body: "\(route) tomorrow, departing \(departsLocal). Check-in should be open now.")
 
         add(.boarding, at: flight.boardingStartsAt,
-            title: "\(number) is boarding",
-            body: "\(gate) at \(flight.originIATA). Departs \(departsLocal).")
+            title: "\(number) should be boarding",
+            body: "\(gate) Departs \(departsLocal).")
 
         add(.gateClose, at: flight.gateClosesAt,
             title: "\(number) doors close soon",
-            body: "\(gate) at \(flight.originIATA) closes about now — departure is \(departsLocal).")
+            body: "\(gate) Departs \(departsLocal).")
 
         add(.departure, at: flight.bestDeparture,
-            title: "\(number) is departing",
-            body: "Pushing back from \(flight.originIATA). Lands \(arrivesLocal) at \(flight.destinationIATA).")
+            title: "\(number) is due to depart",
+            body: "From \(flight.originIATA), landing \(arrivesLocal) at \(flight.destinationIATA).")
 
         add(.landingSoon, at: flight.bestArrival.addingTimeInterval(-3600),
-            title: "\(number) lands in about an hour",
+            title: "\(number) should land in about an hour",
             body: "Arriving \(arrivesLocal) at \(flight.destinationIATA).")
 
         add(.landing, at: flight.bestArrival,
-            title: "\(number) has landed",
-            body: "Touchdown at \(flight.destinationIATA)."
+            title: "\(number) should be landing",
+            body: "Due \(arrivesLocal) at \(flight.destinationIATA)."
                 + (flight.arrivalGate.map { " Gate \($0)." } ?? ""))
 
         add(.bags, at: flight.bagsExpectedAt,
@@ -220,6 +235,15 @@ final class NotificationService: ObservableObject {
 /// foregrounded — which is exactly when someone sitting on the flight page
 /// most wants to see the gate change.
 private final class ForegroundPresenter: NSObject, UNUserNotificationCenterDelegate {
+    var onTap: (@MainActor (UUID) -> Void)?
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse) async {
+        // Every alert is threaded by its flight.
+        guard let id = UUID(uuidString: response.notification.request.content.threadIdentifier) else { return }
+        await MainActor.run { onTap?(id) }
+    }
+
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async
     -> UNNotificationPresentationOptions {

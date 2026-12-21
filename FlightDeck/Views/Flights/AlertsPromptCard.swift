@@ -41,7 +41,7 @@ struct AlertsPromptCard: View {
                         } label: {
                             Text("Turn On")
                                 .scaledFont(15, weight: .heavy)
-                                .foregroundStyle(.black)
+                                .foregroundStyle(Theme.onAccent)
                                 .padding(.horizontal, 20)
                                 .frame(minHeight: 40)
                                 .background(Theme.accent, in: Capsule())

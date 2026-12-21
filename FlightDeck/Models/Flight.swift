@@ -26,8 +26,8 @@ enum FlightPhase: String, Codable, CaseIterable {
     var isComplete: Bool { self == .landed || self == .arrived }
 }
 
-/// Basic info about the aircraft flying the inbound leg — powers the
-/// "Where's my plane" feature.
+/// The flight the aircraft is on before this one. If it runs late, so does
+/// this one.
 struct InboundFlight: Codable, Hashable {
     var flightNumber: String        // e.g. "DL 1187"
     var originIATA: String          // where the aircraft is coming from
@@ -38,6 +38,22 @@ struct InboundFlight: Codable, Hashable {
         guard let est = estimatedArrival else { return 0 }
         return Int(est.timeIntervalSince(scheduledArrival) / 60)
     }
+}
+
+/// How a flight got into the list. Decides what the app may say about it: a
+/// sample is never counted, and times typed in or read off a pass are only ever
+/// as good as the ticket they came from.
+enum FlightSource: String, Codable {
+    case sample
+    case manual
+    case boardingPass
+    case calendar
+    case pastedText
+    case importedLog
+    /// Times from the bundled US timetable, adjusted by the user if needed.
+    case timetable
+    /// A live schedule service answered for this exact date.
+    case liveLookup
 }
 
 /// A tracked flight. All times are absolute `Date`s (UTC under the hood);
@@ -92,7 +108,54 @@ struct Flight: Identifiable, Codable, Hashable {
     /// flight with a fresh one from the provider, which clears it.
     var projectedFrom: Date?
 
+    // Everything below was added after the first release. Each must stay
+    // optional: `flights.json` files written before them have no such key.
+
+    /// `nil` on flights saved before this existed.
+    var source: FlightSource?
+
+    /// The airline whose aircraft it is, when that isn't the one on the ticket:
+    /// "DL 4012" flown by SkyWest. ADS-B knows the flight by this name.
+    var operatedBy: String?
+
+    /// An imported log gave the day but no times. These are filled in so the
+    /// flight can be placed, and must never be shown as if they were recorded.
+    var timesAreGuessed: Bool?
+
+    /// Free text the user keeps with the flight.
+    var note: String?
+
     // MARK: - Derived
+
+    /// Invented flights. The registration check covers sample trips saved
+    /// before flights recorded their source.
+    var isSample: Bool {
+        if let source { return source == .sample }
+        guard !isLiveData, let registration else { return false }
+        return Self.legacySampleTails.contains(registration)
+            // Demo Mode used to invent a flight for any number searched, with a
+            // tail like "N512DM".
+            || registration.range(of: "^N\\d{3}DM$", options: .regularExpression) != nil
+    }
+
+    private static let legacySampleTails: Set<String> = ["N512DA", "N407DX", "N37522", "N632QX"]
+
+    /// Whether anything ever told us how this flight actually ran. A flight
+    /// typed in by hand and never seen on ADS-B has scheduled times only, and
+    /// "arrived exactly on schedule" would be a guess dressed up as a record.
+    var hasObservedArrival: Bool {
+        phase == .cancelled || phase == .diverted
+            || actualArrival != nil || estimatedArrival != nil
+            || isLiveData
+    }
+
+    /// Whether anything beyond the timetable is known about this flight. Until
+    /// then, "on time" and "en route" would only be the clock talking.
+    var hasLiveInformation: Bool {
+        isLiveData || isSample || phase == .cancelled || phase == .diverted
+            || estimatedDeparture != nil || actualDeparture != nil
+            || estimatedArrival != nil || actualArrival != nil
+    }
 
     var displayNumber: String { "\(airlineCode) \(flightNumber)" }
 

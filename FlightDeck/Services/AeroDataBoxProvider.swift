@@ -1,9 +1,19 @@
 import Foundation
 
-/// Real flight schedules & status via AeroDataBox (RapidAPI).
-/// Free tier is plenty for personal use; the key lives in SettingsStore.
+/// Schedules, gates, delays and cancellations from AeroDataBox.
 struct AeroDataBoxProvider: FlightDataProvider {
-    let apiKey: String
+    /// Two ways in, one response format.
+    enum Access {
+        /// The user's own RapidAPI key, for people who set one up before
+        /// flights worked without it.
+        case userKey(String)
+        /// A small relay the developer hosts, which holds the paid key and
+        /// passes AeroDataBox's answer through. `docs/live-service.md` has the
+        /// contract. No build points at one yet.
+        case service(baseURL: URL, token: () async -> String?)
+    }
+
+    let access: Access
 
     private static let host = "aerodatabox.p.rapidapi.com"
 
@@ -33,7 +43,6 @@ struct AeroDataBoxProvider: FlightDataProvider {
     }
 
     func searchFlights(number: String, date: Date) async throws -> [Flight] {
-        guard !apiKey.isEmpty else { throw FlightDataError.missingAPIKey }
         guard let designator = DemoFlightProvider.parseDesignator(number) else {
             throw FlightDataError.notFound
         }
@@ -89,18 +98,8 @@ struct AeroDataBoxProvider: FlightDataProvider {
         }
         let dateString = String(format: "%04d-%02d-%02d", year, month, dayOfMonth)
 
-        let numberPath = "\(designator.code)\(designator.number)"
-        var components = URLComponents()
-        components.scheme = "https"
-        components.host = Self.host
-        components.path = "/flights/number/\(numberPath)/\(dateString)"
-        components.queryItems = [URLQueryItem(name: "withAircraftImage", value: "false"),
-                                 URLQueryItem(name: "withLocation", value: "false")]
-        guard let url = components.url else { throw FlightDataError.notFound }
-
-        var request = URLRequest(url: url)
-        request.setValue(apiKey, forHTTPHeaderField: "X-RapidAPI-Key")
-        request.setValue(Self.host, forHTTPHeaderField: "X-RapidAPI-Host")
+        guard let request = await request(path: "flights/number/\(designator.code)\(designator.number)/\(dateString)")
+        else { throw FlightDataError.notFound }
 
         let (data, response): (Data, URLResponse)
         do {
@@ -137,6 +136,24 @@ struct AeroDataBoxProvider: FlightDataProvider {
         let flights = decoded.compactMap { Self.convert($0) }
         guard !flights.isEmpty else { throw FlightDataError.notFound }
         return flights
+    }
+
+    private func request(path: String) async -> URLRequest? {
+        let query = [URLQueryItem(name: "withAircraftImage", value: "false"),
+                     URLQueryItem(name: "withLocation", value: "false")]
+        switch access {
+        case .userKey(let key):
+            guard !key.isEmpty, let base = URL(string: "https://\(Self.host)") else { return nil }
+            var request = URLRequest(url: base.appending(path: path).appending(queryItems: query))
+            request.setValue(key, forHTTPHeaderField: "X-RapidAPI-Key")
+            request.setValue(Self.host, forHTTPHeaderField: "X-RapidAPI-Host")
+            return request
+        case .service(let baseURL, let token):
+            guard let token = await token() else { return nil }
+            var request = URLRequest(url: baseURL.appending(path: path).appending(queryItems: query))
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            return request
+        }
     }
 
     // MARK: - Response shapes
@@ -202,7 +219,6 @@ struct AeroDataBoxProvider: FlightDataProvider {
     }
 
     func refresh(flight: Flight) async throws -> Flight {
-        guard !apiKey.isEmpty else { throw FlightDataError.missingAPIKey }
         guard let designator = DemoFlightProvider.parseDesignator(
             "\(flight.airlineCode)\(flight.flightNumber)") else {
             throw FlightDataError.notFound
@@ -221,8 +237,9 @@ struct AeroDataBoxProvider: FlightDataProvider {
             $0.originIATA == flight.originIATA && $0.destinationIATA == flight.destinationIATA
         } ?? results[0]
         updated.id = flight.id   // preserve identity in the store
-        // User-entered: no provider knows it, and a refresh used to wipe it.
+        // User-entered: no provider knows these, and a refresh would wipe them.
         updated.seat = flight.seat
+        updated.note = flight.note
         return updated
     }
 
@@ -288,6 +305,7 @@ struct AeroDataBoxProvider: FlightDataProvider {
         if let runway = parseTime(adb.arrival?.runwayTime) { f.actualArrival = runway }
         f.phase = phase(from: adb.status)
         f.isLiveData = true
+        f.source = .liveLookup
         f.lastUpdated = .now
         return f
     }

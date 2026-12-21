@@ -13,8 +13,14 @@ final class FlightStore: ObservableObject {
     /// would stay in Today until something else happened to publish a change.
     @Published private(set) var clock: Date = .now
 
+    /// The flight just deleted, while it can still be taken back.
+    @Published private(set) var lastRemoved: Flight?
+
     private let settings: SettingsStore
     private let history: DelayHistoryStore
+    private let fileURL: URL
+    /// Until the log has been read, nothing may be written over it.
+    private var isLoaded = false
     private var refreshTimer: Timer?
     private var clockTimer: Timer?
 
@@ -27,15 +33,11 @@ final class FlightStore: ObservableObject {
     /// quota in a day.
     private static let confirmationRetryInterval: TimeInterval = 6 * 3600
 
-    init(settings: SettingsStore, history: DelayHistoryStore) {
+    init(settings: SettingsStore, history: DelayHistoryStore, fileURL: URL = FlightStore.defaultFileURL) {
         self.settings = settings
         self.history = history
-        load()
-        if flights.isEmpty && settings.demoMode {
-            flights = DemoFlightProvider.sampleFlights()
-            save()
-        }
-        recordCompletedFlights()
+        self.fileURL = fileURL
+        loadIfNeeded()
         Task { @MainActor [weak self] in
             guard let self, await self.confirmProjectedFlights() else { return }
             self.sort()
@@ -63,6 +65,10 @@ final class FlightStore: ObservableObject {
     private func tick() {
         clock = .now
         recordCompletedFlights()
+        guard isLoaded, !ScreenshotMode.isActive else { return }
+        // Time alone moves a Live Activity on, and ends it.
+        let current = flights
+        Task { await LiveActivityController.shared.sync(current) }
     }
 
     // MARK: - Mutations
@@ -70,14 +76,62 @@ final class FlightStore: ObservableObject {
     func add(_ flight: Flight) {
         guard !flights.contains(where: { $0.id == flight.id }) else { return }
         flights.append(flight)
+        retireSamples()
         sort()
         save()
     }
 
-    func remove(_ flight: Flight) {
-        flights.removeAll { $0.id == flight.id }
+    /// Add several at once (an import), skipping any already in the list.
+    /// Returns how many were new.
+    @discardableResult
+    func add(_ incoming: [Flight]) -> Int {
+        var known = Set(flights.map(Self.legKey))
+        let new = incoming.filter { known.insert(Self.legKey($0)).inserted }
+        guard !new.isEmpty else { return 0 }
+        flights += new
+        retireSamples()
+        sort()
+        recordCompletedFlights()
+        save()
+        return new.count
+    }
+
+    func contains(sameLegAs flight: Flight) -> Bool {
+        let key = Self.legKey(flight)
+        return flights.contains { Self.legKey($0) == key }
+    }
+
+    /// The same number on the same route on the same local day is one flight,
+    /// however it was added.
+    private static func legKey(_ flight: Flight) -> String {
+        let day = FlightDraft.calendar(at: flight.originIATA)
+            .dateComponents([.year, .month, .day], from: flight.scheduledDeparture)
+        return "\(flight.airlineCode)\(flight.flightNumber) \(flight.originIATA)\(flight.destinationIATA) "
+            + "\(day.year ?? 0)-\(day.month ?? 0)-\(day.day ?? 0) \(flight.isSample)"
+    }
+
+    /// Samples are there to show an empty app off. Once there is a real flight
+    /// they are only something to mistake for one.
+    private func retireSamples() {
+        guard flights.contains(where: { !$0.isSample }) else { return }
+        flights.removeAll(where: \.isSample)
+    }
+
+    var showsSamples: Bool { flights.contains(where: \.isSample) }
+
+    func removeSamples() {
+        flights.removeAll(where: \.isSample)
         save()
     }
+
+    func remove(_ flight: Flight) {
+        guard let current = flights.first(where: { $0.id == flight.id }) else { return }
+        flights.removeAll { $0.id == flight.id }
+        lastRemoved = current
+        save()
+    }
+
+    func forgetRemoved() { lastRemoved = nil }
 
     /// Replace a flight in place — used for user-supplied details the provider
     /// can't know, like the seat.
@@ -98,10 +152,22 @@ final class FlightStore: ObservableObject {
         Task { await NotificationService.shared.sync(flights: snapshot, preferences: preferences) }
     }
 
-    /// Re-derive the alert schedule from outside — on launch, and whenever the
-    /// user changes notification settings.
+    /// Re-derive the alert schedule from outside, whenever the user changes
+    /// notification settings.
     func refreshNotificationSchedule() {
+        guard isLoaded else { return }
         syncNotifications()
+    }
+
+    /// Bring everything the app shows outside itself in line with the list:
+    /// alerts, widgets and Live Activities. Not before the log is read, or an
+    /// unread list would clear them all.
+    func syncOutside() {
+        guard isLoaded, !ScreenshotMode.isActive else { return }
+        syncNotifications()
+        SnapshotPublisher.publish(flights)
+        let current = flights
+        Task { await LiveActivityController.shared.sync(current) }
     }
 
     func setSeat(_ seat: String?, for flight: Flight) {
@@ -122,24 +188,43 @@ final class FlightStore: ObservableObject {
         save()
     }
 
+    /// Put back a flight that was just deleted.
+    func restore(_ flight: Flight) {
+        lastRemoved = nil
+        add(flight)
+    }
+
     func clearAll() {
         flights.removeAll()
+        lastRemoved = nil
         save()
     }
 
     // MARK: - Refresh
 
+    /// iOS gave the closed app a few seconds.
+    func refreshInBackground() async {
+        loadIfNeeded()
+        guard isLoaded else { return }
+        await NotificationService.shared.refreshAuthorization()
+        await refreshActive()
+        SnapshotPublisher.publish(flights)
+        await LiveActivityController.shared.sync(flights)
+        BackgroundRefresh.schedule(for: flights)
+    }
+
     /// Refresh every flight that's in its live window.
     func refreshActive() async {
-        let provider = settings.provider
         var changed = false
-        for (idx, flight) in flights.enumerated() where flight.isActive {
-            if let updated = try? await provider.refresh(flight: flight) {
-                let previous = flights[idx]
-                flights[idx] = updated
-                changed = true
-                await announceChanges(from: previous, to: updated)
-            }
+        for flight in flights where flight.isActive {
+            guard let updated = try? await settings.provider(for: flight).refresh(flight: flight),
+                  // The list may have changed while the request was out.
+                  let idx = flights.firstIndex(where: { $0.id == flight.id })
+            else { continue }
+            let previous = flights[idx]
+            flights[idx] = updated
+            changed = true
+            await announceChanges(from: previous, to: updated)
         }
         if await confirmProjectedFlights() { changed = true }
         lastRefresh = .now
@@ -155,6 +240,7 @@ final class FlightStore: ObservableObject {
     /// flight is inside the provider's live window, and keeps asking, slowly,
     /// until the answer is a real flight. Returns whether anything changed.
     private func confirmProjectedFlights(now: Date = .now) async -> Bool {
+        guard settings.hasScheduleService else { return false }
         let due = flights.filter { flight in
             guard flight.isScheduleProjected, !flight.isActive,
                   !AeroDataBoxProvider.isBeyondLiveWindow(flight.scheduledDeparture, now: now)
@@ -164,14 +250,13 @@ final class FlightStore: ObservableObject {
         }
         guard !due.isEmpty else { return false }
 
-        let provider = settings.provider
         var changed = false
         for flight in due {
             lastConfirmationAttempt[flight.id] = now
             // Inside the window the provider never projects, so a result is
             // either the real flight or an error — but check anyway rather
             // than trade one guess for another.
-            guard let updated = try? await provider.refresh(flight: flight),
+            guard let updated = try? await settings.provider(for: flight).refresh(flight: flight),
                   !updated.isScheduleProjected,
                   // The user may have deleted it while the request was out.
                   let idx = flights.firstIndex(where: { $0.id == flight.id })
@@ -185,13 +270,34 @@ final class FlightStore: ObservableObject {
     }
 
     func refresh(_ flight: Flight) async {
-        guard let idx = flights.firstIndex(where: { $0.id == flight.id }) else { return }
-        if let updated = try? await settings.provider.refresh(flight: flight) {
-            let previous = flights[idx]
-            flights[idx] = updated
-            save()
-            await announceChanges(from: previous, to: updated)
-        }
+        guard let updated = try? await settings.provider(for: flight).refresh(flight: flight),
+              let idx = flights.firstIndex(where: { $0.id == flight.id }) else { return }
+        let previous = flights[idx]
+        flights[idx] = updated
+        save()
+        await announceChanges(from: previous, to: updated)
+    }
+
+    /// The flight page already follows the aircraft every few seconds. Feeding
+    /// that into the times saves a second request and keeps the page, the
+    /// list and the alerts telling one story.
+    func ingest(_ report: TrafficReport, for id: UUID) {
+        guard let idx = flights.firstIndex(where: { $0.id == id }), !flights[idx].isSample,
+              // A schedule service knows more than a position does.
+              !(flights[idx].isLiveData && settings.hasScheduleService),
+              let updated = LiveStatusEstimator.apply(report, to: flights[idx], at: .now)
+        else { return }
+        let previous = flights[idx]
+        // An estimate that wobbles by seconds isn't news, and every save
+        // rewrites the file and the whole alert schedule.
+        guard previous.phase != updated.phase
+                || previous.registration != updated.registration
+                || abs(previous.bestArrival.timeIntervalSince(updated.bestArrival)) >= 60
+                || abs(previous.bestDeparture.timeIntervalSince(updated.bestDeparture)) >= 60
+        else { return }
+        flights[idx] = updated
+        save()
+        Task { await announceChanges(from: previous, to: updated) }
     }
 
     /// A refresh is the only moment the app can notice a gate move or a new
@@ -246,7 +352,7 @@ final class FlightStore: ObservableObject {
             .min { $0.bestDeparture < $1.bestDeparture }
     }
 
-    // MARK: - Passport
+    // MARK: - Logbook
 
     /// Screenshot harness only (see `ScreenshotMode`): adds flights in memory,
     /// skipping any already present. Deliberately not persisted.
@@ -297,7 +403,7 @@ final class FlightStore: ObservableObject {
 
     // MARK: - Persistence
 
-    private static var fileURL: URL {
+    nonisolated static var defaultFileURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("flights.json")
@@ -308,23 +414,20 @@ final class FlightStore: ObservableObject {
     }
 
     private func save() {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = .prettyPrinted
-        if let data = try? encoder.encode(flights) {
-            try? data.write(to: Self.fileURL, options: .atomic)
-        }
+        guard isLoaded else { return }
+        FlightFile.write(flights, to: fileURL)
         // Every path that changes a flight goes through here, which makes this
-        // the one place the alert schedule can't be forgotten.
-        syncNotifications()
+        // the one place alerts and widgets can't be forgotten.
+        syncOutside()
     }
 
-    private func load() {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        if let data = try? Data(contentsOf: Self.fileURL),
-           let decoded = try? decoder.decode([Flight].self, from: data) {
-            flights = decoded
-        }
+    /// Read the log, unless that has already worked.
+    func loadIfNeeded() {
+        guard !isLoaded, let stored = FlightFile.read(from: fileURL) else { return }
+        isLoaded = true
+        flights = stored
+        retireSamples()
+        sort()
+        recordCompletedFlights()
     }
 }

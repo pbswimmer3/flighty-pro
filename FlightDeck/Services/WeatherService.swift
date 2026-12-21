@@ -22,7 +22,10 @@ actor WeatherService {
         ]
         guard let url = components?.url else { return nil }
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
+            var request = URLRequest(url: url)
+            // NOAA asks callers to say what they are. The app, not the person.
+            request.setValue("FlightDash/1.0", forHTTPHeaderField: "User-Agent")
+            let (data, _) = try await URLSession.shared.data(for: request)
             let metars = try JSONDecoder().decode([Metar].self, from: data)
             guard let first = metars.first else { return nil }
             cache[key] = (first, .now)

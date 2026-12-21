@@ -144,7 +144,10 @@ final class DelayHistoryStore: ObservableObject {
         decoder.dateDecodingStrategy = .iso8601
         guard let data = try? Data(contentsOf: Self.fileURL),
               let payload = try? decoder.decode(Payload.self, from: data) else { return }
-        observations = payload.observations.sorted { $0.scheduledDeparture > $1.scheduledDeparture }
+        // Earlier versions generated practice history for sample flights and
+        // stored it here, where it then counted toward real forecasts.
+        observations = payload.observations.filter(\.source.isReal)
+            .sorted { $0.scheduledDeparture > $1.scheduledDeparture }
         lastBackfill = payload.lastBackfill
     }
 }

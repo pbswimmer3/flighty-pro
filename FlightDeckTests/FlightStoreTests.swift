@@ -1,0 +1,150 @@
+import XCTest
+@testable import FlightDeck
+
+@MainActor
+final class FlightStoreTests: XCTestCase {
+    private var file: URL!
+    private var defaults: UserDefaults!
+    private let suite = "FlightStoreTests"
+
+    override func setUp() async throws {
+        file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        defaults = UserDefaults(suiteName: suite)
+        defaults.removePersistentDomain(forName: suite)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: file)
+        try? FileManager.default.removeItem(at: FlightFile.backupURL(for: file))
+        defaults.removePersistentDomain(forName: suite)
+    }
+
+    private func store() -> FlightStore {
+        FlightStore(settings: SettingsStore(defaults: defaults), history: DelayHistoryStore(), fileURL: file)
+    }
+
+    private func flight(_ number: String = "123", daysAhead: Int = 30, source: FlightSource = .manual) throws -> Flight {
+        let day = Calendar.current.date(byAdding: .day, value: daysAhead, to: .now)!
+        return try XCTUnwrap(FlightDraft(
+            airlineCode: "UA", flightNumber: number, originIATA: "SFO", destinationIATA: "JFK",
+            day: Calendar.current.dateComponents([.year, .month, .day], from: day),
+            departure: .init(hour: 8, minute: 15), arrival: .init(hour: 16, minute: 45), source: source).flight())
+    }
+
+    func testStartsEmptyAndStaysThere() {
+        XCTAssertTrue(store().flights.isEmpty)
+    }
+
+    func testFlightsSurviveARelaunch() throws {
+        let flight = try flight()
+        store().add(flight)
+        XCTAssertEqual(store().flights.map(\.id), [flight.id])
+    }
+
+    func testSamplesLeaveWhenARealFlightArrives() throws {
+        let store = store()
+        store.addSampleTrip()
+        XCTAssertTrue(store.showsSamples)
+        store.add([try flight()])
+        XCTAssertFalse(store.showsSamples)
+        XCTAssertEqual(store.flights.count, 1)
+    }
+
+    func testImportSkipsFlightsAlreadyThere() throws {
+        let store = store()
+        XCTAssertEqual(store.add([try flight(), try flight("456")]), 2)
+        // New identities, same flights.
+        XCTAssertEqual(store.add([try flight(), try flight("456"), try flight("789"), try flight("789")]), 1)
+        XCTAssertEqual(store.flights.count, 3)
+    }
+
+    func testRemovedFlightCanComeBack() throws {
+        let store = store()
+        var original = try flight()
+        original.seat = "12A"
+        store.add(original)
+        store.remove(original)
+        XCTAssertTrue(store.flights.isEmpty)
+        XCTAssertEqual(store.lastRemoved?.id, original.id)
+        store.restore(try XCTUnwrap(store.lastRemoved))
+        XCTAssertEqual(store.flights.first?.seat, "12A")
+        XCTAssertNil(store.lastRemoved)
+    }
+
+    /// One entry the app can't read used to wipe the whole log.
+    func testOneBadEntryKeepsTheRestAndABackup() throws {
+        FlightFile.write([try flight(), try flight("456")], to: file)
+        var entries = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [[String: Any]])
+        entries[0]["scheduledDeparture"] = "yesterday"
+        try JSONSerialization.data(withJSONObject: entries).write(to: file)
+
+        XCTAssertEqual(store().flights.map(\.flightNumber), ["456"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: FlightFile.backupURL(for: file).path))
+    }
+
+    /// Before the first unlock iOS won't open the file. Saving then would
+    /// replace the log with an empty one.
+    func testALogThatCannotBeOpenedIsNeverOverwritten() throws {
+        FlightFile.write([try flight()], to: file)
+        let before = try Data(contentsOf: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        try XCTSkipIf(FileManager.default.isReadableFile(atPath: file.path), "This machine ignores file permissions")
+        let store = store()
+        store.add(try flight("456"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        XCTAssertEqual(try Data(contentsOf: file), before)
+    }
+
+    func testFlightsSavedByVersionOneStillOpen() throws {
+        let old = """
+        [{"id":"7C1B3F0E-5B0B-4E55-9C55-0E7B8A2B4F10","airlineName":"Delta Air Lines","airlineCode":"DL","flightNumber":"482",
+          "originIATA":"LAX","destinationIATA":"JFK","scheduledDeparture":"2026-08-01T15:00:00Z",
+          "scheduledArrival":"2026-08-01T20:20:00Z","phase":"arrived","isLiveData":true,"lastUpdated":"2026-08-01T21:00:00Z"}]
+        """
+        try Data(old.utf8).write(to: file)
+        let flight = try XCTUnwrap(store().flights.first)
+        XCTAssertEqual(flight.displayNumber, "DL 482")
+        XCTAssertNil(flight.source)
+        XCTAssertFalse(flight.isSample)
+    }
+
+    // MARK: - Logbook
+
+    func testAFlightNobodyWatchedIsNotCountedAsOnTime() throws {
+        var watched = try flight("1", daysAhead: -10)
+        watched.actualArrival = watched.scheduledArrival.addingTimeInterval(45 * 60)
+        let stats = PassportStats.build(from: [watched, try flight("2", daysAhead: -9)], scope: .allTime, now: .now)
+        XCTAssertEqual(stats.flightCount, 2)
+        XCTAssertEqual(stats.delays.unobservedFlights, 1)
+        XCTAssertEqual(stats.delays.flightsCounted, 1)
+        XCTAssertEqual(stats.delays.delayedFlights, 1)
+    }
+
+    // MARK: - Background refresh
+
+    func testBackgroundRefreshWaitsUntilThereIsSomethingToLearn() throws {
+        let now = Date.now
+        XCTAssertNil(BackgroundRefresh.nextDate(for: [], after: now))
+        XCTAssertNil(BackgroundRefresh.nextDate(for: DemoFlightProvider.sampleFlights(), after: now))
+        XCTAssertNil(BackgroundRefresh.nextDate(for: [try flight(daysAhead: -3)], after: now))
+        let ahead = try flight()
+        XCTAssertEqual(BackgroundRefresh.nextDate(for: [ahead], after: now),
+                       ahead.scheduledDeparture.addingTimeInterval(-3 * 3600))
+        XCTAssertEqual(BackgroundRefresh.nextDate(for: [ahead], after: ahead.scheduledDeparture),
+                       ahead.scheduledDeparture.addingTimeInterval(15 * 60))
+    }
+
+    // MARK: - Links
+
+    func testLinks() {
+        let id = UUID()
+        func link(_ text: String) -> AppRouter.Link? { AppRouter.link(from: URL(string: text)!) }
+        XCTAssertEqual(link("flightdash://flight/\(id.uuidString)"), .flight(id))
+        XCTAssertEqual(link("flightdash://add"), .add)
+        XCTAssertNil(link("flightdash://flight/nonsense"))
+        XCTAssertNil(link("flightdash://settings"))
+        XCTAssertNil(link("https://example.com/add"))
+        let file = URL(fileURLWithPath: "/tmp/pass.pkpass")
+        XCTAssertEqual(AppRouter.link(from: file), .file(file))
+    }
+}

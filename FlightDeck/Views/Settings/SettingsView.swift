@@ -9,23 +9,10 @@ struct SettingsView: View {
     @State private var confirmClear = false
     @State private var confirmClearHistory = false
     @State private var didSendTest = false
+    @State private var showsPlus = false
+    @EnvironmentObject private var plus: PlusStore
 
     private let privacyPolicyURL = URL(string: "https://pbswimmer3.github.io/flight-dash/privacy/")! // hosted from github.com/pbswimmer3/flight-dash (GitHub Pages)
-
-    private var statusText: String {
-        settings.demoMode ? "Demo Mode"
-            : (settings.aeroDataBoxKey.isEmpty ? "Demo Mode (no key yet)" : "Live — AeroDataBox")
-    }
-
-    private var dataSourceFooter: String {
-        if settings.demoMode {
-            return "Demo Mode generates sample flights with no setup. Turn it off and add an AeroDataBox key below to track real flights."
-        } else if settings.aeroDataBoxKey.isEmpty {
-            return "Demo Mode stays on until an AeroDataBox key is added below."
-        } else {
-            return "Live lookups are on. Flights you add by number come from AeroDataBox."
-        }
-    }
 
     private var appVersion: String {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -39,22 +26,23 @@ struct SettingsView: View {
                 notificationSection
 
                 Section {
-                    Toggle("Demo Mode", isOn: $settings.demoMode)
-                    LabeledContent("Status") { Text(statusText) }
-                } header: {
-                    Text("Data Source")
-                } footer: {
-                    Text(dataSourceFooter)
+                    Button { showsPlus = true } label: {
+                        LabeledContent("Flight Dash Plus") { Text(plus.isUnlocked ? "On" : "See what's in it") }
+                    }
                 }
 
-                Section {
-                    SecureField("AeroDataBox API key (RapidAPI)", text: $settings.aeroDataBoxKey)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                } header: {
-                    Text("Live flight lookups")
-                } footer: {
-                    Text("Free at rapidapi.com — subscribe to AeroDataBox's Basic plan and paste your key. Airport delay status (FAA), weather (METAR), and live aircraft positions (adsb.lol) are keyless and always on.")
+                // Only for people who set a key up in an earlier version.
+                if settings.hasHadOwnKey {
+                    Section {
+                        Toggle("Use my AeroDataBox key", isOn: $settings.usesOwnKey)
+                        SecureField("Key", text: $settings.aeroDataBoxKey)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                    } header: {
+                        Text("Your data key")
+                    } footer: {
+                        Text("Adds gates, delays and cancellations to your flights. Kept in this iPhone's Keychain.")
+                    }
                 }
 
                 Section {
@@ -73,7 +61,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Arrival forecast")
                 } footer: {
-                    Text("Flights you've taken are folded into this record automatically. In Demo Mode the forecast also uses generated history, clearly labelled wherever it appears. Clearing it doesn't touch your flights or your Passport.")
+                    Text("Flights you've taken are folded into this record automatically. Clearing it doesn't touch your flights or your Logbook.")
                 }
 
                 Section("My data") {
@@ -107,25 +95,26 @@ struct SettingsView: View {
                 } header: {
                     Text("About")
                 } footer: {
-                    Text("Flight Dash is an independent flight tracker. It has no account and no server; your flights stay on this device. Airport status comes from the FAA, weather from NOAA, live aircraft positions from the adsb.lol community network, and flight schedules from AeroDataBox when you add a key. Positions on maps are estimates — this is not an air-traffic-control tool and must never be used for navigation or separation. Not affiliated with any airline or data provider.")
+                    Text("Flight Dash is an independent flight tracker. It has no account, and your flights stay on this device. Airport status comes from the FAA, weather from NOAA, live aircraft positions from the adsb.lol community network, and usual times and on-time records from the US Bureau of Transportation Statistics. Positions on maps are estimates — this is not an air-traffic-control tool and must never be used for navigation or separation. Not affiliated with any airline or data provider.")
                 }
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .navigationTitle("Settings")
+            .sheet(isPresented: $showsPlus) { PlusView() }
             .confirmationDialog("Remove all tracked flights?",
                                 isPresented: $confirmClear,
                                 titleVisibility: .visible) {
                 Button("Remove All", role: .destructive) { store.clearAll() }
             } message: {
-                Text("This clears your Passport too — every stat here is computed from your flights.")
+                Text("This clears your Logbook too, because every total there is counted from your flights.")
             }
             .confirmationDialog("Clear punctuality history?",
                                 isPresented: $confirmClearHistory,
                                 titleVisibility: .visible) {
                 Button("Clear History", role: .destructive) { history.clearAll() }
             } message: {
-                Text("Arrival forecasts fall back to the industry baseline until history rebuilds.")
+                Text("Forecasts still use the built-in US records.")
             }
             .task { await notifications.refreshAuthorization() }
         }
@@ -217,7 +206,7 @@ struct SettingsView: View {
         case .notDetermined:
             return "Boarding, gate-close, departure, landing and baggage alerts are scheduled on your device, so they arrive even when Flight Dash isn't open."
         default:
-            return "Timed alerts (boarding, gate close, departure, landing, bags) are scheduled ahead on your device and arrive with the app closed. Change alerts — a new delay, a gate move, a cancellation — are found when the app refreshes, so open Flight Dash to pick them up. There's no push server behind this app."
+            return "Timed alerts (boarding, gate close, departure, landing, bags) are scheduled ahead on your device and arrive with the app closed. Change alerts — a new delay, a gate move, a cancellation — are found when the app refreshes. iOS lets it do that now and then in the background, so open Flight Dash when it matters. There's no push server behind this app."
         }
     }
 }

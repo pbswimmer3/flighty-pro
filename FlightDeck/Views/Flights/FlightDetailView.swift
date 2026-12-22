@@ -7,6 +7,7 @@ struct FlightDetailView: View {
     @EnvironmentObject private var store: FlightStore
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var history: DelayHistoryStore
+    @Environment(\.dynamicTypeSize) private var typeSize
     let flightID: UUID
 
     @State private var signals: [IntelSignal] = []
@@ -179,6 +180,8 @@ struct FlightDetailView: View {
                 .padding(.vertical, 8)
                 .background(.black.opacity(0.72), in: Capsule())
                 .padding(12)
+                // In large type it would reach Apple's legal link, bottom left.
+                .padding(.bottom, typeSize.isAccessibilitySize ? 20 : 0)
                 .environment(\.colorScheme, .dark)
             }
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))

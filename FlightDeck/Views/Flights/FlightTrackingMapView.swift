@@ -65,6 +65,7 @@ struct FlightTrackingMapView: View {
     @StateObject private var traffic = TrafficStore()
     @StateObject private var routes = RouteLookup()
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Seeded in `init`, not left as `.automatic`. Setting the position from
     /// `onAppear` is too late — MapKit has already framed the route line and
@@ -855,10 +856,11 @@ struct FlightTrackingMapView: View {
                     .scaledFont(11, weight: .medium)
                     .monospacedDigit()
                     .foregroundStyle(Theme.textSecondary)
+                // Beside the text there is no room for it in large type.
+                if typeSize.isAccessibilitySize { StatusPill(text: sourceLabel, color: sourceColor) }
             }
-            Spacer()
-            StatusPill(text: sourceLabel, color: sourceColor)
-                .layoutPriority(1)
+            Spacer(minLength: 0)
+            if !typeSize.isAccessibilitySize { StatusPill(text: sourceLabel, color: sourceColor).layoutPriority(1) }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

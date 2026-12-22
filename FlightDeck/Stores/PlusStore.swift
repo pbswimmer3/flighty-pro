@@ -30,8 +30,10 @@ final class PlusStore: ObservableObject {
         // a parent's approval, a refund.
         updates = Task { [weak self] in
             for await update in Transaction.updates {
-                if case .verified(let transaction) = update { await transaction.finish() }
-                await self?.refresh()
+                guard case .verified(let transaction) = update else { continue }
+                await transaction.finish()
+                // A refund says so itself; nothing left after it means locked.
+                await self?.refresh(isDefinite: transaction.productID == Self.productID && transaction.revocationDate != nil)
             }
         }
         Task { await refresh() }

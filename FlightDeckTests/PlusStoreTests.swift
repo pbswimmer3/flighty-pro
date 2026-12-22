@@ -49,8 +49,12 @@ final class PlusStoreTests: XCTestCase {
 
         let transaction = try XCTUnwrap(session.allTransactions().first)
         try session.refundTransaction(identifier: transaction.identifier)
-        await relaunched.refresh()
-        XCTAssertFalse(relaunched.isUnlocked)
+        // The refund reaches the app when StoreKit passes it on, not at once.
+        for _ in 0..<60 where relaunched.isUnlocked {
+            try await Task.sleep(for: .milliseconds(250))
+            await relaunched.refresh()
+        }
+        XCTAssertFalse(relaunched.isUnlocked, "a refunded purchase has to lock again")
         XCTAssertFalse(PlusStore(defaults: defaults).isUnlocked)
     }
 

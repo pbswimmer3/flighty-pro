@@ -55,6 +55,7 @@ struct StatBlock: View {
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                .padding(.horizontal, 4)
             Text(caption.uppercased())
                 .scaledFont(11, weight: .bold)
                 .kerning(0.8)

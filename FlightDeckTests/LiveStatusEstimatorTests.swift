@@ -164,6 +164,15 @@ final class LiveStatusEstimatorTests: XCTestCase {
         XCTAssertEqual(updated.phase, .enRoute)
     }
 
+    func testATailNumberTheOldSampleTripUsedDoesNotMakeAFlightASample() throws {
+        // Saved by version 1.0, which didn't record where a flight came from.
+        XCTAssertNil(flight().source)
+        let now = departure.addingTimeInterval(3 * 3600)
+        let updated = try XCTUnwrap(LiveStatusEstimator.apply(report(41.1, -96.5, at: now), to: flight(), at: now))
+        XCTAssertEqual(updated.registration, "N512DA")
+        XCTAssertFalse(updated.isSample)
+    }
+
     // MARK: - Words
 
     func testOnlyTheAircraftCanSayItLeftOrLanded() throws {

@@ -60,6 +60,10 @@ enum LiveStatusEstimator {
 
         var updated = flight
         updated.lastUpdated = now
+        // Saved before sources were recorded. Such a flight is told from the
+        // old sample trip by its tail number, and it may be about to get one
+        // the sample trip used.
+        if updated.source == nil, !flight.isSample, !flight.isLiveData { updated.source = .manual }
         if updated.registration == nil { updated.registration = report.registration }
         if updated.aircraftType == nil, updated.registration == report.registration {
             updated.aircraftModel = AircraftTypes.name(for: report.icaoType)

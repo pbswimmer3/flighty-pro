@@ -56,6 +56,7 @@ struct DelayTrackerView: View {
                     .foregroundStyle(Theme.textTertiary)
                 Text(scopeLabel)
                     .scaledFont(12, weight: .semibold)
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(Theme.textSecondary)
             }
             .frame(maxWidth: .infinity)

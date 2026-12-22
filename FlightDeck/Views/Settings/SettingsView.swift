@@ -42,9 +42,9 @@ struct SettingsView: View {
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
                         } header: {
-                            Text("Your data key")
+                            Text("Your data key").foregroundStyle(Theme.textSecondary)
                         } footer: {
-                            Text("Adds gates, delays and cancellations to your flights. Kept in this iPhone's Keychain.")
+                            Text("Adds gates, delays and cancellations to your flights. Kept in this iPhone's Keychain.").foregroundStyle(Theme.textSecondary)
                         }
                     }
 
@@ -58,20 +58,20 @@ struct SettingsView: View {
                         Button(role: .destructive) {
                             confirmClearHistory = true
                         } label: {
-                            Label("Clear Punctuality History", systemImage: "chart.bar.xaxis")
+                            Label("Clear Punctuality History", systemImage: "chart.bar.xaxis").foregroundStyle(Theme.red)
                         }
                         .accessibilityHint("Cannot be undone")
                     } header: {
-                        Text("Arrival forecast")
+                        Text("Arrival forecast").foregroundStyle(Theme.textSecondary)
                     } footer: {
-                        Text("Flights you've taken are folded into this record automatically. Clearing it doesn't touch your flights or your Logbook.")
+                        Text("Flights you've taken are folded into this record automatically. Clearing it doesn't touch your flights or your Logbook.").foregroundStyle(Theme.textSecondary)
                     }
 
-                    Section("My data") {
+                    Section(header: Text("My data").foregroundStyle(Theme.textSecondary)) {
                         Button(role: .destructive) {
                             confirmClear = true
                         } label: {
-                            Label("Remove All Flights", systemImage: "trash")
+                            Label("Remove All Flights", systemImage: "trash").foregroundStyle(Theme.red)
                         }
                         .accessibilityHint("Cannot be undone")
                     }
@@ -99,9 +99,9 @@ struct SettingsView: View {
                             Label("Acknowledgements", systemImage: "heart.text.square")
                         }
                     } header: {
-                        Text("About")
+                        Text("About").foregroundStyle(Theme.textSecondary)
                     } footer: {
-                        Text("Flight Dash is an independent flight tracker. It has no account, and your flights stay on this device. Airport status comes from the FAA, weather from NOAA, live aircraft positions from the adsb.lol community network, and usual times and on-time records from the US Bureau of Transportation Statistics. Positions on maps are estimates — this is not an air-traffic-control tool and must never be used for navigation or separation. Not affiliated with any airline or data provider.")
+                        Text("Flight Dash is an independent flight tracker. It has no account, and your flights stay on this device. Airport status comes from the FAA, weather from NOAA, live aircraft positions from the adsb.lol community network, and usual times and on-time records from the US Bureau of Transportation Statistics. Positions on maps are estimates — this is not an air-traffic-control tool and must never be used for navigation or separation. Not affiliated with any airline or data provider.").foregroundStyle(Theme.textSecondary)
                     }
                 }
                 .listRowBackground(Theme.card)
@@ -196,9 +196,9 @@ struct SettingsView: View {
                 }
             }
         } header: {
-            Text("Alerts")
+            Text("Alerts").foregroundStyle(Theme.textSecondary)
         } footer: {
-            Text(notificationFooter)
+            Text(notificationFooter).foregroundStyle(Theme.textSecondary)
         }
     }
 

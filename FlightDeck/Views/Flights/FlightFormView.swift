@@ -136,9 +136,9 @@ struct FlightFormView: View {
             airportField("From", text: $draft.originIATA)
             airportField("To", text: $draft.destinationIATA)
         } header: {
-            Text("Flight")
+            Text("Flight").foregroundStyle(Theme.textSecondary)
         } footer: {
-            Text(flightFooter)
+            Text(flightFooter).foregroundStyle(Theme.textSecondary)
         }
     }
 
@@ -148,14 +148,14 @@ struct FlightFormView: View {
             timeRow("Departs", place: draft.originIATA, clock: $draft.departure, isSet: $hasDeparture, suggested: .init(hour: 9, minute: 0))
             timeRow("Arrives", place: draft.destinationIATA, clock: $draft.arrival, isSet: $hasArrival, suggested: .init(hour: 12, minute: 0))
         } header: {
-            Text("Times")
+            Text("Times").foregroundStyle(Theme.textSecondary)
         } footer: {
-            Text(timesFooter)
+            Text(timesFooter).foregroundStyle(Theme.textSecondary)
         }
     }
 
     private var groundSection: some View {
-        Section("Optional") {
+        Section(header: Text("Optional").foregroundStyle(Theme.textSecondary)) {
             field("Terminal", text: $draft.terminal)
             field("Gate", text: $draft.gate)
             field("Seat", text: $draft.seat)

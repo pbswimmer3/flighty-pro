@@ -32,7 +32,7 @@ struct AcknowledgementsView: View {
     var body: some View {
         List {
             Group {
-                Section("Data sources") {
+                Section(header: Text("Data sources").foregroundStyle(Theme.textSecondary)) {
                     source("Live aircraft positions", "© adsb.lol contributors, available under the Open Database License (ODbL) 1.0.",
                            links: [("adsb.lol", "https://www.adsb.lol"), ("Licence", "https://opendatacommons.org/licenses/odbl/1-0/")])
                     source("On-time records and usual times", "US Bureau of Transportation Statistics, \(OnTimeHistory.shared.coverage). Not endorsed by the BTS.",
@@ -51,7 +51,7 @@ struct AcknowledgementsView: View {
                     source("Maps", "Apple Maps")
                 }
 
-                Section("Airport data") {
+                Section(header: Text("Airport data").foregroundStyle(Theme.textSecondary)) {
                     Text("World airport list from mwgg/Airports, MIT License")
                         .scaledFont(14, weight: .semibold)
                     Text(Self.mitLicense)
@@ -60,7 +60,7 @@ struct AcknowledgementsView: View {
                         .textSelection(.enabled)
                 }
 
-                Section("Built with") {
+                Section(header: Text("Built with").foregroundStyle(Theme.textSecondary)) {
                     Text("SwiftUI, MapKit, SF Symbols. No third-party code.")
                         .scaledFont(14, weight: .medium)
                 }

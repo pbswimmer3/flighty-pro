@@ -40,14 +40,14 @@ struct ImportSection: View {
             Button { isPasting = true } label: { Label("Paste Confirmation", systemImage: "doc.on.clipboard") }
             Button { isPickingFile = true } label: { Label("Open a File", systemImage: "folder") }
         } header: {
-            Text("Bring it in")
+            Text("Bring it in").foregroundStyle(Theme.textSecondary)
         } footer: {
             if isWorking {
-                Text("Reading…")
+                Text("Reading…").foregroundStyle(Theme.textSecondary)
             } else if let problem {
                 Text(problem).foregroundStyle(Theme.textPrimary)
             } else {
-                Text("Read on this iPhone only. Your name and confirmation code aren't kept.")
+                Text("Read on this iPhone only. Your name and confirmation code aren't kept.").foregroundStyle(Theme.textSecondary)
             }
         }
         .disabled(isWorking)

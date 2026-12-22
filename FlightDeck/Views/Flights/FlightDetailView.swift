@@ -216,8 +216,7 @@ struct FlightDetailView: View {
                        text: "The file you imported gave a day but no times. Noon and a typical flight time stand in for them.")
                 Button("Add the real times") { isEditing = true }
                     .scaledFont(14, weight: .semibold)
-                    .foregroundStyle(Theme.accent)
-                    .frame(minHeight: 44)
+                    .buttonStyle(TextButtonStyle())
             }
             .cardStyle()
         } else if !flight.isLiveData, !flight.hasFlown() {
@@ -231,8 +230,7 @@ struct FlightDetailView: View {
                            + "It can't see gate changes or cancellations, so keep an eye on the airline for those.")
                 Button("Edit times or gate") { isEditing = true }
                     .scaledFont(14, weight: .semibold)
-                    .foregroundStyle(Theme.accent)
-                    .frame(minHeight: 44)
+                    .buttonStyle(TextButtonStyle())
             }
             .cardStyle()
         }

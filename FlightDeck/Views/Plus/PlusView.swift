@@ -27,8 +27,8 @@ struct PlusView: View {
                     }
                     if let message { Text(message).scaledFont(14).accessibilityAddTraits(.updatesFrequently) }
                     HStack(spacing: 20) {
-                        Link("Privacy", destination: Self.privacy).frame(minWidth: 44, minHeight: 44)
-                        Link("Terms", destination: Self.terms).frame(minWidth: 44, minHeight: 44)
+                        link("Privacy", to: Self.privacy)
+                        link("Terms", to: Self.terms)
                     }
                     .scaledFont(14)
                 }
@@ -60,7 +60,7 @@ struct PlusView: View {
             ProgressView("Checking the price")
         } else {
             Text("The App Store can't be reached right now.").scaledFont(15)
-            Button("Try Again") { Task { await plus.loadProduct() } }.frame(minHeight: 44)
+            Button("Try Again") { Task { await plus.loadProduct() } }.buttonStyle(TextButtonStyle())
         }
         Button("Restore Purchase") {
             Task {
@@ -71,7 +71,13 @@ struct PlusView: View {
                 }
             }
         }
-        .frame(minHeight: 44)
+        .buttonStyle(TextButtonStyle())
+    }
+
+    private func link(_ title: String, to url: URL) -> some View {
+        Link(destination: url) {
+            Text(title).frame(minWidth: 44, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+        }
     }
 
     private func row(_ icon: String, _ title: String, _ detail: String) -> some View {

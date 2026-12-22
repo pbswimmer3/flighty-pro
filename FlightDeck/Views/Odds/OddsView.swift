@@ -20,16 +20,16 @@ struct OddsView: View {
                         Button("Compare Flights", action: compare)
                             .disabled(origin.count != 3 || destination.count != 3 || origin == destination)
                     } header: {
-                        Text("Before you book")
+                        Text("Before you book").foregroundStyle(Theme.textSecondary)
                     } footer: {
-                        Text(message ?? allowance)
+                        Text(message ?? allowance).foregroundStyle(Theme.textSecondary)
                     }
                     Section {
                         NavigationLink { ConnectionView() } label: {
                             Label("Check a Connection", systemImage: "arrow.triangle.branch")
                         }
                     } header: {
-                        Text("Between two flights")
+                        Text("Between two flights").foregroundStyle(Theme.textSecondary)
                     }
                 }
                 .listRowBackground(Theme.card)
@@ -141,7 +141,7 @@ struct RouteComparisonView: View {
                     .pickerStyle(.segmented)
                     ForEach(entries) { row($0) }
                 } footer: {
-                    Text("On time means under 15 minutes late. A flight with a short record is ranked nearer the route's average. US Bureau of Transportation Statistics, \(OnTimeHistory.shared.coverage). Times are the usual ones, so check them when you book.")
+                    Text("On time means under 15 minutes late. A flight with a short record is ranked nearer the route's average. US Bureau of Transportation Statistics, \(OnTimeHistory.shared.coverage). Times are the usual ones, so check them when you book.").foregroundStyle(Theme.textSecondary)
                 }
             }
             .listRowBackground(Theme.card)

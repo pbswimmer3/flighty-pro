@@ -100,7 +100,7 @@ struct AddFlightView: View {
             if let message {
                 Text(message).foregroundStyle(Theme.textPrimary)
             } else if !settings.hasScheduleService {
-                Text("Finds flights within the US in the built-in timetable. For any other flight, import it or enter it below.")
+                Text("Finds flights within the US in the built-in timetable. For any other flight, import it or enter it below.").foregroundStyle(Theme.textSecondary)
             }
         }
     }
@@ -111,10 +111,10 @@ struct AddFlightView: View {
                 Button { choose(flight) } label: { resultRow(flight) }
             }
         } header: {
-            Text(results.count == 1 ? "Found" : "Which leg?")
+            Text(results.count == 1 ? "Found" : "Which leg?").foregroundStyle(Theme.textSecondary)
         } footer: {
             if results.contains(where: { $0.source == .timetable }) {
-                Text("Usual times, from US government records for \(OnTimeHistory.shared.coverage). You can check them against your ticket next.")
+                Text("Usual times, from US government records for \(OnTimeHistory.shared.coverage). You can check them against your ticket next.").foregroundStyle(Theme.textSecondary)
             }
         }
     }
@@ -127,7 +127,7 @@ struct AddFlightView: View {
                 Label("Enter It Yourself", systemImage: "square.and.pencil")
             }
         } footer: {
-            if let route { Text("\(route.displayNumber ?? flightNumber) usually flies \(route.arrow).") }
+            if let route { Text("\(route.displayNumber ?? flightNumber) usually flies \(route.arrow).").foregroundStyle(Theme.textSecondary) }
         }
     }
 
@@ -140,7 +140,7 @@ struct AddFlightView: View {
                 Label("Look Around With a Sample Trip", systemImage: "wand.and.stars")
             }
         } footer: {
-            Text("Four made-up flights, labelled as samples. They disappear when you add a real one.")
+            Text("Four made-up flights, labelled as samples. They disappear when you add a real one.").foregroundStyle(Theme.textSecondary)
         }
     }
 

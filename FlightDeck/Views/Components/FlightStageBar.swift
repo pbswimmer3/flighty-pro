@@ -70,7 +70,8 @@ struct FlightStageBar: View {
                         .minimumScaleFactor(0.6)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(bannerColor(stage).opacity(0.22), in: Capsule())
+                        .foregroundStyle(Theme.onAccent)
+                        .background(bannerColor(stage), in: Capsule())
                 }
             }
             // Tinted panel, same grammar as `StatusPill`: coloured text on a

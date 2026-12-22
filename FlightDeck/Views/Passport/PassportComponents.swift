@@ -224,10 +224,9 @@ struct ScopePicker: View {
                             .scaledFont(13, weight: .heavy)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
-                            .background(isSelected ? Theme.accent.opacity(0.22) : Theme.cardElevated)
-                            .foregroundStyle(isSelected ? Theme.accent : Theme.textSecondary)
+                            .background(isSelected ? Theme.accent : Theme.cardElevated)
+                            .foregroundStyle(isSelected ? Theme.onAccent : Theme.textSecondary)
                             .clipShape(Capsule())
-                            .overlay(Capsule().strokeBorder(isSelected ? Theme.accent.opacity(0.6) : .clear, lineWidth: 1))
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }

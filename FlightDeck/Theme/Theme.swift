@@ -72,6 +72,7 @@ struct SectionHeader: View {
             if let systemImage {
                 Image(systemName: systemImage)
                     .scaledFont(12, weight: .bold, design: .default)
+                    .accessibilityHidden(true)
             }
             Text(title.uppercased())
                 .scaledFont(12, weight: .bold)
@@ -80,6 +81,22 @@ struct SectionHeader: View {
         }
         .foregroundStyle(Theme.textSecondary)
         .padding(.horizontal, 4)
+    }
+}
+
+// MARK: - Text buttons
+
+/// A text-only button with the 44-point tap area Apple asks for. A frame put
+/// around a `Button` from outside makes room for it but isn't tappable.
+struct TextButtonStyle: ButtonStyle {
+    var color: Color = Theme.accent
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(color)
+            .opacity(configuration.isPressed ? 0.5 : 1)
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
     }
 }
 

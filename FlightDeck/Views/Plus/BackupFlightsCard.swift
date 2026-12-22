@@ -30,7 +30,7 @@ struct BackupFlightsCard: View {
                 } else {
                     Text("\(options.count) later \(options.count == 1 ? "flight" : "flights") usually \(options.count == 1 ? "runs" : "run") to \(flight.destinationIATA) that day.")
                         .scaledFont(14)
-                    Button("See them with Plus") { showsPlus = true }.frame(minHeight: 44)
+                    Button("See them with Plus") { showsPlus = true }.buttonStyle(TextButtonStyle())
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

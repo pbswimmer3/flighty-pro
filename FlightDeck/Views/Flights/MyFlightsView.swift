@@ -157,8 +157,7 @@ struct MyFlightsView: View {
                 store.addSampleTrip()
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.accent)
-            .frame(minHeight: 44)
+            .buttonStyle(TextButtonStyle())
         }
         .padding(.top, 60)
     }

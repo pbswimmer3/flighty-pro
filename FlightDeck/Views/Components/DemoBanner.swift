@@ -14,7 +14,7 @@ struct DemoBanner: View {
                 Spacer(minLength: 0)
                 Button("Remove") { store.removeSamples() }
                     .fontWeight(.semibold)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .buttonStyle(TextButtonStyle(color: Theme.sample))
                     .accessibilityLabel("Remove sample flights")
             }
             .scaledFont(13, weight: .medium)

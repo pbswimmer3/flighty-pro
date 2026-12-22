@@ -17,7 +17,7 @@ Store profile for `com.personal.flightdeck.widgets`.
 
 **3. Try the branch on a real iPhone (20 min).** The simulator has no camera and can't show these properly:
 scan a boarding pass; add the widget; start a Live Activity; follow a real US flight on the day; send a test
-alert and tap it.
+alert and tap it; press and hold a flight card and check that its menu opens at once.
 
 ## To sell Plus
 

@@ -41,14 +41,8 @@ jobs:
           mkdir -p build
           eval xcodebuild $FLAGS -destination "id=$SIM_UDID" -IDEBuildingContinueBuildingAfterErrors=YES build-for-testing > build/build.log 2>&1 \
             || { grep -E "error:" build/build.log | sed "s|$PWD/||" | sort -u | head -150; tail -20 build/build.log; exit 1; }
-      # What the app is doing, once a second, so a freeze shows its cause.
-      - name: Watch for freezes
-        if: matrix.name == 'Walk-through'
-        run: |
-          mkdir -p build/samples
-          nohup bash -c 'while sleep 0.3; do p=$(pgrep -x FlightDeck | head -1); [ -n "$p" ] || continue
-            t=$(date -u +%H%M%S); sample $p 1 20 -file build/samples/$t.txt >/dev/null 2>&1
-            echo "$t load $(sysctl -n vm.loadavg) $(sysctl -n vm.swapusage)" >> build/samples/load.txt; done' >/dev/null 2>&1 &
+      - name: Let the machine settle
+        run: scripts/ci-settle.sh
       - name: Test
         run: |
           eval xcodebuild $FLAGS -destination "id=$SIM_UDID" -resultBundlePath build/tests.xcresult test-without-building > build/test.log 2>&1 && rc=0 || rc=$?
@@ -60,9 +54,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
-          path: |
-            build/tests.xcresult
-            build/samples
+          path: build/tests.xcresult
           retention-days: 7
           if-no-files-found: ignore
 
@@ -88,6 +80,8 @@ jobs:
           mkdir apps
           cp -R before/dd/Build/Products/Release-iphonesimulator/FlightDeck.app apps/before.app
           cp -R after/dd/Build/Products/Release-iphonesimulator/FlightDeck.app apps/after.app
+      - name: Let the machine settle
+        run: after/scripts/ci-settle.sh
       - name: Measure
         run: |
           after/scripts/measure.sh "$PWD/after/dd/Build/Products/Release-iphonesimulator" \

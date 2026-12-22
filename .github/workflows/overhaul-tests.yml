@@ -16,12 +16,19 @@ concurrency:
 
 jobs:
   test:
-    name: Unit tests
+    name: ${{ matrix.name }}
     runs-on: macos-26
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Unit tests, scheme: FlightDeck }
+          # Launch time only means something in a Release build, so it is measured apart from these.
+          - { name: Walk-through, scheme: FlightDeckUI, skip: "-skip-testing:FlightDeckUITests/LaunchPerformanceTests" }
     env:
       FLAGS: >-
-        -project FlightDeck.xcodeproj -scheme FlightDeck
+        -project FlightDeck.xcodeproj -scheme ${{ matrix.scheme }} ${{ matrix.skip }}
         -destination 'platform=iOS Simulator,name=iPhone 17'
         -parallel-testing-enabled NO -derivedDataPath build/dd
     steps:
@@ -36,14 +43,14 @@ jobs:
       - name: Test
         run: |
           eval xcodebuild $FLAGS -resultBundlePath build/tests.xcresult test-without-building > build/test.log 2>&1 && rc=0 || rc=$?
-          grep -E "error:|Executed [0-9]+ tests" build/test.log | sed "s|$PWD/||" | sort -u | head -100
+          grep -E "error:|AUDIT|Executed [0-9]+ tests" build/test.log | sed "s|$PWD/||" | sort -u | head -150
           [ $rc -eq 0 ] || tail -40 build/test.log
           exit $rc
       - name: Keep the result
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tests
+          name: ${{ matrix.name }}
           path: build/tests.xcresult
           retention-days: 7
           if-no-files-found: ignore

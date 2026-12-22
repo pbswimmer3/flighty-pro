@@ -2,7 +2,7 @@
 
 Updated: 2026-12-21 16:50 · Branch `overhaul/app-store` · Starting commit `e0e15fd`
 
-**Phase:** 5 of 7, Build. The code for the new version is written. **It has never been compiled or run.**
+**Phase:** 5 of 7, Build. The app and widgets compiled without errors on GitHub on 2026-12-21. **No test has run yet.**
 
 **Blocked:** nothing. Builds and unit tests now run on GitHub's own runners
 (`.github/workflows/overhaul-tests.yml`: this branch only, read-only, no secrets), not in the shared Mac queue.
@@ -18,7 +18,7 @@ Updated: 2026-12-21 16:50 · Branch `overhaul/app-store` · Starting commit `e0e
 - Store text rewritten and within Apple's limits
 
 **Running**
-- First compile and unit-test run of the new version on GitHub. The branch is pushed; `main` is untouched.
+- Unit tests and the walk-through on GitHub, after fixing one compile error in a test file. The branch is pushed; `main` is untouched.
 - Plan usage is near its 5-hour limit: no helpers before 19:30, and a pause until then at 90%.
 
 **Next**

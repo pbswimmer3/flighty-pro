@@ -48,7 +48,7 @@ final class ImportTests: XCTestCase {
         BEGIN:VEVENT\r
         SUMMARY:Flight to New York (UA 123)\r
         LOCATION:San Francisco SFO\r
-        DESCRIPTION:UA 123 SFO to JFK\\nSeat 12A\, window and a line that is long enough\r
+        DESCRIPTION:UA 123 SFO to JFK\\nSeat 12A\\, window and a line that is long enough\r
           to be folded\r
         DTSTART:20261228T161500Z\r
         DTEND:20261228T214500Z\r

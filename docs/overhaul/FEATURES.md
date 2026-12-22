@@ -36,7 +36,7 @@
 | 18 | Map header with great-circle route and live or estimated aircraft; opens tracking | improved | Works for hand-added flights too |
 | 19 | Stage banner through 13 stages with a ticking countdown and delay badge | kept | Same |
 | 20 | Projected-schedule notice | kept | Same |
-| 21 | Arrival forecast: chance of 15+ min late, forecast time, likely window, confidence, basis, factors | improved | Built from a year of US government records; adds the cancellation rate |
+| 21 | Arrival forecast: chance of 15+ min late, forecast time, likely window, confidence, basis, factors | improved | Built from a year of US government records; says how often that flight was cancelled |
 | 22 | Simulated-history warning in Demo Mode | improved | No longer needed: generated history is gone |
 | 23 | Flight Intel signals: late inbound, FAA programs, low-visibility weather, confirmed slips | improved | No longer says all is clear about things it did not check |
 | 24 | Timeline of six milestones, estimated ones marked "~", day markers | kept | Same |
@@ -51,7 +51,7 @@
 | # | Before | Status | After |
 | --- | --- | --- | --- |
 | 30 | Ground / Nearby / Route scopes with their own radius, pace and map style | kept | Same |
-| 31 | Dead-reckoned motion, fading and dropping stale aircraft | improved | No longer redraws at the display's full rate |
+| 31 | Dead-reckoned motion, fading and dropping stale aircraft | improved | Drawn at 30 frames a second at most, and not at all while nothing is on the map |
 | 32 | Tap an aircraft: callsign, type, altitude or taxiing/parked, speed, distance, scheduled route | improved | Routes from public-domain data |
 | 33 | Own aircraft in white with accuracy ring, never described by a callsign lookup | kept | Same |
 | 34 | Camera follow that keeps the user's zoom; drag releases it; zoom buttons | kept | Same |
@@ -65,7 +65,7 @@
 | 37 | Flights, miles (× around the world), hours, airports, countries, airlines | moved | Logbook tab |
 | 38 | Route map weighted by frequency; names airports it cannot place | moved | Logbook tab |
 | 39 | Delay Tracker: time lost, on-time rate, average, breakdown, worst airlines and airports, every delay, how it is counted | improved | Logbook tab. Flights nobody watched are no longer counted as on time |
-| 40 | Most flown aircraft type and airframe | moved | Logbook tab |
+| 40 | Most flown aircraft type and airframe | improved | Logbook tab. The type is now also filled in from the aircraft's own signal, with no key |
 | 41 | Airlines, airports, routes rankings | moved | Logbook tab |
 | 42 | How you fly: domestic, international, long haul, red-eye, by weekday | moved | Logbook tab |
 | 43 | Records: longest, shortest, top route, top airline, top seat, toward the moon | moved | Logbook tab |
@@ -93,7 +93,7 @@
 | # | Before | Status | After |
 | --- | --- | --- | --- |
 | 52 | Seven timed local alerts: check-in, boarding, gate close, departure, hour before landing, landing, bags | improved | Worded as "should be boarding" and "should be landing", because a timed alert can't know. Tapping one opens the flight |
-| 53 | Change alerts while the app is open: delay, gate, cancellation/diversion, aircraft, inbound | improved | Also found during a background refresh |
+| 53 | Change alerts while the app is open: delay, gate, cancellation/diversion, aircraft, inbound | improved | Also found during a background refresh. Without a key: delays only, from the aircraft's signal. Gate, cancellation, aircraft and inbound alerts still need a key, as before, and Settings only offers what can work |
 | 54 | Six alert groups with switches; test alert; scheduled count; link to iOS Settings when denied | kept | Same |
 
 ## Settings and data
@@ -105,7 +105,7 @@
 | 57 | Punctuality record: count, window, Clear | kept | Same |
 | 58 | Remove All Flights | kept | Same |
 | 59 | Counts, version, Privacy Policy, Acknowledgements | improved | Credits use the wording each source asks for |
-| 60 | Dynamic Type through `scaledFont`; VoiceOver labels | kept | Same |
+| 60 | Dynamic Type through `scaledFont`, capped at the largest ordinary size; VoiceOver labels | improved | Cards and rows stack instead of clipping, so the text can grow to the third accessibility size |
 | 61 | `-FDScreenshot` harness for store captures | improved | Adds the Odds tab |
 | 62 | Flights and history saved as JSON on the device; survives updates | improved | One unreadable entry no longer empties the list; a copy is kept |
 
@@ -117,10 +117,10 @@
 | 64 | None | new | Add from a boarding pass (camera, photo or Wallet file), calendar, pasted email, PDF or .ics file, always with a check before adding |
 | 65 | None | new | Home Screen and Lock Screen widgets for the next flight |
 | 66 | None | new | Live Activity on the Lock Screen and Dynamic Island |
-| 67 | None | new | Odds tab: compare every nonstop flight on a US route by its record (three routes free, then Plus) |
+| 67 | None | new | Odds tab: compare the regular nonstop flights on a US route by their records (three routes free, then Plus) |
 | 68 | None | new | Backup flights on the flight page (Plus) |
 | 69 | None | new | Logbook import and export as CSV |
-| 70 | None | new | Edit any flight |
+| 70 | None | new | Edit a flight you added. Sample flights and flights kept up to date by a key can't be edited |
 | 71 | None | new | Light appearance |
 | 72 | None | new | Flight Dash Plus: one optional purchase, with restore |
 | 73 | None | new | Links from widgets, alerts and shared files open the right screen |

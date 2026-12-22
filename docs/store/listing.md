@@ -91,7 +91,7 @@ EVERY AIRCRAFT AROUND YOU
 • Positions between reports are estimated, and labelled as such. Coverage comes from volunteers: good at big airports, sometimes empty elsewhere.
 
 WILL YOU MAKE THE CONNECTION?
-• Layovers are found automatically and rated from Relaxed to Misconnect, using each airport's minimum connection time.
+• Layovers are found automatically and rated from Relaxed to Misconnect, using typical minimum connection times.
 
 A LOGBOOK THAT IS YOURS
 • Flights, miles, hours, airports, countries and airlines, per year or all time, with a route map and records.
@@ -103,7 +103,7 @@ AIRPORTS
 
 FLIGHT DASH PLUS (OPTIONAL, ONE PAYMENT)
 Everything above is free. Plus adds two tools for flights within the US:
-• Compare every nonstop flight on a route by how often it arrived on time and how often it was cancelled. Your first three routes are free.
+• Compare the regular nonstop flights on a US route by how often each arrived on time and how often it was cancelled. Your first three routes are free.
 • See your backups: the later flights on your route, ready if yours goes wrong.
 Plus is a single purchase, not a subscription, and works with Family Sharing. Past records are a guide, not a promise.
 
@@ -206,7 +206,7 @@ Answer every question with the lowest option. Match the exact labels in App Stor
 | --- | --- | --- |
 | In-App Controls | Parental Controls | No |
 | In-App Controls | Age Assurance | No |
-| Capabilities | Unrestricted Web Access | No. The only links open Safari for the privacy policy and iOS Settings; there is no web view |
+| Capabilities | Unrestricted Web Access | No. The only links open Safari for support, the privacy policy, the terms and the data credits, and iOS Settings; there is no web view |
 | Capabilities | User-Generated Content | No |
 | Capabilities | Social Media | No |
 | Capabilities | Messaging and Chat | No |
@@ -244,7 +244,7 @@ Built by `python scripts/make_store_cards.py` from raw captures in `docs/store/r
 | 1 | `01-your-flight-live.png` | Your flight, live. | Countdown, timeline, and when you'll really land. | Flight page |
 | 2 | `02-who-is-around-you.png` | See who's around you. | Real aircraft on the map, in the air and on the ground. | Tracking map |
 | 3 | `03-add-it-your-way.png` | Add it your way. | Number, boarding pass, calendar or email. No account. | Add Flight |
-| 4 | `04-how-they-did.png` | See how each flight has done. | Every nonstop on a US route, by its on-time record. | Route comparison (Plus after three routes) |
+| 4 | `04-how-they-did.png` | See how each flight has done. | Regular US nonstops, by on-time record. | Route comparison (Plus after three routes) |
 | 5 | `05-will-you-make-it.png` | Will you make it? | Connections rated from the latest times. | Connection check |
 | 6 | `06-logbook.png` | A logbook that's yours. | Miles, hours and airports. Import and export any time. | Logbook |
 | 7 | `07-airport-status.png` | Airport status, in plain English. | FAA delays and decoded weather. | Airport page |
@@ -258,7 +258,7 @@ Built by `python scripts/make_store_cards.py` from raw captures in `docs/store/r
 | Share image | `docs/store/share-image.png` | 1200 × 630 | not uploaded; link previews |
 | Contact sheet | `docs/store/contact-sheet.png` | reduced | not uploaded |
 
-Upload all eight, in order. Checked 2026-11-29: card 7 shows a busy JFK apron (21 aircraft) and card 8 a seeded delay history, so both qualify. No iPad set: the app is iPhone only (`TARGETED_DEVICE_FAMILY = 1`).
+Upload all nine, in order. Cards 2, 7 and 8 show live data from the day they were captured; the others show the sample trip, and card 9 a made-up delay history. No iPad set: the app is iPhone only (`TARGETED_DEVICE_FAMILY = 1`).
 
 ## App icon
 

@@ -21,13 +21,13 @@ The timetable covers flights within the US that ran in the past year. Import oth
 No. Those come from your airline, so keep its app handy. Flight Dash follows the signal the aircraft broadcasts: takeoff, position and landing.
 
 **What are "usual times"?**
-The times that flight number normally keeps, from US government records. They are not a promise for your date. Check them against your ticket; you can edit any flight.
+The times that flight number normally keeps, from US government records. They are not a promise for your date. Check them against your ticket, and tap **Edit times or gate** on the flight page to correct them.
 
 **The map says "No ADS-B coverage here".**
 Live aircraft positions come from a volunteer receiver network. Big airports are well covered; smaller ones can have gaps. The app says so instead of showing an empty sky.
 
-**An alert didn't arrive for a delay or a gate change.**
-Those are found when the app refreshes, while it is open or when iOS lets it run in the background. Open Flight Dash when it matters. Boarding, gate-close, departure, landing and baggage alerts are scheduled on your iPhone and arrive with the app closed.
+**An alert didn't arrive for a delay.**
+Delays are found when the app refreshes, while it is open or when iOS lets it run in the background. Open Flight Dash when it matters. Boarding, gate-close, departure, landing and baggage alerts are scheduled on your iPhone from the times the app has, and arrive with the app closed. There are no alerts for gate changes or cancellations, because only the airline knows those.
 
 **The times look wrong.**
 Every time is shown in the airport's own time zone, as on your boarding pass. A departure from New York shows New York time even if you are in London.
@@ -36,10 +36,10 @@ Every time is shown in the airport's own time zone, as on your boarding pass. A 
 Yes, if it can export a CSV file. In the **Logbook** tab, open the menu and tap **Import CSV**. Flights you already have are skipped. **Export CSV** takes everything out again.
 
 **What is Flight Dash Plus?**
-One optional payment, not a subscription. It compares every nonstop flight on a US route by its on-time record, and shows later flights on your route if yours goes wrong. Everything else is free. Bought it before? Settings → **Flight Dash Plus** → **Restore Purchase**. Refunds are handled by Apple at reportaproblem.apple.com.
+One optional payment, not a subscription. It compares the regular nonstop flights on a US route by their on-time records, and shows later flights on your route if yours goes wrong. Everything else is free. Bought it before? Settings → **Flight Dash Plus** → **Restore Purchase**. Refunds are handled by Apple at reportaproblem.apple.com.
 
 **How do I delete everything?**
-Settings → **Remove All Flights** (this also clears your logbook) and **Clear Punctuality History**. Deleting the app removes everything, including your key.
+Settings → **Remove All Flights** (this also clears your logbook) and **Clear Punctuality History**. Deleting the app removes the same. iOS can keep small Keychain items, such as a data key, after an app is deleted; if you install Flight Dash again, it clears them the first time it opens.
 
 **I added an AeroDataBox key before. Does it still work?**
 Yes. It is under Settings → **Your data key**, and is now kept in the iPhone's Keychain.

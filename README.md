@@ -103,7 +103,7 @@ No accounts, no subscription, no server. Open the project, press Run, and add a 
 
 ### 🎲 Odds
 
-- Compare every nonstop on a US route by how often it arrives on time
+- Compare the regular nonstops on a US route by how often each arrives on time
 - Connection check: **Relaxed → Normal → Tight → Risky → Misconnect**
 - Uses the latest times, each airport's minimum connection time and terminal changes
 

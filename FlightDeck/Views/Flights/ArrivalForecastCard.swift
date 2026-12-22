@@ -123,10 +123,15 @@ struct ArrivalForecastCard: View {
     }
 
     private var confidenceRow: some View {
-        Text(forecast.basis)
-            .scaledFont(11, weight: .medium)
-            .foregroundStyle(Theme.textTertiary)
-            .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(forecast.basis)
+            if forecast.stage == .beforeDeparture, let rate = forecast.cancellationRate {
+                Text("Cancelled on that record: \(rate == 0 ? "never" : rate.formatted(.percent.precision(.fractionLength(1)))).")
+            }
+        }
+        .scaledFont(11, weight: .medium)
+        .foregroundStyle(Theme.textTertiary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - Evidence

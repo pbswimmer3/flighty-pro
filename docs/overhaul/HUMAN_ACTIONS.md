@@ -38,7 +38,7 @@ https://developer.apple.com/app-store/small-business-program/
 | Family Sharing | On. This can't be switched off later |
 | Display Name | `Flight Dash Plus` |
 | Description | `Compare flights and see your backups` |
-| Review screenshot | the purchase screen, from `docs/store/` |
+| Review screenshot | `docs/store/purchase-screen.png` |
 
 Attach it to version 1.0 before submitting: a first purchase has to go in with a version.
 

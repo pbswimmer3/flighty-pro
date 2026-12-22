@@ -11,7 +11,7 @@ Paste into App Store Connect → (version) → App Review Information → Notes.
 NO SIGN-IN IS NEEDED. Flight Dash has no account system and nothing to set up. Everything can be reviewed from a fresh install.
 
 HOW TO SEE EVERYTHING (about four minutes)
-1. Launch the app, close the Welcome sheet, and tap "Load Sample Trip" on the empty Flights tab. It adds four made-up flights around the current time, labelled as samples, so there is always one in the air.
+1. Launch the app, close the Welcome sheet, and tap "Load Sample Trip" on the empty Flights tab. It adds four made-up flights around the current time, labelled as samples, one of them in the air.
 2. Tap the flight in the air: route map, countdown, Arrival Forecast (tap "What's driving this"), timeline, weather. Tap "Track this flight" for the live map with Ground, Nearby and Route. The Live Activity button is on this page.
 3. Real flight, no key: tap +, enter a US domestic flight number such as DL 482 or B6 15 and a date, tap Find Flight. Adding a real flight removes the samples. If a number is no longer flown, the app says so; use Enter It Yourself.
 4. The same screen imports from a boarding pass (camera, photo or Wallet file), the calendar, pasted text or a file. Camera and calendar are asked for only when tapped. Nothing is added without a check screen.
@@ -129,7 +129,7 @@ All are credited in Settings → Acknowledgements. No airline logos.
 
 - **Empty live map.** ADS-B coverage comes from volunteers. At a quiet airport, or when the free adsb.lol quota is low, the map can show "No ADS-B coverage here". Big US airports such as JFK are the best test.
 - **FAA status is US-only.** Non-US airports show weather but no FAA programs.
-- **Times move with the clock.** The sample trip is rebuilt around the current time, so the numbers and stages differ from the screenshots.
+- **Times move with the clock.** The sample trip is rebuilt around the current time, so the numbers and stages differ from the screenshots. It keeps moving afterwards: if the flight in the air has landed, tap **Remove** on the sample banner and load the trip again.
 - **Changes are noticed only when the app refreshes,** while it is open or when iOS allows a background refresh.
 - **No gates or cancellations.** The app says so and points to the airline.
 - **Privacy Policy link.** It opens Safari at the hosted policy; **OWNER:** make sure that page is live before submitting.

@@ -11,7 +11,7 @@ Flight Dash is a flight tracker for iPhone. It has no account, no analytics and 
 - Your settings, favourite airports and alert choices.
 - An AeroDataBox key, if you added one in an earlier version. It is stored in this iPhone's Keychain.
 
-None of this is sent to the developer. To delete it, use Settings, then Remove All Flights (and Clear Punctuality History), or delete the app.
+None of this is sent to the developer. To delete it, use Settings, then Remove All Flights (and Clear Punctuality History), or delete the app. iOS can keep small Keychain items, such as that key, after an app is deleted. If you install Flight Dash again, it clears them the first time it opens.
 
 ## Who the app talks to
 
@@ -19,12 +19,12 @@ Flight Dash contacts these services directly from your device. They see your IP 
 
 - FAA National Airspace System Status (nasstatus.faa.gov): airport delay status.
 - NOAA Aviation Weather Center (aviationweather.gov): airport weather (METAR), sent an airport code.
-- adsb.lol: live aircraft positions, sent a flight callsign or an area around an airport.
+- adsb.lol: live aircraft positions, sent a flight callsign, or an area around an airport or around your flight.
 - vrs-standing-data.adsb.lol: route lookup, sent a flight callsign.
 - Apple Maps (MapKit): the map tiles, under Apple's privacy policy.
 - AeroDataBox via RapidAPI: only if you added your own key in an earlier version and left it on. Flight numbers and dates you look up are sent, along with your key.
 
-Searching US flights and comparing on-time records use data inside the app and contact nobody.
+US timetables and on-time records are inside the app, so comparing flights contacts nobody. Typing a flight number also looks up its usual route at vrs-standing-data.adsb.lol.
 
 ## Purchases
 

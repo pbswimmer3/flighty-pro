@@ -44,7 +44,7 @@ CARDS = [
     ("03-add-it-your-way", "add", "blue", "Add it|your way.",
      "Number, boarding pass, calendar or email. No account.", "Flight search covers the US"),
     ("04-how-they-did", "compare", "green", "See how each|flight has done.",
-     "Every nonstop on a US route, by its on-time record.", FOOT_DOT),
+     "Regular US nonstops, by on-time record.", FOOT_DOT),
     ("05-will-you-make-it", "connection", "red", "Will you|make it?",
      "Connections rated from the latest times.", FOOT_DEMO),
     ("06-logbook", "passport", "purple", "A logbook|that's yours.",

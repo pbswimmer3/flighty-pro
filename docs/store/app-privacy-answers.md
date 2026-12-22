@@ -22,7 +22,7 @@ Apple counts data as "collected" when it is sent off the device in a way that le
 | Boarding passes, photos, calendar events and pasted text are read on the device; only the flight is kept, not the name or booking code | `Import/` |
 | The widget reads the next flights from a Keychain item shared only between the app and its widget | `FlightDashShared/` |
 | Purchases are handled by Apple; the app only asks StoreKit whether Plus is owned | `Stores/PlusStore.swift` |
-| Deleted with Settings → Remove All Flights / Clear Punctuality History, or by deleting the app | `Views/Settings/SettingsView.swift` |
+| Deleted with Settings → Remove All Flights / Clear Punctuality History, or by deleting the app. iOS may keep Keychain items after a delete; the app clears them on the first launch of a new install | `Views/Settings/SettingsView.swift`, `Services/FreshInstall.swift` |
 
 ## Every network request the app makes
 

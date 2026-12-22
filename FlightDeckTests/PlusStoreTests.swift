@@ -58,6 +58,44 @@ final class PlusStoreTests: XCTestCase {
         XCTAssertFalse(PlusStore(defaults: defaults).isUnlocked)
     }
 
+    /// Bought on another phone: this one holds no proof of its own yet.
+    func testANewPhoneFindsAnEarlierPurchase() async throws {
+        _ = try await session.buyProduct(identifier: PlusStore.productID)
+        SharedKeychain.set(nil as String?, for: .entitlement)
+        let store = PlusStore(defaults: defaults)
+        await store.refresh()
+        XCTAssertTrue(store.isUnlocked)
+    }
+
+    func testRestoreFindsAnEarlierPurchase() async throws {
+        _ = try await session.buyProduct(identifier: PlusStore.productID)
+        SharedKeychain.set(nil as String?, for: .entitlement)
+        let store = PlusStore(defaults: defaults)
+        let result = await restore(store)
+        XCTAssertEqual(result, .found)
+        XCTAssertTrue(store.isUnlocked)
+    }
+
+    func testRestoreWithNothingBoughtSaysSo() async {
+        let store = PlusStore(defaults: defaults)
+        let result = await restore(store)
+        XCTAssertEqual(result, .notFound)
+        XCTAssertFalse(store.isUnlocked)
+    }
+
+    /// Restoring asks StoreKit to sync, which could wait for a sign-in that
+    /// nobody is there to answer. Nil if it takes longer than half a minute.
+    private func restore(_ store: PlusStore) async -> PlusStore.RestoreResult? {
+        var result: PlusStore.RestoreResult?
+        let done = expectation(description: "restored")
+        Task {
+            result = await store.restore()
+            done.fulfill()
+        }
+        await fulfillment(of: [done], timeout: 30)
+        return result
+    }
+
     func testWithoutTheAppStoreNothingIsCharged() async {
         let store = PlusStore(defaults: defaults)
         let result = await store.buy()

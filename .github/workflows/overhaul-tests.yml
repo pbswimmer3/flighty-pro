@@ -1,0 +1,49 @@
+name: Overhaul build and test
+
+# Compiles the app and runs its unit tests on GitHub's own runners. No secrets,
+# no signing, nothing uploaded to Apple. TestFlight builds are codemagic.yaml's
+# job, on main only.
+on:
+  push:
+    branches: [overhaul/app-store]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      FLAGS: >-
+        -project FlightDeck.xcodeproj -scheme FlightDeck
+        -destination 'platform=iOS Simulator,name=iPhone 17'
+        -parallel-testing-enabled NO -derivedDataPath build/dd
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          mkdir -p build
+          eval xcodebuild $FLAGS -IDEBuildingContinueBuildingAfterErrors=YES build-for-testing > build/build.log 2>&1 \
+            || { grep -E "error:" build/build.log | sed "s|$PWD/||" | sort -u | head -150; tail -20 build/build.log; exit 1; }
+      - name: Test
+        run: |
+          eval xcodebuild $FLAGS -resultBundlePath build/tests.xcresult test-without-building > build/test.log 2>&1 && rc=0 || rc=$?
+          grep -E "error:|Executed [0-9]+ tests" build/test.log | sed "s|$PWD/||" | sort -u | head -100
+          [ $rc -eq 0 ] || tail -40 build/test.log
+          exit $rc
+      - name: Keep the result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests
+          path: build/tests.xcresult
+          retention-days: 7
+          if-no-files-found: ignore

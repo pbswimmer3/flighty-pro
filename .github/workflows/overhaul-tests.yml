@@ -107,6 +107,20 @@ jobs:
             -derivedDataPath build/dd build > build/build.log 2>&1 || { grep error: build/build.log; tail -20 build/build.log; exit 1; }
       - name: Pictures
         run: scripts/screens.sh build/dd/Build/Products/Debug-iphonesimulator/FlightDeck.app build/shots
+      # The sample trip is built around the current time, so these are taken
+      # with this throwaway machine's clock at 9:41 in San Francisco.
+      - name: Store pictures
+        if: matrix.size == 'large'
+        run: |
+          real=$(date +%s)
+          past=$(date -u -j -f '%Y-%m-%d %H:%M:%S' "$(date -u +%Y-%m-%d) 17:41:00" +%s)
+          [ $past -le $real ] || past=$((past - 86400))
+          sudo systemsetup -setusingnetworktime off > /dev/null 2>&1 || true
+          sudo date -u "$(date -u -r $past +%m%d%H%M%Y.%S)" || true
+          LOOKS=store scripts/screens.sh build/dd/Build/Products/Debug-iphonesimulator/FlightDeck.app build/shots || true
+          sudo date -u "$(date -u -r $((real + $(date +%s) - past)) +%m%d%H%M%Y.%S)" || true
+          sudo systemsetup -setusingnetworktime on > /dev/null 2>&1 || true
+          date
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'screens ${{ matrix.size }}', path: build/shots, retention-days: 7, if-no-files-found: ignore }

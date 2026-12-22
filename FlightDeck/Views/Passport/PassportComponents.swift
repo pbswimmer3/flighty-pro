@@ -36,8 +36,9 @@ struct PassportTile: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
+        // As tall as its neighbour, so a row of tiles lines up.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.cardElevated)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
         .accessibilityElement(children: .combine)
@@ -65,7 +66,7 @@ struct RankRow: View {
             Text("\(rank)")
                 .scaledFont(12, weight: .semibold, design: .monospaced)
                 .foregroundStyle(Theme.textTertiary)
-                .frame(width: 18, alignment: .trailing)
+                .frame(minWidth: 18, alignment: .trailing)
 
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline) {

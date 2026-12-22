@@ -121,7 +121,7 @@ struct AirportDetailView: View {
             Image(systemName: icon)
                 .scaledFont(17, weight: .bold, design: .default)
                 .foregroundStyle(color)
-                .frame(width: 26)
+                .frame(minWidth: 26)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .scaledFont(15, weight: .heavy)
@@ -184,7 +184,7 @@ struct AirportDetailView: View {
                 Image(systemName: "dot.radiowaves.up.forward")
                     .scaledFont(17, weight: .bold, design: .default)
                     .foregroundStyle(Theme.cyan)
-                    .frame(width: 26)
+                    .frame(minWidth: 26)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Airport-Wide Traffic")
                         .scaledFont(15, weight: .heavy)

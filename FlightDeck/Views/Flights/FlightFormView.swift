@@ -58,16 +58,19 @@ struct FlightFormView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let hint {
-                    Section {
-                        Label(hint, systemImage: "info.circle")
-                            .scaledFont(14)
-                            .foregroundStyle(Theme.textPrimary)
+                Group {
+                    if let hint {
+                        Section {
+                            Label(hint, systemImage: "info.circle")
+                                .scaledFont(14)
+                                .foregroundStyle(Theme.textPrimary)
+                        }
                     }
+                    flightSection
+                    timesSection
+                    groundSection
                 }
-                flightSection
-                timesSection
-                groundSection
+                .listRowBackground(Theme.card)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)

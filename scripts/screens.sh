@@ -1,7 +1,8 @@
 #!/bin/bash
 # Picture of every screen, from a built simulator app.
 #   SIM_UDID=<booted simulator> scripts/screens.sh <FlightDeck.app> <output folder>
-# LOOKS picks from "dark light xl" (xl = light with accessibility-size text).
+# LOOKS picks from "dark light xl store" (xl = light with accessibility-size
+# text, store = the sample-trip screens used for the store cards, in dark).
 set -u
 BID=com.personal.flightdeck
 APP=${1:?app}; OUT=${2:?output folder}; mkdir -p "$OUT"
@@ -17,7 +18,12 @@ for look in ${LOOKS:-dark light xl}; do
   if [ $look = xl ]; then
     $S ui "$SIM_UDID" appearance light; $S ui "$SIM_UDID" content_size accessibility-extra-large
   else
-    $S ui "$SIM_UDID" appearance $look; $S ui "$SIM_UDID" content_size large
+    $S ui "$SIM_UDID" appearance ${look/store/dark}; $S ui "$SIM_UDID" content_size large
+  fi
+  if [ $look = store ]; then
+    for sc in flights add compare connection passport delays; do snap $sc store-$sc 4; done
+    snap detail store-detail 14
+    continue
   fi
   for sc in welcome add plus compare flights odds connection passport delays settings; do snap $sc $look-$sc 4; done
   for sc in detail tracking airports airportTraffic; do snap $sc $look-$sc 12; done

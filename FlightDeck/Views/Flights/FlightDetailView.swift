@@ -240,7 +240,7 @@ struct FlightDetailView: View {
             Image(systemName: icon)
                 .scaledFont(15, weight: .bold, design: .default)
                 .foregroundStyle(color)
-                .frame(width: 24)
+                .frame(minWidth: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).scaledFont(14, weight: .bold)
@@ -267,7 +267,7 @@ struct FlightDetailView: View {
                 Image(systemName: "calendar.badge.clock")
                     .scaledFont(15, weight: .bold, design: .default)
                     .foregroundStyle(Theme.orange)
-                    .frame(width: 24)
+                    .frame(minWidth: 24)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Projected schedule")
                         .scaledFont(14, weight: .bold)
@@ -311,7 +311,7 @@ struct FlightDetailView: View {
                         Image(systemName: signal.icon)
                             .scaledFont(15, weight: .bold, design: .default)
                             .foregroundStyle(signal.color)
-                            .frame(width: 24)
+                            .frame(minWidth: 24)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(signal.title)
                                 .scaledFont(14, weight: .bold)

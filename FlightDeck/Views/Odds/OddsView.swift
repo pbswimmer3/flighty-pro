@@ -13,23 +13,26 @@ struct OddsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    airportField("From", text: $origin)
-                    airportField("To", text: $destination)
-                    Button("Compare Flights", action: compare)
-                        .disabled(origin.count != 3 || destination.count != 3 || origin == destination)
-                } header: {
-                    Text("Before you book")
-                } footer: {
-                    Text(message ?? allowance)
-                }
-                Section {
-                    NavigationLink { ConnectionView() } label: {
-                        Label("Check a Connection", systemImage: "arrow.triangle.branch")
+                Group {
+                    Section {
+                        airportField("From", text: $origin)
+                        airportField("To", text: $destination)
+                        Button("Compare Flights", action: compare)
+                            .disabled(origin.count != 3 || destination.count != 3 || origin == destination)
+                    } header: {
+                        Text("Before you book")
+                    } footer: {
+                        Text(message ?? allowance)
                     }
-                } header: {
-                    Text("Between two flights")
+                    Section {
+                        NavigationLink { ConnectionView() } label: {
+                            Label("Check a Connection", systemImage: "arrow.triangle.branch")
+                        }
+                    } header: {
+                        Text("Between two flights")
+                    }
                 }
+                .listRowBackground(Theme.card)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
@@ -129,16 +132,19 @@ struct RouteComparisonView: View {
 
     var body: some View {
         List {
-            Section {
-                Picker("Sort", selection: $byTime) {
-                    Text("Most reliable").tag(false)
-                    Text("Departure time").tag(true)
+            Group {
+                Section {
+                    Picker("Sort", selection: $byTime) {
+                        Text("Most reliable").tag(false)
+                        Text("Departure time").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    ForEach(entries) { row($0) }
+                } footer: {
+                    Text("On time means under 15 minutes late. A flight with a short record is ranked nearer the route's average. US Bureau of Transportation Statistics, \(OnTimeHistory.shared.coverage). Times are the usual ones, so check them when you book.")
                 }
-                .pickerStyle(.segmented)
-                ForEach(entries) { row($0) }
-            } footer: {
-                Text("On time means under 15 minutes late. A flight with a short record is ranked nearer the route's average. US Bureau of Transportation Statistics, \(OnTimeHistory.shared.coverage). Times are the usual ones, so check them when you book.")
             }
+            .listRowBackground(Theme.card)
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)

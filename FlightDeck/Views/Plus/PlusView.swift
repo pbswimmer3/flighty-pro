@@ -76,7 +76,7 @@ struct PlusView: View {
 
     private func row(_ icon: String, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon).scaledFont(20).foregroundStyle(Theme.accent).frame(width: 28).accessibilityHidden(true)
+            Image(systemName: icon).scaledFont(20).foregroundStyle(Theme.accent).frame(minWidth: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).scaledFont(17, weight: .semibold)
                 Text(detail).scaledFont(15).foregroundStyle(Theme.textSecondary)

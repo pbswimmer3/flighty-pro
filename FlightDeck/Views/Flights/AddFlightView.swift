@@ -31,11 +31,14 @@ struct AddFlightView: View {
     var body: some View {
         NavigationStack {
             Form {
-                searchSection
-                if !results.isEmpty { resultsSection }
-                ImportSection { imported = $0 }
-                manualSection
-                if store.flights.isEmpty { sampleSection }
+                Group {
+                    searchSection
+                    if !results.isEmpty { resultsSection }
+                    ImportSection { imported = $0 }
+                    manualSection
+                    if store.flights.isEmpty { sampleSection }
+                }
+                .listRowBackground(Theme.card)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)

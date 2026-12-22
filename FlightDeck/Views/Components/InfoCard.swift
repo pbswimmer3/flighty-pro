@@ -85,6 +85,9 @@ struct AirlineBadge: View {
             Circle().fill(color.opacity(0.22))
             Text(code)
                 .scaledFont(max(11, size * 0.38), weight: .heavy)
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
+                .padding(.horizontal, 3)
                 .foregroundStyle(color)
         }
         .frame(width: size, height: size)

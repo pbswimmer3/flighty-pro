@@ -165,7 +165,7 @@ struct ArrivalForecastCard: View {
                         Image(systemName: factor.icon)
                             .scaledFont(14, weight: .bold, design: .default)
                             .foregroundStyle(factor.raisesRisk ? Theme.orange : Theme.accent)
-                            .frame(width: 22)
+                            .frame(minWidth: 22)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(factor.label)
                                 .scaledFont(13, weight: .bold)

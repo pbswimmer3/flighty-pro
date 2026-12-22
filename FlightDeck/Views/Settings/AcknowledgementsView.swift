@@ -31,38 +31,41 @@ struct AcknowledgementsView: View {
 
     var body: some View {
         List {
-            Section("Data sources") {
-                source("Live aircraft positions", "© adsb.lol contributors, available under the Open Database License (ODbL) 1.0.",
-                       links: [("adsb.lol", "https://www.adsb.lol"), ("Licence", "https://opendatacommons.org/licenses/odbl/1-0/")])
-                source("On-time records and usual times", "US Bureau of Transportation Statistics, \(OnTimeHistory.shared.coverage). Not endorsed by the BTS.",
-                       links: [("transtats.bts.gov", "https://www.transtats.bts.gov")])
-                source("Airport status", "US Federal Aviation Administration. Not endorsed by the FAA.",
-                       links: [("nasstatus.faa.gov", "https://nasstatus.faa.gov")])
-                source("Airport weather", "National Oceanic and Atmospheric Administration. Not endorsed by NOAA.",
-                       links: [("aviationweather.gov", "https://aviationweather.gov")])
-                source("Routes by flight number", "Virtual Radar Server standing data, public domain (CC0).",
-                       links: [("Source", "https://github.com/vradarserver/standing-data")])
-                source("Airline names and codes", "Wikidata, public domain (CC0).",
-                       links: [("wikidata.org", "https://www.wikidata.org")])
-                if settings.hasHadOwnKey || settings.hasScheduleService {
-                    source("Flight data", "AeroDataBox", links: [("aerodatabox.com", "https://aerodatabox.com")])
+            Group {
+                Section("Data sources") {
+                    source("Live aircraft positions", "© adsb.lol contributors, available under the Open Database License (ODbL) 1.0.",
+                           links: [("adsb.lol", "https://www.adsb.lol"), ("Licence", "https://opendatacommons.org/licenses/odbl/1-0/")])
+                    source("On-time records and usual times", "US Bureau of Transportation Statistics, \(OnTimeHistory.shared.coverage). Not endorsed by the BTS.",
+                           links: [("transtats.bts.gov", "https://www.transtats.bts.gov")])
+                    source("Airport status", "US Federal Aviation Administration. Not endorsed by the FAA.",
+                           links: [("nasstatus.faa.gov", "https://nasstatus.faa.gov")])
+                    source("Airport weather", "National Oceanic and Atmospheric Administration. Not endorsed by NOAA.",
+                           links: [("aviationweather.gov", "https://aviationweather.gov")])
+                    source("Routes by flight number", "Virtual Radar Server standing data, public domain (CC0).",
+                           links: [("Source", "https://github.com/vradarserver/standing-data")])
+                    source("Airline names and codes", "Wikidata, public domain (CC0).",
+                           links: [("wikidata.org", "https://www.wikidata.org")])
+                    if settings.hasHadOwnKey || settings.hasScheduleService {
+                        source("Flight data", "AeroDataBox", links: [("aerodatabox.com", "https://aerodatabox.com")])
+                    }
+                    source("Maps", "Apple Maps")
                 }
-                source("Maps", "Apple Maps")
-            }
 
-            Section("Airport data") {
-                Text("World airport list from mwgg/Airports, MIT License")
-                    .scaledFont(14, weight: .semibold)
-                Text(Self.mitLicense)
-                    .scaledFont(11, weight: .regular, design: .monospaced)
-                    .foregroundStyle(Theme.textSecondary)
-                    .textSelection(.enabled)
-            }
+                Section("Airport data") {
+                    Text("World airport list from mwgg/Airports, MIT License")
+                        .scaledFont(14, weight: .semibold)
+                    Text(Self.mitLicense)
+                        .scaledFont(11, weight: .regular, design: .monospaced)
+                        .foregroundStyle(Theme.textSecondary)
+                        .textSelection(.enabled)
+                }
 
-            Section("Built with") {
-                Text("SwiftUI, MapKit, SF Symbols. No third-party code.")
-                    .scaledFont(14, weight: .medium)
+                Section("Built with") {
+                    Text("SwiftUI, MapKit, SF Symbols. No third-party code.")
+                        .scaledFont(14, weight: .medium)
+                }
             }
+            .listRowBackground(Theme.card)
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)

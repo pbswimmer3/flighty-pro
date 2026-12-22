@@ -76,6 +76,7 @@ struct PassportView: View {
                              systemImage: "globe",
                              color: Theme.cyan)
             }
+            .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 PassportTile(value: Fmt.longDuration(stats.totalAirTime),
                              caption: "Time in the air",
@@ -88,6 +89,7 @@ struct PassportView: View {
                              systemImage: "mappin.and.ellipse",
                              color: Theme.green)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -310,7 +312,7 @@ struct PassportView: View {
                 Image(systemName: "clock.arrow.circlepath")
                     .scaledFont(17, weight: .bold, design: .default)
                     .foregroundStyle(Theme.accent)
-                    .frame(width: 26)
+                    .frame(minWidth: 26)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Past Flights")
                         .scaledFont(15, weight: .heavy)

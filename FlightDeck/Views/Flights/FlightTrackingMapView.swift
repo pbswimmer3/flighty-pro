@@ -858,6 +858,7 @@ struct FlightTrackingMapView: View {
             }
             Spacer()
             StatusPill(text: sourceLabel, color: sourceColor)
+                .layoutPriority(1)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

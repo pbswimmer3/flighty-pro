@@ -49,7 +49,7 @@ struct FlightStageBar: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: stage.systemImage)
                     .font(.title3)
-                    .frame(width: 26)
+                    .frame(minWidth: 26)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(flight.stageLabel(at: now).uppercased())
                         .scaledFont(11, weight: .heavy)
@@ -62,8 +62,8 @@ struct FlightStageBar: View {
                         .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer(minLength: 0)
-                if flight.isDelayed, flight.phase != .cancelled {
-                    Text("+\(max(flight.departureDelayMinutes, flight.arrivalDelayMinutes)) min")
+                if let late = minutesLate(stage) {
+                    Text("+\(late) min")
                         .scaledFont(13, weight: .heavy)
                         .monospacedDigit()
                         .padding(.horizontal, 9)
@@ -91,8 +91,19 @@ struct FlightStageBar: View {
         switch stage {
         case .cancelled, .diverted: return Theme.red
         case .taxiingIn, .atGate, .arrived: return flight.landingIsKnown ? Theme.green : stage.tint
-        default: return flight.isDelayed ? Theme.orange : stage.tint
+        default: return minutesLate(stage) != nil ? Theme.orange : stage.tint
         }
+    }
+
+    /// Once it has left, late means late to land: the number the list shows.
+    private func minutesLate(_ stage: FlightStage) -> Int? {
+        guard flight.phase != .cancelled else { return nil }
+        let late: Int
+        switch stage {
+        case .airborne, .landingSoon, .taxiingIn, .atGate, .arrived: late = flight.arrivalDelayMinutes
+        default: late = max(flight.departureDelayMinutes, flight.arrivalDelayMinutes)
+        }
+        return late > 10 ? late : nil
     }
 
     // MARK: - Wording

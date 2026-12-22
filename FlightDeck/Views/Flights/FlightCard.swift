@@ -55,7 +55,7 @@ struct FlightCard: View {
             AirlineBadge(code: flight.airlineCode, size: 34)
             VStack(alignment: .leading, spacing: 1) {
                 Text(flight.displayNumber)
-                    .scaledFont(15, weight: .semibold, design: .monospaced)
+                    .scaledFont(15, weight: .semibold)
                     .monospacedDigit()
                 Text(flight.airlineName)
                     .scaledFont(12, weight: .medium)

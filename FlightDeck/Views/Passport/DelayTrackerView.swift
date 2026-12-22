@@ -15,7 +15,7 @@ struct DelayTrackerView: View {
                     breakdown
                 }
                 RankedCard(title: "Worst Airlines",
-                           systemImage: "building.2.crop.circle.badge.clock",
+                           systemImage: "airplane.circle",
                            rows: delays.byAirline,
                            unit: "delays",
                            tint: Theme.orange,
@@ -73,6 +73,7 @@ struct DelayTrackerView: View {
                              systemImage: "clock.fill",
                              color: Theme.orange)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .cardStyle()
     }
@@ -117,10 +118,9 @@ struct DelayTrackerView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("On time \(delays.onTimeFlights), delayed \(delays.delayedFlights), cancelled \(delays.cancelledFlights)")
 
-            HStack(spacing: 16) {
-                legend(Theme.green, "On time", delays.onTimeFlights)
-                legend(Theme.orange, "Delayed", delays.delayedFlights)
-                legend(Theme.red, "Cancelled", delays.cancelledFlights)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) { legends }
+                VStack(alignment: .leading, spacing: 4) { legends }
             }
             .accessibilityHidden(true)
         }
@@ -136,12 +136,20 @@ struct DelayTrackerView: View {
         }
     }
 
+    @ViewBuilder
+    private var legends: some View {
+        legend(Theme.green, "On time", delays.onTimeFlights)
+        legend(Theme.orange, "Delayed", delays.delayedFlights)
+        legend(Theme.red, "Cancelled", delays.cancelledFlights)
+    }
+
     private func legend(_ color: Color, _ label: String, _ count: Int) -> some View {
         HStack(spacing: 5) {
             Circle().fill(color).frame(width: 7, height: 7)
             Text("\(label) \(count)")
                 .scaledFont(12, weight: .semibold)
                 .monospacedDigit()
+                .lineLimit(1)
                 .foregroundStyle(Theme.textSecondary)
         }
     }

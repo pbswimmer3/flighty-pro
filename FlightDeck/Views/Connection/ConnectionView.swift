@@ -113,19 +113,36 @@ struct ConnectionView: View {
             Text(title)
                 .scaledFont(13, weight: .medium)
                 .foregroundStyle(Theme.textSecondary)
-            Picker(title, selection: selection) {
-                Text("None").lineLimit(1).tag(UUID?.none)
-                ForEach(store.flights) { flight in
-                    Text("\(flight.displayNumber) \(flight.originIATA)→\(flight.destinationIATA)")
-                        .lineLimit(1)
-                        .tag(UUID?.some(flight.id))
+            // A menu picker cuts its own label off at large text sizes, so the
+            // label is drawn here.
+            Menu {
+                Picker(title, selection: selection) {
+                    Text("None").tag(UUID?.none)
+                    ForEach(store.flights) { Text(name(of: $0)).tag(UUID?.some($0.id)) }
                 }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 6) {
+                    Text(chosen(selection.wrappedValue)).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.up.chevron.down").scaledFont(12, weight: .semibold)
+                        .accessibilityHidden(true)
+                }
+                .scaledFont(16)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
             .tint(Theme.accent)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(title)
+            .accessibilityValue(chosen(selection.wrappedValue))
         }
+    }
+
+    private func name(of flight: Flight) -> String {
+        "\(flight.displayNumber) \(flight.originIATA) → \(flight.destinationIATA)"
+    }
+
+    private func chosen(_ id: UUID?) -> String {
+        store.flights.first { $0.id == id }.map(name(of:)) ?? "None"
     }
 
     private var mismatchWarning: some View {
@@ -163,6 +180,8 @@ private struct AssessmentCard: View {
                 .scaledFont(52, weight: .heavy)
                 .foregroundStyle(assessment.risk.color)
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
             Text("connection time at \(assessment.inbound.destinationIATA)")
                 .scaledFont(13, weight: .medium)
                 .foregroundStyle(Theme.textSecondary)

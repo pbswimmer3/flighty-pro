@@ -34,9 +34,12 @@ struct ImportReviewView: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach($rows) { $row in
-                    Section { rowView($row) }
+                Group {
+                    ForEach($rows) { $row in
+                        Section { rowView($row) }
+                    }
                 }
+                .listRowBackground(Theme.card)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)

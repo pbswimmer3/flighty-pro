@@ -25,83 +25,86 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                notificationSection
+                Group {
+                    notificationSection
 
-                Section {
-                    Button { showsPlus = true } label: {
-                        LabeledContent("Flight Dash Plus") { Text(plus.isUnlocked ? "On" : "See what's in it") }
-                    }
-                }
-
-                // Only for people who set a key up in an earlier version.
-                if settings.hasHadOwnKey {
                     Section {
-                        Toggle("Use my AeroDataBox key", isOn: $settings.usesOwnKey)
-                        SecureField("Key", text: $settings.aeroDataBoxKey)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
+                        Button { showsPlus = true } label: {
+                            LabeledContent("Flight Dash Plus") { Text(plus.isUnlocked ? "On" : "See what's in it") }
+                        }
+                    }
+
+                    // Only for people who set a key up in an earlier version.
+                    if settings.hasHadOwnKey {
+                        Section {
+                            Toggle("Use my AeroDataBox key", isOn: $settings.usesOwnKey)
+                            SecureField("Key", text: $settings.aeroDataBoxKey)
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                        } header: {
+                            Text("Your data key")
+                        } footer: {
+                            Text("Adds gates, delays and cancellations to your flights. Kept in this iPhone's Keychain.")
+                        }
+                    }
+
+                    Section {
+                        LabeledContent("Flights on record") {
+                            Text("\(history.observations.count)").monospacedDigit()
+                        }
+                        LabeledContent("Looks back") {
+                            Text("\(DelayObservation.analysisWindowDays) days").monospacedDigit()
+                        }
+                        Button(role: .destructive) {
+                            confirmClearHistory = true
+                        } label: {
+                            Label("Clear Punctuality History", systemImage: "chart.bar.xaxis")
+                        }
+                        .accessibilityHint("Cannot be undone")
                     } header: {
-                        Text("Your data key")
+                        Text("Arrival forecast")
                     } footer: {
-                        Text("Adds gates, delays and cancellations to your flights. Kept in this iPhone's Keychain.")
+                        Text("Flights you've taken are folded into this record automatically. Clearing it doesn't touch your flights or your Logbook.")
                     }
-                }
 
-                Section {
-                    LabeledContent("Flights on record") {
-                        Text("\(history.observations.count)").monospacedDigit()
+                    Section("My data") {
+                        Button(role: .destructive) {
+                            confirmClear = true
+                        } label: {
+                            Label("Remove All Flights", systemImage: "trash")
+                        }
+                        .accessibilityHint("Cannot be undone")
                     }
-                    LabeledContent("Looks back") {
-                        Text("\(DelayObservation.analysisWindowDays) days").monospacedDigit()
-                    }
-                    Button(role: .destructive) {
-                        confirmClearHistory = true
-                    } label: {
-                        Label("Clear Punctuality History", systemImage: "chart.bar.xaxis")
-                    }
-                    .accessibilityHint("Cannot be undone")
-                } header: {
-                    Text("Arrival forecast")
-                } footer: {
-                    Text("Flights you've taken are folded into this record automatically. Clearing it doesn't touch your flights or your Logbook.")
-                }
 
-                Section("My data") {
-                    Button(role: .destructive) {
-                        confirmClear = true
-                    } label: {
-                        Label("Remove All Flights", systemImage: "trash")
+                    Section {
+                        LabeledContent("Flights tracked") {
+                            Text("\(store.flights.count)").monospacedDigit()
+                        }
+                        LabeledContent("Flights flown") {
+                            Text("\(store.passport().flightCount)").monospacedDigit()
+                        }
+                        LabeledContent("Airport database") {
+                            Text("\(AirportDatabase.shared.resolvableCount.formatted()) airports").monospacedDigit()
+                        }
+                        LabeledContent("Version") { Text(appVersion).monospacedDigit() }
+                        Link(destination: privacyPolicyURL) {
+                            Label("Privacy Policy", systemImage: "hand.raised.fill")
+                        }
+                        Link(destination: supportURL) {
+                            Label("Help and Support", systemImage: "questionmark.circle")
+                        }
+                        NavigationLink {
+                            AcknowledgementsView()
+                        } label: {
+                            Label("Acknowledgements", systemImage: "heart.text.square")
+                        }
+                    } header: {
+                        Text("About")
+                    } footer: {
+                        Text("Flight Dash is an independent flight tracker. It has no account, and your flights stay on this device. Airport status comes from the FAA, weather from NOAA, live aircraft positions from the adsb.lol community network, and usual times and on-time records from the US Bureau of Transportation Statistics. Positions on maps are estimates — this is not an air-traffic-control tool and must never be used for navigation or separation. Not affiliated with any airline or data provider.")
                     }
-                    .accessibilityHint("Cannot be undone")
                 }
-
-                Section {
-                    LabeledContent("Flights tracked") {
-                        Text("\(store.flights.count)").monospacedDigit()
-                    }
-                    LabeledContent("Flights flown") {
-                        Text("\(store.passport().flightCount)").monospacedDigit()
-                    }
-                    LabeledContent("Airport database") {
-                        Text("\(AirportDatabase.shared.resolvableCount.formatted()) airports").monospacedDigit()
-                    }
-                    LabeledContent("Version") { Text(appVersion).monospacedDigit() }
-                    Link(destination: privacyPolicyURL) {
-                        Label("Privacy Policy", systemImage: "hand.raised.fill")
-                    }
-                    Link(destination: supportURL) {
-                        Label("Help and Support", systemImage: "questionmark.circle")
-                    }
-                    NavigationLink {
-                        AcknowledgementsView()
-                    } label: {
-                        Label("Acknowledgements", systemImage: "heart.text.square")
-                    }
-                } header: {
-                    Text("About")
-                } footer: {
-                    Text("Flight Dash is an independent flight tracker. It has no account, and your flights stay on this device. Airport status comes from the FAA, weather from NOAA, live aircraft positions from the adsb.lol community network, and usual times and on-time records from the US Bureau of Transportation Statistics. Positions on maps are estimates — this is not an air-traffic-control tool and must never be used for navigation or separation. Not affiliated with any airline or data provider.")
-                }
+                .listRowBackground(Theme.card)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)

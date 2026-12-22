@@ -116,7 +116,7 @@ struct AirportTrafficView: View {
             Image(systemName: report.onGround ? "airplane" : "airplane.circle.fill")
                 .scaledFont(15, weight: .bold, design: .default)
                 .foregroundStyle(report.onGround ? Theme.cyan : Theme.accent)
-                .frame(width: 24)
+                .frame(minWidth: 24)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {

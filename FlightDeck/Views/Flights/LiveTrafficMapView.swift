@@ -391,7 +391,8 @@ struct LiveTrafficMapView: View {
         .accessibilityElement(children: .combine)
         .padding(10)
         // Step aside for the selected-aircraft card rather than sitting under it.
-        .padding(.bottom, selectedTrack == nil ? 0 : 78)
+        // Otherwise clear of Apple's logo and legal link, which have to stay visible.
+        .padding(.bottom, selectedTrack == nil ? 24 : 78)
     }
 
     private func legendRow(_ color: Color, _ text: String) -> some View {

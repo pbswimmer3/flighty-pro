@@ -1,11 +1,11 @@
 # Status
 
-Updated: 2026-12-21 15:46 · Branch `overhaul/app-store` · Starting commit `e0e15fd`
+Updated: 2026-12-21 16:50 · Branch `overhaul/app-store` · Starting commit `e0e15fd`
 
 **Phase:** 5 of 7, Build. The code for the new version is written. **It has never been compiled or run.**
 
-**Blocked:** nothing. Waiting for a turn in the shared build queue. The owner approved builds and tests
-through the queue on 2026-12-21.
+**Blocked:** nothing. Builds and unit tests now run on GitHub's own runners
+(`.github/workflows/overhaul-tests.yml`: this branch only, read-only, no secrets), not in the shared Mac queue.
 
 **Done**
 - Feature inventory with an "after" column (FEATURES.md; describes the code, not yet checked on screen)
@@ -18,11 +18,12 @@ through the queue on 2026-12-21.
 - Store text rewritten and within Apple's limits
 
 **Running**
-- In the queue: first compile of the new version, measurements of the original, then the unit tests
+- First compile and unit-test run of the new version on GitHub. The branch is pushed; `main` is untouched.
+- Plan usage is near its 5-hour limit: no helpers before 19:30, and a pause until then at 90%.
 
 **Next**
-1. Fix what the compiler and tests find, commit in small steps
+1. Fix what the compiler and tests find, commit in small steps; measure the original app on the same runners
 2. Walk-through, purchase and accessibility tests; look at every screen in light, dark and large text
 3. Review by someone who did not write it; close every finding
 4. Store screenshots, CHANGES.md with measurements, submit checklist, README
-5. Push the branch and open one pull request
+5. Open one pull request

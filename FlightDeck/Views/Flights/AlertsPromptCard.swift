@@ -21,7 +21,7 @@ struct AlertsPromptCard: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Get boarding and gate alerts")
+                        Text("Get boarding and landing alerts")
                             .scaledFont(15, weight: .heavy)
                         Text("Scheduled on your phone from your flight times — no account, no server.")
                             .scaledFont(13, weight: .medium)

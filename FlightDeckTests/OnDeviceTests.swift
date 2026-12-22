@@ -69,11 +69,11 @@ final class OnDeviceTests: XCTestCase {
     func testForecastUsesTheRecordAndNamesIt() throws {
         let flight = try flight()
         let before = flight.scheduledDeparture.addingTimeInterval(-86_400)
-        func odds(late: Double) -> ArrivalForecast {
+        func odds(late: Double) throws -> ArrivalForecast {
             let profile = DelayProfile(bins: [0, 300 - late, 0, late / 2, late / 2], cancelled: 3)
-            return ArrivalForecaster.forecast(for: flight, history: [], record: (profile, .flight(count: 300)), now: before)
+            return try XCTUnwrap(ArrivalForecaster.forecast(for: flight, history: [], record: (profile, .flight(count: 300)), now: before))
         }
-        let good = odds(late: 30), bad = odds(late: 150)
+        let good = try odds(late: 30), bad = try odds(late: 150)
         XCTAssertLessThan(good.probability, 0.15)
         XCTAssertGreaterThan(bad.probability, 0.4)
         XCTAssertGreaterThan(bad.lateArrival, good.lateArrival)

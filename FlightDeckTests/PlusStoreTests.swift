@@ -16,14 +16,14 @@ final class PlusStoreTests: XCTestCase {
         session.resetToDefaultState()
         session.disableDialogs = true
         session.clearTransactions()
-        SharedKeychain.set(nil, for: .entitlement)
+        SharedKeychain.set(nil as String?, for: .entitlement)
         defaults = UserDefaults(suiteName: "PlusStoreTests")
         defaults.removePersistentDomain(forName: "PlusStoreTests")
     }
 
     override func tearDown() async throws {
         session.clearTransactions()
-        SharedKeychain.set(nil, for: .entitlement)
+        SharedKeychain.set(nil as String?, for: .entitlement)
     }
 
     func testBuyThenRelaunchThenRefund() async throws {

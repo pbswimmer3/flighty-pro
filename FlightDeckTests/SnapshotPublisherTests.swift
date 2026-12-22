@@ -204,7 +204,7 @@ final class SnapshotPublisherTests: XCTestCase {
         XCTAssertEqual(moments.first, now)
         XCTAssertEqual(moments, moments.sorted())
         XCTAssertEqual(Set(moments).count, moments.count)
-        for expected in [-3 * hour, -35 * 60, 0, 15 * 60, 5.5 * hour, 6 * hour] {
+        for expected: TimeInterval in [-3 * hour, -35 * 60, 0, 15 * 60, 5.5 * hour, 6 * hour] {
             XCTAssertTrue(moments.contains(departure.addingTimeInterval(expected)), "missing \(expected / 60) min from departure")
         }
         XCTAssertTrue(moments.contains(flight.updated.addingTimeInterval(FlightSnapshot.staysFresh)))

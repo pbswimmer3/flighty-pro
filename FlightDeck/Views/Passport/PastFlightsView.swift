@@ -102,7 +102,7 @@ struct PastFlightsView: View {
         ContentUnavailableView {
             Label("No past flights yet", systemImage: "clock.arrow.circlepath")
         } description: {
-            Text("A flight moves here on its own 30 minutes after it lands.")
+            Text("A flight moves here on its own 30 minutes after it lands.").foregroundStyle(Theme.textSecondary)
         }
         .padding(.top, 40)
     }

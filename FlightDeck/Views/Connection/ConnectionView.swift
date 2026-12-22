@@ -160,7 +160,7 @@ struct ConnectionView: View {
         ContentUnavailableView {
             Label("Track two flights to analyze a connection", systemImage: "arrow.triangle.branch")
         } description: {
-            Text("Add both legs of your trip in the Flights tab. Flight Dash auto-detects connections and rates your layover risk live.")
+            Text("Add both legs of your trip in the Flights tab. Flight Dash auto-detects connections and rates your layover risk live.").foregroundStyle(Theme.textSecondary)
         }
         .padding(.top, 40)
     }

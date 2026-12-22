@@ -341,7 +341,7 @@ struct PassportView: View {
         ContentUnavailableView {
             Label("Your logbook is empty", systemImage: "book.closed.fill")
         } description: {
-            Text("Flights move here by themselves after landing. To bring your history over from another app, export a CSV file there and import it with the menu above.")
+            Text("Flights move here by themselves after landing. To bring your history over from another app, export a CSV file there and import it with the menu above.").foregroundStyle(Theme.textSecondary)
         } actions: {
             if scope != .allTime {
                 Button("Show all time") { scope = .allTime }

@@ -89,7 +89,7 @@ struct MyFlightsView: View {
                     .foregroundStyle(Theme.green)
             }
         } description: {
-            Text("All \(store.pastFlights.count) of your flights have landed. Add the next one whenever you're ready.")
+            Text("All \(store.pastFlights.count) of your flights have landed. Add the next one whenever you're ready.").foregroundStyle(Theme.textSecondary)
         } actions: {
             addFlightButton
         }
@@ -150,7 +150,7 @@ struct MyFlightsView: View {
                     .foregroundStyle(Theme.accent)
             }
         } description: {
-            Text("Add one by number, or from a boarding pass, your calendar or a confirmation email.")
+            Text("Add one by number, or from a boarding pass, your calendar or a confirmation email.").foregroundStyle(Theme.textSecondary)
         } actions: {
             addFlightButton
             Button("Load Sample Trip") {

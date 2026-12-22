@@ -1,10 +1,11 @@
 # Status
 
-Updated: 2026-12-21 16:50 · Branch `overhaul/app-store` · Starting commit `e0e15fd`
+Updated: 2026-12-21 18:17 · Branch `overhaul/app-store` · Starting commit `e0e15fd`
 
-**Phase:** 5 of 7, Build. The app and widgets compiled without errors on GitHub on 2026-12-21. **No test has run yet.**
+**Phase:** 5 of 7, Build. The app and widgets compiled on GitHub on 2026-12-21. **No test has passed yet.**
 
-**Blocked:** nothing. Builds and unit tests now run on GitHub's own runners
+**Paused** at 90% of the 5-hour plan limit; it resets at 19:30 and a wake-up is set for just after that.
+Builds and unit tests now run on GitHub's own runners
 (`.github/workflows/overhaul-tests.yml`: this branch only, read-only, no secrets), not in the shared Mac queue.
 
 **Done**
@@ -17,9 +18,8 @@ Updated: 2026-12-21 16:50 · Branch `overhaul/app-store` · Starting commit `e0e
 - Unit tests, a fresh-install walk-through, a purchase test and an accessibility audit: written, not run
 - Store text rewritten and within Apple's limits
 
-**Running**
-- Unit tests and the walk-through on GitHub, after fixing one compile error in a test file. The branch is pushed; `main` is untouched.
-- Plan usage is near its 5-hour limit: no helpers before 19:30, and a pause until then at 90%.
+**Running:** nothing. The last GitHub run (50939187456) did not pass: the unit-test job failed after 77 seconds and
+the walk-through job was cancelled after 25 minutes. Neither cause has been looked at yet.
 
 **Next**
 1. Fix what the compiler and tests find, commit in small steps; measure the original app on the same runners

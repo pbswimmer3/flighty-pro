@@ -1,3 +1,4 @@
+import AVFoundation
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -107,11 +108,15 @@ private struct BoardingPassScanner: View {
     let onBarcode: (String) -> Bool
     @Environment(\.dismiss) private var dismiss
     @State private var sawSomethingElse = false
+    /// Nil until iOS has answered.
+    @State private var cameraAllowed: Bool?
 
     var body: some View {
         NavigationStack {
             Group {
-                if DataScannerViewController.isAvailable {
+                if cameraAllowed == nil {
+                    Color.black.ignoresSafeArea()
+                } else if cameraAllowed == true, DataScannerViewController.isAvailable {
                     ScannerController { sawSomethingElse = !onBarcode($0) }
                         .ignoresSafeArea(edges: .bottom)
                         .overlay(alignment: .bottom) {
@@ -126,6 +131,9 @@ private struct BoardingPassScanner: View {
                                            description: Text("Allow the camera for Flight Dash in iOS Settings, or use a photo of the pass instead."))
                 }
             }
+            // Without asking first, the scanner reports itself unavailable and
+            // iOS Settings has no camera switch to turn on.
+            .task { cameraAllowed = await AVCaptureDevice.requestAccess(for: .video) }
             .navigationTitle("Scan Boarding Pass")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }

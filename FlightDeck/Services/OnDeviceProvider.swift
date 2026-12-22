@@ -22,7 +22,7 @@ struct OnDeviceProvider: FlightDataProvider {
         let usual = history.flights(airline: code, number: designator.number)
 
         // The picker hands over an instant; what the user chose is a day.
-        let day = Calendar.current.dateComponents([.year, .month, .day, .weekday], from: date)
+        let day = FlightDraft.phoneCalendar.dateComponents([.year, .month, .day, .weekday], from: date)
         let onThisWeekday = usual.filter { leg in day.weekday.map(leg.weekdays.contains) ?? true }
         let flights = (onThisWeekday.isEmpty ? usual : onThisWeekday).compactMap { Self.flight($0, on: day) }
         guard !flights.isEmpty else { throw FlightDataError.notInTimetable }

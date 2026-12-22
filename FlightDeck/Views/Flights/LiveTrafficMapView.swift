@@ -123,17 +123,12 @@ struct LiveTrafficMapView: View {
     // MARK: - The moving layer
 
     private func trafficLayer(_ proxy: MapProxy) -> some View {
-        TimelineView(.animation(minimumInterval: frameInterval, paused: scenePhase != .active)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: scenePhase != .active || store.tracks.isEmpty)) { timeline in
             Canvas { context, size in
                 draw(&context, size: size, proxy: proxy, now: timeline.date)
             }
         }
         .allowsHitTesting(false)   // gestures belong to the map underneath
-    }
-
-    /// Full display rate normally; 30 fps in Low Power Mode.
-    private var frameInterval: Double? {
-        ProcessInfo.processInfo.isLowPowerModeEnabled ? 1.0 / 30.0 : nil
     }
 
     private func draw(_ context: inout GraphicsContext,

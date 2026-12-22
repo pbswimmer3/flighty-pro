@@ -19,9 +19,12 @@ struct FlightFormView: View {
     @State private var draft: FlightDraft
     @State private var hasDeparture: Bool
     @State private var hasArrival: Bool
+    /// The number of a flight that turned out to be in the list already.
+    @State private var alreadyAdded: String?
     @FocusState private var isTyping: Bool
 
     private let purpose: Purpose
+    private let offered: FlightDraft
     /// Said at the top when the values came from somewhere worth doubting.
     private let hint: String?
     /// Handed the finished draft instead of adding it, for the import review.
@@ -30,8 +33,9 @@ struct FlightFormView: View {
 
     init(draft: FlightDraft, hint: String? = nil, onSave: ((FlightDraft) -> Void)? = nil, onAdded: @escaping () -> Void = {}) {
         var draft = draft
-        if draft.day == nil { draft.day = Calendar.current.dateComponents([.year, .month, .day], from: .now) }
+        if draft.day == nil { draft.day = FlightDraft.phoneCalendar.dateComponents([.year, .month, .day], from: .now) }
         _draft = State(initialValue: draft)
+        offered = draft
         _hasDeparture = State(initialValue: draft.departure != nil)
         _hasArrival = State(initialValue: draft.arrival != nil)
         purpose = .add
@@ -41,7 +45,8 @@ struct FlightFormView: View {
     }
 
     init(editing flight: Flight) {
-        _draft = State(initialValue: FlightDraft(editing: flight))
+        offered = FlightDraft(editing: flight)
+        _draft = State(initialValue: offered)
         _hasDeparture = State(initialValue: true)
         _hasArrival = State(initialValue: true)
         purpose = .edit(flight)
@@ -67,6 +72,12 @@ struct FlightFormView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .scrollDismissesKeyboard(.interactively)
+            .alert("\(alreadyAdded ?? "This flight") is already in your list", isPresented: Binding(
+                get: { alreadyAdded != nil }, set: { if !$0 { alreadyAdded = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("To change its times, open it and choose Edit Flight.")
+            }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -228,24 +239,30 @@ struct FlightFormView: View {
 
     private var isReady: Bool { draft.isComplete && draft.arrivalDate != nil }
 
-    /// Pickers work in the phone's own calendar. Only the parts matter: the
+    /// Pickers work in the phone's own time zone. Only the parts matter: the
     /// draft puts them back together at the airport.
     private var day: Binding<Date> {
-        Binding(get: { draft.day.flatMap(Calendar.current.date(from:)) ?? .now },
-                set: { draft.day = Calendar.current.dateComponents([.year, .month, .day], from: $0) })
+        Binding(get: { draft.day.flatMap(FlightDraft.phoneCalendar.date(from:)) ?? .now },
+                set: { draft.day = FlightDraft.phoneCalendar.dateComponents([.year, .month, .day], from: $0) })
     }
 
     private static func date(from clock: FlightDraft.Clock) -> Date {
         // A fixed summer day, so a clock change today can't make 2:30 AM vanish.
-        Calendar.current.date(from: DateComponents(year: 2001, month: 7, day: 1, hour: clock.hour, minute: clock.minute)) ?? .now
+        FlightDraft.phoneCalendar.date(from: DateComponents(year: 2001, month: 7, day: 1, hour: clock.hour, minute: clock.minute)) ?? .now
     }
 
     private static func clock(from date: Date) -> FlightDraft.Clock {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let parts = FlightDraft.phoneCalendar.dateComponents([.hour, .minute], from: date)
         return .init(hour: parts.hour ?? 0, minute: parts.minute ?? 0)
     }
 
     private func save() {
+        var draft = draft
+        // Times someone corrected are theirs, no longer the usual ones.
+        if draft.departure != offered.departure || draft.arrival != offered.arrival {
+            draft.timesAreUsual = false
+            if draft.source == .timetable { draft.source = .manual }
+        }
         if let onSave {
             onSave(draft)
         } else if case .edit(let original) = purpose {
@@ -255,7 +272,10 @@ struct FlightFormView: View {
             store.update(updated)
         } else {
             guard let flight = draft.flight() else { return }
-            store.add([flight])
+            guard store.add([flight]) > 0 else {
+                alreadyAdded = flight.displayNumber
+                return
+            }
             onAdded()
         }
         dismiss()

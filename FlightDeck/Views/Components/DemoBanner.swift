@@ -8,12 +8,13 @@ struct DemoBanner: View {
 
     var body: some View {
         if store.showsSamples && !ScreenshotMode.isActive {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(spacing: 8) {
                 Image(systemName: "wand.and.stars").accessibilityHidden(true)
                 Text(text).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button("Remove") { store.removeSamples() }
                     .fontWeight(.semibold)
+                    .frame(minWidth: 44, minHeight: 44)
                     .accessibilityLabel("Remove sample flights")
             }
             .scaledFont(13, weight: .medium)

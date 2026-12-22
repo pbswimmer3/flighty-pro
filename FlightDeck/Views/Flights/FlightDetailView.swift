@@ -17,6 +17,9 @@ struct FlightDetailView: View {
     @State private var forecast: ArrivalForecast?
     @State private var isBuildingForecast = false
     @State private var seatDraft = ""
+    @FocusState private var seatIsFocused: Bool
+    @State private var refreshNote: String?
+    @State private var backups: [UsualFlight] = []
     @State private var confirmRemove = false
     @State private var isEditing = false
     /// Owned here so the map header, the tracking screen and the traffic view
@@ -46,11 +49,17 @@ struct FlightDetailView: View {
             VStack(spacing: 14) {
                 mapHeader(flight)
                 FlightStageBar(flight: flight)
+                if let refreshNote {
+                    Text(refreshNote)
+                        .scaledFont(13, weight: .medium)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 sourceNotice(flight)
                 projectionNotice(flight)
                 LiveActivityButton(flight: flight)
                 forecastCard(flight)
-                BackupFlightsCard(flight: flight)
+                BackupFlightsCard(flight: flight, options: backups)
                 intelCard
                 timelineCard(flight)
                 endpointCard(flight, isDeparture: true)
@@ -64,9 +73,16 @@ struct FlightDetailView: View {
         }
         .navigationTitle("\(flight.displayNumber)")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable {
-            await store.refresh(flight)
-            await loadIntel(flight)
+        .refreshable { await refresh(flight) }
+        // A database read, so once per route and time, not on every redraw.
+        .task(id: [flight.originIATA, flight.destinationIATA, flight.scheduledDeparture.description]) {
+            backups = BackupFlightsCard.backups(for: flight, in: OnTimeHistory.shared.flights(
+                from: flight.originIATA, to: flight.destinationIATA))
+        }
+        .task(id: refreshNote) {
+            guard refreshNote != nil else { return }
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { refreshNote = nil }
         }
         // This page already follows the aircraft every few seconds, so let what
         // it sees move the times too.
@@ -76,11 +92,16 @@ struct FlightDetailView: View {
         .sheet(isPresented: $isEditing) {
             FlightFormView(editing: flight)
         }
+        .closesForLinks($isEditing)
         .task(id: flight.lastUpdated) {
-            seatDraft = flight.seat ?? ""
             await loadIntel(flight)
             await backfillHistory(flight)
             rebuildForecast(flight)
+        }
+        // Every live estimate updates the flight, so the seat is copied in only
+        // when the seat itself changed, never over what is being typed.
+        .onChange(of: flight.seat, initial: true) { _, seat in
+            if !seatIsFocused { seatDraft = seat ?? "" }
         }
         .onDisappear { commitSeat(flight) }
         // Removing used to be a long-press on the card only — undiscoverable,
@@ -89,10 +110,7 @@ struct FlightDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {
-                        Task {
-                            await store.refresh(flight)
-                            await loadIntel(flight)
-                        }
+                        Task { await refresh(flight) }
                     } label: {
                         Label("Refresh", systemImage: "arrow.clockwise")
                     }
@@ -119,6 +137,18 @@ struct FlightDetailView: View {
         } message: {
             Text("It leaves your Logbook too, because every total there is counted from your flights.")
         }
+    }
+
+    private func refresh(_ flight: Flight) async {
+        let found = await store.refresh(flight)
+        await loadIntel(flight)
+        refreshNote = switch found {
+        case .updated: "Updated just now."
+        case .nothingNew where flight.hasFlown(): "This flight is over."
+        case .nothingNew: "Nothing new yet. The aircraft's signal usually shows up around departure."
+        case .unreachable: "Couldn't refresh right now. Check your connection, or try again in a minute."
+        }
+        if let refreshNote { AccessibilityNotification.Announcement(refreshNote).post() }
     }
 
     // MARK: - Map header → tracking
@@ -189,9 +219,9 @@ struct FlightDetailView: View {
             .cardStyle()
         } else if !flight.isLiveData, !flight.hasFlown() {
             VStack(alignment: .leading, spacing: 10) {
-                notice(icon: flight.source == .timetable ? "calendar" : "ticket", color: Theme.accent,
-                       title: flight.source == .timetable ? "Usual times, not confirmed" : "Times from your ticket",
-                       text: (flight.source == .timetable
+                notice(icon: flight.hasUsualTimes ? "calendar" : "ticket", color: Theme.accent,
+                       title: flight.hasUsualTimes ? "Usual times, not confirmed" : "Times from your ticket",
+                       text: (flight.hasUsualTimes
                               ? "These are the times \(flight.displayNumber) usually keeps. Check them against your ticket. "
                               : "")
                            + "On the day, Flight Dash follows the aircraft's own signal for takeoff, position and landing. "
@@ -521,7 +551,8 @@ struct FlightDetailView: View {
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
-                    .frame(width: 90)
+                    .frame(minWidth: 90, minHeight: 44)
+                    .focused($seatIsFocused)
                     .onSubmit { commitSeat(flight) }
             }
             .padding(.vertical, 2)

@@ -13,11 +13,12 @@ final class LiveStatusEstimatorTests: XCTestCase {
     }
 
     private func report(_ latitude: Double, _ longitude: Double, onGround: Bool = false, feet: Int? = 35_000,
-                        knots: Double? = 460, heading: Double? = 80, at now: Date) -> TrafficReport {
-        TrafficReport(hex: "a1", callsign: "DAL482", registration: "N512DA", icaoType: "A21N",
+                        knots: Double? = 460, heading: Double? = 80, climb: Int? = nil,
+                        tail: String = "N512DA", at now: Date) -> TrafficReport {
+        TrafficReport(hex: "a1", callsign: "DAL482", registration: tail, icaoType: "A21N",
                       coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
                       onGround: onGround, altitudeFeet: onGround ? nil : feet, groundSpeedKts: knots,
-                      headingDegrees: heading, verticalRateFPM: nil, accuracyMetres: 10, fixAge: 1,
+                      headingDegrees: heading, verticalRateFPM: climb, accuracyMetres: 10, fixAge: 1,
                       isMLAT: false, distanceNM: nil, receivedAt: now)
     }
 
@@ -67,11 +68,100 @@ final class LiveStatusEstimatorTests: XCTestCase {
         XCTAssertNil(updated.actualDeparture)
     }
 
-    func testTaxiingOutIsTheDeparture() throws {
-        let now = departure.addingTimeInterval(4 * 60)
+    /// This used to expect a departure. But the same number often flies in
+    /// first, and an aircraft taxiing to its gate looks just the same.
+    func testTaxiingAtTheOriginIsNotADeparture() throws {
+        for minutes in [-40.0, 4, 20] {
+            let now = departure.addingTimeInterval(minutes * 60)
+            let updated = try XCTUnwrap(LiveStatusEstimator.apply(
+                report(37.615, -122.38, onGround: true, knots: 14, at: now), to: flight(), at: now))
+            XCTAssertNil(updated.actualDeparture)
+            XCTAssertFalse(updated.departureIsKnown)
+            XCTAssertEqual(updated.departureDelayMinutes, minutes > 5 ? Int(minutes) : 0)
+        }
+    }
+
+    // MARK: - The same number's other legs
+
+    func testTheLegComingInIsNotADeparture() {
+        let now = departure.addingTimeInterval(-20 * 60)
+        // Thirty miles south-east of SFO, on its way down.
+        XCTAssertNil(LiveStatusEstimator.apply(
+            report(37.3, -121.95, feet: 8_000, knots: 280, heading: 310, climb: -1_200, at: now), to: flight(), at: now))
+        // Same place, nothing said about climbing, pointing at the airport.
+        XCTAssertNil(LiveStatusEstimator.apply(
+            report(37.3, -121.95, feet: 8_000, knots: 280, heading: 310, at: now), to: flight(), at: now))
+        // Over the Pacific, pointing at SFO and so, just as well, at New York.
+        XCTAssertNil(LiveStatusEstimator.apply(report(37.6, -127.5, heading: 80, at: now), to: flight(), at: now))
+    }
+
+    func testTheLegGoingOutOfTheDestinationIsNotAnArrival() {
+        let now = departure.addingTimeInterval(4 * 3600)
+        XCTAssertNil(LiveStatusEstimator.apply(
+            report(40.75, -74.3, feet: 9_000, knots: 300, heading: 280, climb: 2_000, at: now), to: flight(), at: now))
+    }
+
+    /// SFO → LAX, short enough for the return leg to be hours late and still
+    /// parked at LAX.
+    private func hop() -> Flight {
+        Flight(airlineName: "Delta Air Lines", airlineCode: "DL", flightNumber: "482", callSign: "DAL482",
+               originIATA: "SFO", destinationIATA: "LAX",
+               scheduledDeparture: departure, scheduledArrival: departure.addingTimeInterval(1.5 * 3600))
+    }
+
+    func testParkedAtTheDestinationCountsOnlyForTheAircraftSeenLeaving() throws {
+        let now = departure.addingTimeInterval(1.4 * 3600)
+        func parkedAtLAX(tail: String) -> TrafficReport { report(33.942, -118.408, onGround: true, knots: 0, tail: tail, at: now) }
+        XCTAssertNil(LiveStatusEstimator.apply(parkedAtLAX(tail: "N512DA"), to: hop(), at: now))
+
+        let atGate = departure.addingTimeInterval(-10 * 60)
+        let seen = try XCTUnwrap(LiveStatusEstimator.apply(
+            report(37.615, -122.39, onGround: true, knots: 0, at: atGate), to: hop(), at: atGate))
+        XCTAssertNil(LiveStatusEstimator.apply(parkedAtLAX(tail: "N999XX"), to: seen, at: now))
+        XCTAssertEqual(try XCTUnwrap(LiveStatusEstimator.apply(parkedAtLAX(tail: "N512DA"), to: seen, at: now)).phase, .landed)
+    }
+
+    func testAPhoneSwitchedOnAfterALongFlightStillLearnsItLanded() throws {
+        let now = departure.addingTimeInterval(5.4 * 3600)
+        let landed = try XCTUnwrap(LiveStatusEstimator.apply(
+            report(40.64, -73.78, onGround: true, knots: 12, at: now), to: flight(), at: now))
+        XCTAssertEqual(landed.phase, .landed)
+    }
+
+    func testFirstSeenOnTheWayDownGivesNoTakeoffTime() throws {
+        let now = departure.addingTimeInterval(5.1 * 3600)
         let updated = try XCTUnwrap(LiveStatusEstimator.apply(
-            report(37.615, -122.38, onGround: true, knots: 14, at: now), to: flight(), at: now))
-        XCTAssertEqual(updated.actualDeparture, now)
+            report(41.0, -74.9, feet: 12_000, knots: 320, heading: 120, climb: -1_500, at: now), to: flight(), at: now))
+        XCTAssertNil(updated.actualDeparture)
+        XCTAssertEqual(updated.departureDelayMinutes, 0)
+        XCTAssertEqual(updated.phase, .enRoute)
+    }
+
+    // MARK: - Words
+
+    func testOnlyTheAircraftCanSayItLeftOrLanded() throws {
+        let during = departure.addingTimeInterval(2 * 3600), after = departure.addingTimeInterval(6 * 3600)
+        XCTAssertEqual(flight().stageLabel(at: during), "Due to land")
+        XCTAssertEqual(flight().stageLabel(at: after), "Was due to land")
+        XCTAssertTrue(flight().stageSubtitle(at: after).hasPrefix("Landing not confirmed"))
+
+        // Seen late at the gate, then nothing more.
+        let atGate = departure.addingTimeInterval(25 * 60)
+        let late = try XCTUnwrap(LiveStatusEstimator.apply(
+            report(37.615, -122.39, onGround: true, knots: 0, at: atGate), to: flight(), at: atGate))
+        XCTAssertEqual(late.stageLabel(at: during), "Due to land")
+
+        let flying = try XCTUnwrap(LiveStatusEstimator.apply(report(41.1, -96.5, at: during), to: flight(), at: during))
+        XCTAssertEqual(flying.stageLabel(at: during), FlightStage.airborne.label)
+    }
+
+    func testChangeAlertsDoNotAnnounceADepartureThatHasHappened() throws {
+        let now = departure.addingTimeInterval(70 * 60)
+        let flying = try XCTUnwrap(LiveStatusEstimator.apply(
+            report(37.75, -122.0, feet: 9_000, knots: 300, climb: 2_000, at: now), to: flight(), at: now))
+        let changes = FlightChange.between(flight(), flying)
+        XCTAssertEqual(changes.count, 1)
+        XCTAssertTrue(try XCTUnwrap(changes.first).title.contains("arriving"))
     }
 
     func testLandingIsRecordedOnceAndKept() throws {

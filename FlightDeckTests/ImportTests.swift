@@ -111,6 +111,105 @@ final class ImportTests: XCTestCase {
         }
     }
 
+    // MARK: - Pasted text with more than one flight
+
+    /// The parts that go wrong when a detail is handed to the wrong flight.
+    private func legs(_ text: String, now: Date? = nil) -> [String] {
+        ItineraryParser.flights(in: text, now: now ?? self.now).map { flight in
+            func clock(_ time: ItineraryParser.Candidate.Clock?) -> String { time.map { String(format: "%d:%02d", $0.hour, $0.minute) } ?? "-" }
+            let day = flight.day.map { "\($0.year ?? 0)-\($0.month ?? 0)-\($0.day ?? 0)" } ?? "-"
+            return "\(flight.airlineCode)\(flight.flightNumber) \(flight.originIATA ?? "-")\(flight.destinationIATA ?? "-") "
+                + "\(day) \(clock(flight.departure)) \(clock(flight.arrival))"
+        }
+    }
+
+    func testDetailsGoToTheirOwnFlightWhicheverSideTheyAreOn() {
+        let out = "DL482 SFOJFK 2026-12-28 8:15 16:45", back = "DL90 JFKSFO 2027-1-5 18:00 21:30"
+        // Date above, the rest below.
+        XCTAssertEqual(legs("Mon 28 Dec\nDL 482 SFO to JFK 8:15 AM - 4:45 PM\nTue 5 Jan\nDL 90 JFK to SFO 6:00 PM - 9:30 PM"), [out, back])
+        // Everything below.
+        XCTAssertEqual(legs("DL 482 28 Dec SFO to JFK 8:15 AM - 4:45 PM\nDL 90 5 Jan JFK to SFO 6:00 PM - 9:30 PM"), [out, back])
+        // Everything above.
+        XCTAssertEqual(legs("28 Dec SFO - JFK 08:15 16:45 DL 482\n5 Jan JFK - SFO 18:00 21:30 DL 90"), [out, back])
+        // A trip heading, then each flight.
+        XCTAssertEqual(legs("Your trip SFO - JFK, 28 Dec to 5 Jan\nDL 482 Mon 28 Dec SFO to JFK 8:15 AM - 4:45 PM\nDL 90 Tue 5 Jan JFK to SFO 6:00 PM - 9:30 PM"), [out, back])
+    }
+
+    func testTwoFlightsUnderOneDate() {
+        XCTAssertEqual(legs("Mon 28 Dec\nDL 482 SFO to JFK 8:15 AM - 4:45 PM\nDL 1 JFK to LHR 7:30 PM - 7:30 AM"),
+                       ["DL482 SFOJFK 2026-12-28 8:15 16:45", "DL1 JFKLHR 2026-12-28 19:30 7:30"])
+    }
+
+    func testAFlightCanLandAtTheTimeItLeft() {
+        XCTAssertEqual(legs("DL 7 28 Dec ATL BHM 9:05 AM 9:05 AM"), ["DL7 ATLBHM 2026-12-28 9:05 9:05"])
+    }
+
+    func testAirportsEitherSideOfTheNumber() {
+        XCTAssertEqual(legs("28 Dec SFO UA 123 JFK 8:15 AM 4:45 PM"), ["UA123 SFOJFK 2026-12-28 8:15 16:45"])
+    }
+
+    func testWordsAfterATimeAreNotAMOrPM() {
+        XCTAssertEqual(legs("UA 123 28 Dec departs 18:30 at SFO, arrives 12:45 at LHR"), ["UA123 SFOLHR 2026-12-28 18:30 12:45"])
+        XCTAssertEqual(legs("UA 123 28 Dec SFO JFK departs 12:30 and arrives 21:10"), ["UA123 SFOJFK 2026-12-28 12:30 21:10"])
+        XCTAssertEqual(legs("UA 123 28 Dec SFO JFK 8:15a 4:45p"), ["UA123 SFOJFK 2026-12-28 8:15 16:45"])
+        XCTAssertEqual(legs("UA 123 28 Dec SFO JFK Boarding 7:25 AM, Departs 8:05 AM, Arrives 4:30 PM"), ["UA123 SFOJFK 2026-12-28 8:05 16:30"])
+    }
+
+    func testATimeBeforeADateIsNotPartOfIt() {
+        XCTAssertEqual(legs("UA 123 SFO 7:15 Dec 28, 2026 JFK 15:45 Dec 28, 2026"), ["UA123 SFOJFK 2026-12-28 7:15 15:45"])
+        XCTAssertEqual(legs("UA 123 SFO JFK 10:05 Dec 28 18:35"), ["UA123 SFOJFK 2026-12-28 10:05 18:35"])
+    }
+
+    func testBookingDatesAreNotFlightDates() {
+        XCTAssertEqual(legs("28 Dec\nUA 123 SFO JFK 8:15 AM 4:45 PM\nBooked on 1 Dec 2026"), ["UA123 SFOJFK 2026-12-28 8:15 16:45"])
+    }
+
+    func testAircraftTypesAndWordsAreNotFlights() {
+        XCTAssertEqual(legs("AA 100 Aircraft: Airbus A320 JFK to LAX Dec 28 8:15 AM 11:45 AM"), ["AA100 JFKLAX 2026-12-28 8:15 11:45"])
+        XCTAssertEqual(legs("UA 123 SFO JFK BOEING B737 DEPARTS ON 28 DEC AT 10:05 ARRIVES AT 18:35"), ["UA123 SFOJFK 2026-12-28 10:05 18:35"])
+        XCTAssertEqual(legs("Flight AT 201 JFK CMN 28 Dec 19:30 08:05"), ["AT201 JFKCMN 2026-12-28 19:30 8:05"])
+        XCTAssertEqual(legs("AS 30 SEA JFK 28 Dec 8:15 AM 4:45 PM"), ["AS30 SEAJFK 2026-12-28 8:15 16:45"])
+    }
+
+    func testInJanuaryLastMonthWasLastYear() throws {
+        let january = try XCTUnwrap(ISO8601DateFormatter().date(from: "2027-01-05T20:00:00Z"))
+        XCTAssertEqual(legs("UA 123 SFO JFK Dec 28 8:15 AM 4:45 PM", now: january), ["UA123 SFOJFK 2026-12-28 8:15 16:45"])
+        XCTAssertEqual(legs("UA 123 SFO JFK Feb 3 8:15 AM 4:45 PM", now: january), ["UA123 SFOJFK 2027-2-3 8:15 16:45"])
+        XCTAssertEqual(legs("UA 123 SFO JFK Jan 9 8:15 AM 4:45 PM"), ["UA123 SFOJFK 2027-1-9 8:15 16:45"])
+    }
+
+    // MARK: - More calendar files
+
+    private func event(_ lines: String) -> String { "BEGIN:VCALENDAR\nBEGIN:VEVENT\n\(lines)\nEND:VEVENT\nEND:VCALENDAR" }
+
+    func testAnEventAboutAFlightIsNotTheFlight() throws {
+        let file = event("SUMMARY:Pick up Mom\\, UA 123 from SFO at JFK\nDTSTART:20261229T010000Z\nDTEND:20261229T020000Z")
+        let draft = try XCTUnwrap(try FlightImporter.drafts(fromCalendarFile: file, now: now).first)
+        XCTAssertNil(draft.departure)
+        XCTAssertFalse(draft.isComplete)
+    }
+
+    func testTimesWithAnUnknownZoneAreTheClockAtTheAirport() throws {
+        for zone in ["", ";TZID=Somewhere Odd"] {
+            let file = event("SUMMARY:UA 123 JFK to ORD\nDTSTART\(zone):20261228T080000\nDTEND\(zone):20261228T094500")
+            let draft = try XCTUnwrap(try FlightImporter.drafts(fromCalendarFile: file, now: now).first)
+            XCTAssertEqual(draft.departure, .init(hour: 8, minute: 0), zone)
+            XCTAssertEqual(draft.arrival, .init(hour: 9, minute: 45), zone)
+        }
+    }
+
+    func testOutlookZoneNamesAreUnderstood() throws {
+        let file = event("SUMMARY:UA 123 JFK to LAX\nDTSTART;TZID=Eastern Standard Time:20261228T080000\nDTEND;TZID=Eastern Standard Time:20261228T141500")
+        let draft = try XCTUnwrap(try FlightImporter.drafts(fromCalendarFile: file, now: now).first)
+        XCTAssertEqual(draft.departure, .init(hour: 8, minute: 0))
+        XCTAssertEqual(draft.arrival, .init(hour: 11, minute: 15))
+    }
+
+    func testAReminderDoesNotReplaceTheEventsText() throws {
+        let file = event("SUMMARY:Trip\nDESCRIPTION:UA 123 SFO to JFK\nDTSTART:20261228T161500Z\nDTEND:20261228T214500Z\nBEGIN:VALARM\nDESCRIPTION:Reminder\nEND:VALARM")
+        XCTAssertEqual(try FlightImporter.drafts(fromCalendarFile: file, now: now).first?.originIATA, "SFO")
+    }
+
     // MARK: - Fixtures
     // An invented passenger, in a pass made for this test.
 

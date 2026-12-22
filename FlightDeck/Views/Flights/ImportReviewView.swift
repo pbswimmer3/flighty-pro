@@ -27,7 +27,9 @@ struct ImportReviewView: View {
         self.onAdded = onAdded
     }
 
-    private var ready: [Flight] { rows.filter(\.isIncluded).compactMap { $0.draft.flight() } }
+    private var ready: [Flight] {
+        rows.filter(\.isIncluded).compactMap { $0.draft.flight() }.filter { !store.contains(sameLegAs: $0) }
+    }
 
     var body: some View {
         NavigationStack {
@@ -86,7 +88,7 @@ struct ImportReviewView: View {
                 }
             }
         }
-        .disabled(flight == nil)
+        .disabled(flight.map(store.contains(sameLegAs:)) ?? true)
         Button(flight == nil ? "Fill In What's Missing" : "Change Details") { editing = row.wrappedValue }
     }
 

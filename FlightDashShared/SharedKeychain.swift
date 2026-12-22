@@ -9,7 +9,7 @@ import Security
 /// one shared place that needs nothing registered in the developer portal
 /// (an App Group does).
 enum SharedKeychain {
-    enum Item: String {
+    enum Item: String, CaseIterable {
         case aeroDataBoxKey
         case widgetSnapshot
         case entitlement

@@ -233,9 +233,9 @@ struct AeroDataBoxProvider: FlightDataProvider {
         let results = try await search(designator, on: day,
                                        projectIfBeyondWindow: flight.isScheduleProjected)
         // Match on route since a designator can fly multiple segments per day.
-        var updated = results.first {
+        guard var updated = results.first(where: {
             $0.originIATA == flight.originIATA && $0.destinationIATA == flight.destinationIATA
-        } ?? results[0]
+        }) else { throw FlightDataError.notFound }
         updated.id = flight.id   // preserve identity in the store
         // User-entered: no provider knows these, and a refresh would wipe them.
         updated.seat = flight.seat

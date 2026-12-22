@@ -81,12 +81,29 @@ final class NotificationService: ObservableObject {
 
     // MARK: - Scheduled alerts
 
+    private var latestSync = 0
+    private var syncing: Task<Void, Never>?
+
     /// Rebuild the entire pending schedule from the current flights.
     ///
     /// Idempotent by construction: everything this app scheduled is cleared and
     /// re-derived, so a flight that moved by an hour doesn't leave a stale
     /// boarding alert behind. Cheap enough to call on every store mutation.
     func sync(flights: [Flight], preferences: NotificationPreferences, now: Date = .now) async {
+        // One at a time, and only the newest list counts. Overlapping passes
+        // could leave behind an alert for a flight that was just deleted.
+        latestSync += 1
+        let mine = latestSync, previous = syncing
+        let task = Task {
+            await previous?.value
+            guard mine == latestSync else { return }
+            await rebuild(flights: flights, preferences: preferences, now: now)
+        }
+        syncing = task
+        await task.value
+    }
+
+    private func rebuild(flights: [Flight], preferences: NotificationPreferences, now: Date) async {
         let pending = await center.pendingNotificationRequests()
         let ours = pending.map(\.identifier).filter { $0.hasPrefix(Self.prefix) }
         if !ours.isEmpty { center.removePendingNotificationRequests(withIdentifiers: ours) }
@@ -97,7 +114,8 @@ final class NotificationService: ObservableObject {
         }
 
         let candidates = flights
-            .filter { $0.phase != .cancelled }
+            // A made-up flight must never buzz like a real one.
+            .filter { $0.phase != .cancelled && $0.phase != .diverted && !$0.isSample }
             .flatMap { scheduledRequests(for: $0, preferences: preferences, now: now) }
             .sorted { $0.date < $1.date }
             .prefix(Self.maxPending)
@@ -216,7 +234,7 @@ final class NotificationService: ObservableObject {
         guard isAuthorized else { return }
         let content = UNMutableNotificationContent()
         content.title = "Flight Dash alerts are on"
-        content.body = "This is what a boarding or gate-change alert will look like."
+        content.body = "This is what a boarding alert will look like."
         content.sound = .default
         let request = UNNotificationRequest(
             identifier: "\(Self.prefix)test.\(UUID().uuidString)",

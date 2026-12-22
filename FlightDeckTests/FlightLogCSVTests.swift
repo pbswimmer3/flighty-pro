@@ -101,4 +101,17 @@ final class FlightLogCSVTests: XCTestCase {
         XCTAssertEqual(LogbookFileMenu.summary(added: 1, of: found),
                        "Added 1 flight. 2 flights already in your logbook. 1 row left out: no flight number, airport or usable date.")
     }
+
+    func testBareClocksAcrossTheDateLineAndMidnight() throws {
+        let text = """
+        Date,Flight,From,To,Departure time,Arrival time,Actual departure,Actual arrival
+        2024-02-03,QF12,LAX,SYD,22:00,08:00,22:20,08:05
+        2024-02-03,UA1,SFO,JFK,23:50,08:15,00:05,08:20
+        """
+        let flights = try FlightLogCSV.read(text, now: now).flights.sorted { $0.airlineCode < $1.airlineCode }
+        XCTAssertEqual(flights.count, 2)
+        XCTAssertEqual(flights[0].scheduledArrival.timeIntervalSince(flights[0].scheduledDeparture) / 3600, 15, accuracy: 0.01)
+        XCTAssertEqual([flights[0].departureDelayMinutes, flights[0].arrivalDelayMinutes], [20, 5])
+        XCTAssertEqual([flights[1].departureDelayMinutes, flights[1].arrivalDelayMinutes], [15, 5])
+    }
 }

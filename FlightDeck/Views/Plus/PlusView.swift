@@ -13,7 +13,7 @@ struct PlusView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("See how your options have done").scaledFont(28, weight: .bold)
-                    row("list.number", "Compare every flight on a route", "Side by side: how often each arrived on time and how often it was cancelled, over the past year.")
+                    row("list.number", "Compare the flights on a route", "The regular nonstops side by side: how often each arrived on time and how often it was cancelled, over the past year.")
                     row("arrow.triangle.swap", "See your backups", "The next flights on your route, ready if yours goes wrong. Works offline.")
                     Text("Past records are a guide, not a promise. Weather and the time of day matter more than the flight number.")
                         .scaledFont(14).foregroundStyle(Theme.textSecondary)
@@ -27,8 +27,8 @@ struct PlusView: View {
                     }
                     if let message { Text(message).scaledFont(14).accessibilityAddTraits(.updatesFrequently) }
                     HStack(spacing: 20) {
-                        Link("Privacy", destination: Self.privacy)
-                        Link("Terms", destination: Self.terms)
+                        Link("Privacy", destination: Self.privacy).frame(minWidth: 44, minHeight: 44)
+                        Link("Terms", destination: Self.terms).frame(minWidth: 44, minHeight: 44)
                     }
                     .scaledFont(14)
                 }
@@ -60,10 +60,16 @@ struct PlusView: View {
             ProgressView("Checking the price")
         } else {
             Text("The App Store can't be reached right now.").scaledFont(15)
-            Button("Try Again") { Task { await plus.loadProduct() } }
+            Button("Try Again") { Task { await plus.loadProduct() } }.frame(minHeight: 44)
         }
         Button("Restore Purchase") {
-            Task { message = await plus.restore() ? nil : "No earlier purchase was found for this Apple Account." }
+            Task {
+                switch await plus.restore() {
+                case .found, .cancelled: message = nil
+                case .notFound: message = "No earlier purchase was found for this Apple Account."
+                case .failed: message = "The App Store can't be reached right now, so this couldn't be checked. Try again when you're online."
+                }
+            }
         }
         .frame(minHeight: 44)
     }

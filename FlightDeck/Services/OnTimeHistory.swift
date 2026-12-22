@@ -69,6 +69,7 @@ final class OnTimeHistory: @unchecked Sendable {
         .flatMap { OnTimeHistory(url: $0) } ?? OnTimeHistory()
 
     private let database: OpaquePointer?
+    private var newestMonth: Month?
     /// One connection serves every thread, one query at a time.
     private let lock = NSLock()
 
@@ -95,6 +96,10 @@ final class OnTimeHistory: @unchecked Sendable {
             + "(SELECT 1 FROM route LIMIT 1), (SELECT 1 FROM slot LIMIT 1), "
             + "(SELECT 1 FROM month LIMIT 1), (SELECT 1 FROM national LIMIT 1)"
         guard rows(tables, read: { _ in true }).first == true else { return nil }
+        newestMonth = rows("SELECT max(last_seen) FROM flight") { statement -> Month? in
+            let seen = Self.integer(statement, 0)
+            return Month(year: seen / 12, month: seen % 12 + 1)
+        }.first
     }
 
     deinit {
@@ -108,13 +113,22 @@ final class OnTimeHistory: @unchecked Sendable {
         guard let number = Int(number.trimmingCharacters(in: .whitespaces)) else { return [] }
         let legs = usualFlights("WHERE airline = ? AND number = ? ORDER BY departure, origin, destination",
                                 [.text(airline.uppercased()), .integer(number)])
-        return Self.inOrderFlown(legs)
+        // A leg it flew in summer is not a choice of leg for tomorrow, unless
+        // that is all there is to go on.
+        let current = legs.filter(isCurrent)
+        return Self.inOrderFlown(current.isEmpty ? legs : current)
     }
 
-    /// Everything usually flown on a route, earliest departure first.
+    /// Everything still flown on a route, earliest departure first. Flights
+    /// last seen before the newest month on record have stopped or changed
+    /// number, so they are left out.
     func flights(from origin: String, to destination: String) -> [UsualFlight] {
         usualFlights("WHERE origin = ? AND destination = ? ORDER BY departure, airline, number",
-                     [.text(origin.uppercased()), .text(destination.uppercased())])
+                     [.text(origin.uppercased()), .text(destination.uppercased())]).filter(isCurrent)
+    }
+
+    private func isCurrent(_ flight: UsualFlight) -> Bool {
+        newestMonth.map { flight.lastSeen == $0 } ?? true
     }
 
     /// Airports with a usual flight from here, by code.

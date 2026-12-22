@@ -300,7 +300,7 @@ enum ArrivalForecaster {
         if flight.actualDeparture != nil { return true }
         // The clock passing departure time isn't a departure. Without a word
         // from the aircraft, the past record is still the best guide there is.
-        return flight.hasLiveInformation && flight.effectivePhase.isAirborne
+        return flight.departureIsKnown && flight.effectivePhase.isAirborne
     }
 
     /// What a live airport program contributes, in minutes and log-odds.

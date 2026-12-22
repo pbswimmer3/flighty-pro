@@ -31,6 +31,8 @@ struct FlightDraft: Equatable {
     var callSign: String?
     var airlineName: String?
     var source: FlightSource = .manual
+    /// See `Flight.timesAreUsual`.
+    var timesAreUsual = false
 
     var isComplete: Bool {
         !airlineCode.isEmpty && !flightNumber.isEmpty
@@ -62,11 +64,14 @@ struct FlightDraft: Equatable {
         guard isComplete, let departureDate, let arrivalDate else { return nil }
         let code = airlineCode.uppercased()
         let airline = AirlineDirectory.airline(iata: code)
+        // Some tickets print "DL 0482". The aircraft says "DAL482".
+        let trimmed = String(flightNumber.drop { $0 == "0" })
+        let number = trimmed.isEmpty ? flightNumber : trimmed
         var flight = Flight(
             airlineName: airline?.name ?? airlineName ?? code,
             airlineCode: code,
-            flightNumber: flightNumber,
-            callSign: callSign ?? AirlineDirectory.callsign(airlineCode: operatedBy ?? code, number: flightNumber),
+            flightNumber: number,
+            callSign: callSign ?? AirlineDirectory.callsign(airlineCode: operatedBy ?? code, number: number),
             originIATA: originIATA.uppercased(),
             destinationIATA: destinationIATA.uppercased(),
             scheduledDeparture: departureDate,
@@ -76,6 +81,7 @@ struct FlightDraft: Equatable {
             seat: Self.cleaned(seat))
         flight.source = source
         flight.operatedBy = operatedBy
+        flight.timesAreUsual = timesAreUsual ? true : nil
         return flight
     }
 
@@ -83,6 +89,11 @@ struct FlightDraft: Equatable {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         return trimmed.isEmpty ? nil : trimmed
     }
+
+    /// Picks days and times apart in the phone's time zone. Never
+    /// `Calendar.current`: on a phone set to the Buddhist calendar the year
+    /// 2026 is 2569, and a draft's years are the ones printed on tickets.
+    static var phoneCalendar: Calendar { calendar(at: "") }
 
     /// An airport the app doesn't know falls back to the phone's own zone. The
     /// add screen says so when it happens.
@@ -107,7 +118,8 @@ extension FlightDraft {
                   arrival: Clock(hour: lands.hour ?? 0, minute: lands.minute ?? 0),
                   terminal: flight.departureTerminal ?? "", gate: flight.departureGate ?? "",
                   seat: flight.seat ?? "", operatedBy: flight.operatedBy, callSign: flight.callSign,
-                  airlineName: flight.airlineName, source: flight.source ?? .manual)
+                  airlineName: flight.airlineName, source: flight.source ?? .manual,
+                  timesAreUsual: flight.timesAreUsual == true)
     }
 
     /// Carry this draft's details onto an existing flight. Anything already
@@ -141,6 +153,8 @@ extension FlightDraft {
             updated.phase = .scheduled
             updated.projectedFrom = nil
             updated.timesAreGuessed = nil
+            updated.timesAreUsual = nil
+            if updated.source == .timetable { updated.source = .manual }
         }
         updated.departureTerminal = fresh.departureTerminal
         updated.departureGate = fresh.departureGate
@@ -175,6 +189,7 @@ extension FlightDraft {
         let missingTimes = departure == nil || arrival == nil
         if departure == nil { departure = Clock(minutesAfterMidnight: match.departureMinutes) }
         if arrival == nil { arrival = Clock(minutesAfterMidnight: match.arrivalMinutes) }
+        if missingTimes { timesAreUsual = true }
         return missingTimes
     }
 }

@@ -175,7 +175,7 @@ struct AddFlightView: View {
             draft.airlineCode = AirlineDirectory.airline(icao: designator.airlineCode)?.iata ?? designator.airlineCode
             draft.flightNumber = designator.number
         }
-        draft.day = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        draft.day = FlightDraft.phoneCalendar.dateComponents([.year, .month, .day], from: date)
         // A number that covers several legs doesn't say which one is theirs.
         if let route, route.isSingleLeg {
             draft.originIATA = route.origin.iata

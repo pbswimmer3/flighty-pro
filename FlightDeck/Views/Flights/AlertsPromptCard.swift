@@ -43,7 +43,7 @@ struct AlertsPromptCard: View {
                                 .scaledFont(15, weight: .heavy)
                                 .foregroundStyle(Theme.onAccent)
                                 .padding(.horizontal, 20)
-                                .frame(minHeight: 40)
+                                .frame(minHeight: 44)
                                 .background(Theme.accent, in: Capsule())
                                 .contentShape(Capsule())
                         }

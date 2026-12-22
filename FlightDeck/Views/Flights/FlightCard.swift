@@ -36,6 +36,21 @@ struct FlightCard: View {
     // MARK: Subviews
 
     private var header: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                airline.lineLimit(1)
+                Spacer(minLength: 8)
+                statusPill
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                airline
+                statusPill
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var airline: some View {
         HStack(spacing: 10) {
             AirlineBadge(code: flight.airlineCode, size: 34)
             VStack(alignment: .leading, spacing: 1) {
@@ -46,12 +61,25 @@ struct FlightCard: View {
                     .scaledFont(12, weight: .medium)
                     .foregroundStyle(Theme.textSecondary)
             }
-            Spacer()
-            statusPill
         }
     }
 
     private var routeRow: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                airports
+                Spacer(minLength: 12)
+                dayAndLength(.trailing)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                airports
+                dayAndLength(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var airports: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(flight.originIATA)
                 .signageFont(40)
@@ -60,39 +88,55 @@ struct FlightCard: View {
                 .foregroundStyle(Theme.textTertiary)
             Text(flight.destinationIATA)
                 .signageFont(40)
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(Fmt.dayAndDate(flight.scheduledDeparture,
-                                    tz: AirportDatabase.shared.airport(iata: flight.originIATA)?.timeZone))
-                    .scaledFont(12, weight: .semibold)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.textSecondary)
-                Text(Fmt.duration(flight.duration))
-                    .scaledFont(12, weight: .semibold)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.textTertiary)
-            }
         }
+        .lineLimit(1)
+    }
+
+    private func dayAndLength(_ alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            Text(Fmt.dayAndDate(flight.scheduledDeparture,
+                                tz: AirportDatabase.shared.airport(iata: flight.originIATA)?.timeZone))
+                .scaledFont(12, weight: .semibold)
+                .monospacedDigit()
+                .foregroundStyle(Theme.textSecondary)
+            Text(Fmt.duration(flight.duration))
+                .scaledFont(12, weight: .semibold)
+                .monospacedDigit()
+                .foregroundStyle(Theme.textTertiary)
+        }
+        .lineLimit(1)
     }
 
     private var timesRow: some View {
-        HStack {
-            timeColumn(label: cityName(flight.originIATA),
-                       scheduled: flight.scheduledDeparture,
-                       best: flight.bestDeparture,
-                       iata: flight.originIATA,
-                       alignment: .leading)
-            Spacer()
-            // "Lands in …" used to sit here. It now lives in the stage bar
-            // below, which counts down live instead of rounding to the hour —
-            // two of them on one card was one too many.
-            Spacer()
-            timeColumn(label: cityName(flight.destinationIATA),
-                       scheduled: flight.scheduledArrival,
-                       best: flight.bestArrival,
-                       iata: flight.destinationIATA,
-                       alignment: .trailing)
+        // Side by side while they fit; one above the other in large type.
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                departureTime
+                Spacer(minLength: 12)
+                arrivalTime(.trailing)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                departureTime
+                arrivalTime(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private var departureTime: some View {
+        timeColumn(label: cityName(flight.originIATA),
+                   scheduled: flight.scheduledDeparture,
+                   best: flight.bestDeparture,
+                   iata: flight.originIATA,
+                   alignment: .leading)
+    }
+
+    private func arrivalTime(_ alignment: HorizontalAlignment) -> some View {
+        timeColumn(label: cityName(flight.destinationIATA),
+                   scheduled: flight.scheduledArrival,
+                   best: flight.bestArrival,
+                   iata: flight.destinationIATA,
+                   alignment: alignment)
     }
 
     private func timeColumn(label: String, scheduled: Date, best: Date,
@@ -144,8 +188,9 @@ struct FlightCard: View {
         case .airborne, .landingSoon, .taxiingOut:
             return flight.arrivalDelayMinutes > 10
                 ? ("Late \(flight.arrivalDelayMinutes) min", Theme.orange)
-                : (stage.label, Theme.accent)
-        case .taxiingIn, .atGate, .arrived: return ("Arrived", Theme.green)
+                : (flight.stageLabel(), flight.departureIsKnown ? Theme.accent : Theme.textSecondary)
+        case .taxiingIn, .atGate, .arrived:
+            return flight.landingIsKnown ? ("Arrived", Theme.green) : (flight.stageLabel(), Theme.textSecondary)
         case .boarding, .gateClosing: return (stage.label, Theme.purple)
         case .scheduled, .checkInOpen, .boardingSoon:
             // "On Time" about a timetable copied from another week would be a
@@ -193,7 +238,7 @@ struct FlightCard: View {
                        best: flight.bestArrival, iata: flight.destinationIATA),
         ]
         if showsStageBar {
-            parts.append(stageHeadline(flight.stage(at: now), at: now))
+            parts.append(flight.stageHeadline(at: now))
         }
         return parts.joined(separator: ", ")
     }
@@ -202,21 +247,5 @@ struct FlightCard: View {
         let text = "\(verb) \(Fmt.time(best, airportIATA: iata))"
         guard isChanged(scheduled: scheduled, best: best) else { return text }
         return text + ", originally \(Fmt.time(scheduled, airportIATA: iata))"
-    }
-
-    /// Mirrors `FlightStageBar.headline`, which is private to that view. Kept
-    /// in step by hand: it's six cases, and sharing it would mean editing the
-    /// stage bar for an accessibility label.
-    private func stageHeadline(_ stage: FlightStage, at now: Date) -> String {
-        guard let next = flight.nextMilestone(at: now) else { return stage.label }
-        let countdown = Fmt.countdown(to: next.date, from: now)
-        switch next.kind {
-        case .checkIn:   return "Check-in opens in \(countdown)"
-        case .boarding:  return "Boards in \(countdown)"
-        case .gateClose: return "Gate closes in \(countdown)"
-        case .departure: return stage == .taxiingOut ? "Taxiing" : "Departs in \(countdown)"
-        case .landing:   return "Lands in \(countdown)"
-        case .bags:      return stage == .arrived ? stage.label : "Bags in \(countdown)"
-        }
     }
 }

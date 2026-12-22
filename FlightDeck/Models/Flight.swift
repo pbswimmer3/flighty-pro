@@ -122,10 +122,18 @@ struct Flight: Identifiable, Codable, Hashable {
     /// flight can be placed, and must never be shown as if they were recorded.
     var timesAreGuessed: Bool?
 
+    /// The times came from the bundled timetable because whatever brought the
+    /// flight in, a boarding pass say, had none. They are not the ticket's.
+    var timesAreUsual: Bool?
+
     /// Free text the user keeps with the flight.
     var note: String?
 
     // MARK: - Derived
+
+    /// The times are the ones this flight usually keeps, not ones anyone gave
+    /// for this day.
+    var hasUsualTimes: Bool { source == .timetable || timesAreUsual == true }
 
     /// Invented flights. The registration check covers sample trips saved
     /// before flights recorded their source.

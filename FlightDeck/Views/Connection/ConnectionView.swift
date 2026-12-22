@@ -216,6 +216,12 @@ private struct AssessmentCard: View {
             }
             InfoRow(label: "Connection rule",
                     value: "\(assessment.isInternational ? "International" : "Domestic") · \(assessment.minimumConnectionMinutes) min minimum")
+            if assessment.outbound.originAirport?.hasResearchedConnectionTimes == false {
+                Text("Flight Dash has no figures for \(assessment.outbound.originIATA), so this is a typical minimum. Yours may be longer.")
+                    .scaledFont(12, weight: .medium)
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 

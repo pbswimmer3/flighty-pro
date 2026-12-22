@@ -126,10 +126,11 @@ enum FlightLogCSV {
         var lands = date(cell(.arrival), day: day, calendar: destination)
         let length = duration(cell(.duration))
         if lands == nil, let leaves, let length { lands = leaves.addingTimeInterval(length) }
-        // An arrival given as a bare clock time belongs to the next day when
-        // it would otherwise come first.
-        if let start = leaves, let end = lands, end <= start, cell(.arrival).count <= 8 {
-            lands = destination.date(byAdding: .day, value: 1, to: end)
+        // An arrival given as a bare clock time is the next time the clock
+        // there reads that.
+        // The date line can make that two days, or none.
+        if let start = leaves, let end = lands, (1...8).contains(cell(.arrival).count) {
+            lands = next(end, after: start, calendar: destination)
         }
 
         var isGuessed = false
@@ -152,8 +153,8 @@ enum FlightLogCSV {
             originIATA: from, destinationIATA: to, scheduledDeparture: leaves, scheduledArrival: lands)
         flight.source = .importedLog
         flight.timesAreGuessed = isGuessed ? true : nil
-        flight.actualDeparture = date(cell(.actualDeparture), day: day, calendar: origin)
-        flight.actualArrival = date(cell(.actualArrival), day: day, calendar: destination)
+        flight.actualDeparture = actual(cell(.actualDeparture), day: day, scheduled: leaves, calendar: origin)
+        flight.actualArrival = actual(cell(.actualArrival), day: day, scheduled: lands, calendar: destination)
         flight.departureTerminal = value(cell(.terminal))
         flight.departureGate = value(cell(.gate))
         flight.seat = value(cell(.seat))
@@ -217,6 +218,20 @@ enum FlightLogCSV {
         return make(on.1, on.2, on.3, clock.1, clock.2, calendar)
     }
 
+    /// The first moment after `start` with the same clock time as `date`.
+    private static func next(_ date: Date, after start: Date, calendar: Calendar) -> Date? {
+        var clock = calendar.dateComponents([.hour, .minute], from: date)
+        clock.second = 0
+        return calendar.nextDate(after: start, matching: clock, matchingPolicy: .nextTime)
+    }
+
+    /// A bare clock time for what really happened is the one nearest the
+    /// schedule: a 23:50 departure that left at 00:05 left the next day.
+    private static func actual(_ text: String, day: String, scheduled: Date, calendar: Calendar) -> Date? {
+        guard let found = date(text, day: day, calendar: calendar) else { return nil }
+        return text.count <= 8 ? next(found, after: scheduled.addingTimeInterval(-12 * 3600), calendar: calendar) : found
+    }
+
     private static func make(_ year: Substring, _ month: Substring, _ day: Substring, _ hour: Substring, _ minute: Substring,
                              _ calendar: Calendar) -> Date? {
         let parts = DateComponents(year: Int(year), month: Int(month), day: Int(day), hour: Int(hour), minute: Int(minute))
@@ -232,7 +247,7 @@ enum FlightLogCSV {
     }
 
     /// Half an hour on the ground and in the climb, then 500 mph.
-    private static func typicalDuration(from: String, to: String) -> TimeInterval? {
+    static func typicalDuration(from: String, to: String) -> TimeInterval? {
         guard let a = AirportDatabase.shared.airport(iata: from), let b = AirportDatabase.shared.airport(iata: to) else { return nil }
         let miles = GreatCircle.distanceMiles(from: a.coordinate, to: b.coordinate)
         return ((0.5 + miles / 500) * 3600 / 300).rounded() * 300

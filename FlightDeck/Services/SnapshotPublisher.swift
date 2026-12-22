@@ -125,7 +125,7 @@ enum SnapshotPublisher {
 
     static func timesFrom(_ flight: Flight) -> FlightSnapshot.TimesSource {
         if hasLiveTimes(flight) { return .live }
-        return flight.isScheduleProjected || flight.source == .timetable ? .timetable : .ticket
+        return flight.isScheduleProjected || flight.hasUsualTimes ? .timetable : .ticket
     }
 
     /// Whether anything live has ever answered about this flight: a lookup for

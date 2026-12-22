@@ -39,14 +39,28 @@ final class PlusStore: ObservableObject {
 
     deinit { updates?.cancel() }
 
-    func refresh() async {
-        var owns = false
+    /// - Parameter isDefinite: the App Store itself was just asked, so finding
+    ///   nothing means there is nothing.
+    func refresh(isDefinite: Bool = false) async {
         for await entitlement in Transaction.currentEntitlements {
             if case .verified(let transaction) = entitlement, transaction.productID == Self.productID,
-               transaction.revocationDate == nil { owns = true }
+               transaction.revocationDate == nil { return setUnlocked(true) }
         }
-        isUnlocked = owns
-        SharedKeychain.set(owns ? Self.productID : nil, for: .entitlement)
+        // An empty list isn't proof of a refund: StoreKit also gives one when
+        // it hasn't caught up. Someone who paid stays unlocked until there is
+        // a refund on record.
+        if isDefinite { return setUnlocked(false) }
+        // Before the iPhone's first unlock the saved answer can't be read.
+        if !isUnlocked { isUnlocked = SharedKeychain.string(for: .entitlement) == Self.productID }
+        guard isUnlocked else { return }
+        if case .verified(let last) = await Transaction.latest(for: Self.productID), last.revocationDate != nil {
+            setUnlocked(false)
+        }
+    }
+
+    private func setUnlocked(_ unlocked: Bool) {
+        isUnlocked = unlocked
+        SharedKeychain.set(unlocked ? Self.productID : nil, for: .entitlement)
     }
 
     func loadProduct() async {
@@ -61,8 +75,8 @@ final class PlusStore: ObservableObject {
         do {
             switch try await product.purchase() {
             case .success(.verified(let transaction)):
+                setUnlocked(true)
                 await transaction.finish()
-                await refresh()
                 return .bought
             case .success(.unverified): return .failed("The App Store couldn't confirm this purchase.")
             case .pending: return .pending
@@ -74,11 +88,16 @@ final class PlusStore: ObservableObject {
         }
     }
 
-    /// Returns whether Plus was found.
-    func restore() async -> Bool {
-        try? await AppStore.sync()
-        await refresh()
-        return isUnlocked
+    enum RestoreResult: Equatable { case found, notFound, cancelled, failed }
+
+    func restore() async -> RestoreResult {
+        // "Nothing found" is only true if the App Store was really asked.
+        var otherwise = RestoreResult.notFound
+        do { try await AppStore.sync() }
+        catch StoreKitError.userCancelled { otherwise = .cancelled }
+        catch { otherwise = .failed }
+        await refresh(isDefinite: otherwise == .notFound)
+        return isUnlocked ? .found : otherwise
     }
 
     // MARK: - Free comparisons

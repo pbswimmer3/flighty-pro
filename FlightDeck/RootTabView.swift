@@ -35,6 +35,8 @@ struct RootTabView: View {
                 .tag(4)
         }
         .background(Theme.background)
+        // Beyond this the airport codes alone fill the width of a phone.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
         .overlay(alignment: .bottom) { UndoRemoveBar() }
         // Never in screenshot mode: the store captures must open on the
         // flights, not on a sheet covering them.

@@ -5,7 +5,7 @@ import Foundation
 ///
 /// With no schedule service there is still one live fact available to every
 /// install for free: the position the aircraft broadcasts. That is enough to
-/// know it has pushed back, when it should land, and that it has landed. It is
+/// know it has taken off, when it should land, and that it has landed. It is
 /// not enough to know a gate, a cancellation or a delay announced while the
 /// aircraft is still parked somewhere else, and nothing here pretends it is.
 ///
@@ -23,9 +23,20 @@ enum LiveStatusEstimator {
         static let detourSlackMiles = 120.0
         /// Before this, an aircraft using the callsign is the previous one.
         static let earliestDeparture: TimeInterval = -45 * 60
-        /// Below this height the climb has only just started, so the takeoff
-        /// time worked back from the distance flown is good to a minute or two.
+        /// Below this height and this close, the climb has only just started,
+        /// so the takeoff time worked back from the distance is good to a
+        /// minute or two.
         static let freshTakeoffFeet = 15_000
+        static let freshTakeoffMiles = 100.0
+        /// Inside this of an airport an aircraft may point anywhere while it
+        /// is lined up, so climbing or descending says which way it's going.
+        static let terminalMiles = 80.0
+        static let climbingFPM = 300
+        /// Landed without the flight ever being seen: only believable near the
+        /// time it was due, and only for a flight long enough that the same
+        /// number's previous leg can't still be sitting there.
+        static let unseenLandingLead: TimeInterval = 30 * 60
+        static let unseenLandingDuration: TimeInterval = 2 * 3600
     }
 
     /// Real tracks are longer than great circles.
@@ -47,25 +58,31 @@ enum LiveStatusEstimator {
         var updated = flight
         updated.lastUpdated = now
         if updated.registration == nil { updated.registration = report.registration }
+        if updated.aircraftType == nil, updated.registration == report.registration {
+            updated.aircraftModel = AircraftTypes.name(for: report.icaoType)
+        }
 
         if report.onGround {
-            return onGround(&updated, report: report, flown: flown, remaining: remaining, now: now)
+            return onGround(&updated, report: report, wasKnownBefore: flight.registration != nil,
+                            flown: flown, remaining: remaining, now: now)
         }
 
         guard flown + remaining <= direct * Limits.detourRatio + Limits.detourSlackMiles,
-              isHeadingToDestination(report, remaining: remaining, destination: destination.coordinate)
+              isHeadingToDestination(report, flown: flown, remaining: remaining, from: origin.coordinate, to: destination.coordinate),
+              hasBeenSeen(flight) || isOnItsWay(report, flown: flown, remaining: remaining, direct: direct, from: origin.coordinate)
         else { return nil }
 
         let cruise = cruiseSpeed(forMiles: direct)
-        if flight.actualDeparture == nil {
-            let sinceTakeoff = flown * routing / (cruise * 0.8) * 3600
+        if flight.actualDeparture == nil, flight.phase != .enRoute {
+            let sinceTakeoff = timeSinceTakeoff(miles: flown, speedMPH: speed(of: report, cruise: cruise))
             let pushback = now.addingTimeInterval(-sinceTakeoff - Flight.taxiOutAllowance)
-            if (report.altitudeFeet ?? .max) < Limits.freshTakeoffFeet {
+            if flown < Limits.freshTakeoffMiles, (report.altitudeFeet ?? .max) < Limits.freshTakeoffFeet {
                 updated.actualDeparture = pushback
             } else {
                 // Already well on its way when first seen: a fair estimate,
-                // not something the app watched happen.
-                updated.estimatedDeparture = pushback
+                // not something the app watched happen. Winds make it too
+                // rough to claim an early start.
+                updated.estimatedDeparture = max(pushback, flight.scheduledDeparture)
             }
         }
 
@@ -79,12 +96,22 @@ enum LiveStatusEstimator {
 
     // MARK: - On the ground
 
-    private static func onGround(_ flight: inout Flight, report: TrafficReport,
+    /// `wasKnownBefore`: the aircraft had been matched to this flight before
+    /// this report, which only happens at the origin or on the way.
+    private static func onGround(_ flight: inout Flight, report: TrafficReport, wasKnownBefore: Bool,
                                  flown: Double, remaining: Double, now: Date) -> Flight? {
         if remaining <= Limits.atAirportMiles {
             // At the destination before it could have flown there: this is the
             // aircraft about to operate some other leg.
             guard now > flight.bestDeparture.addingTimeInterval(flight.duration * 0.5) else { return nil }
+            // It must be this flight that landed, not the same number's leg
+            // out of here, running late and still at the gate. Either it was
+            // seen flying, or it is the aircraft that was seen at the origin.
+            guard hasBeenSeen(flight)
+                    || (flight.registration != nil && flight.registration == report.registration && wasKnownBefore)
+                    || (now > flight.bestArrival.addingTimeInterval(-Limits.unseenLandingLead)
+                        && flight.duration >= Limits.unseenLandingDuration)
+            else { return nil }
             flight.phase = .landed
             if flight.actualArrival == nil {
                 // Parked means it reached the gate; moving means it will soon.
@@ -94,32 +121,62 @@ enum LiveStatusEstimator {
         }
         guard flown <= Limits.atAirportMiles else { return nil }
 
-        if report.isStationary {
-            // Still at the gate after it should have left. Each look moves the
-            // estimate on, so the delay on screen grows with the real one.
-            let soonest = now.addingTimeInterval(10 * 60)
-            guard flight.actualDeparture == nil, soonest > flight.bestDeparture.addingTimeInterval(5 * 60)
-            else { return flight }
-            let slip = soonest.timeIntervalSince(flight.bestDeparture)
-            flight.estimatedArrival = flight.bestArrival.addingTimeInterval(slip)
-            flight.estimatedDeparture = soonest
-        } else if flight.actualDeparture == nil {
-            let slip = now.timeIntervalSince(flight.bestDeparture)
-            flight.actualDeparture = now
-            flight.estimatedArrival = flight.bestArrival.addingTimeInterval(slip)
-        }
+        // Still on the ground after it should have left. Each look moves the
+        // estimate on, so the delay on screen grows with the real one.
+        //
+        // Moving is not leaving: the same number often arrives here first, and
+        // an aircraft taxiing in looks exactly like one taxiing out. Only the
+        // climb settles it.
+        let soonest = report.isStationary ? now.addingTimeInterval(10 * 60) : now
+        guard !hasBeenSeen(flight), soonest > flight.bestDeparture.addingTimeInterval(5 * 60) else { return flight }
+        let slip = soonest.timeIntervalSince(flight.bestDeparture)
+        flight.estimatedArrival = flight.bestArrival.addingTimeInterval(slip)
+        flight.estimatedDeparture = soonest
         return flight
     }
 
     // MARK: - In the air
 
+    /// Whether this flight, and not another with its number, was seen flying.
+    private static func hasBeenSeen(_ flight: Flight) -> Bool {
+        flight.actualDeparture != nil || flight.phase == .enRoute || flight.phase.isComplete
+    }
+
     /// Close in, an aircraft may be pointing anywhere while it is sequenced.
-    private static func isHeadingToDestination(_ report: TrafficReport, remaining: Double,
-                                               destination: CLLocationCoordinate2D) -> Bool {
-        guard remaining > 80, let heading = report.headingDegrees else { return true }
-        let wanted = GreatCircle.bearing(from: report.coordinate, to: destination)
-        let difference = abs((heading - wanted + 540).truncatingRemainder(dividingBy: 360) - 180)
-        return difference < 100
+    private static func isHeadingToDestination(_ report: TrafficReport, flown: Double, remaining: Double,
+                                               from origin: CLLocationCoordinate2D, to destination: CLLocationCoordinate2D) -> Bool {
+        guard remaining > Limits.terminalMiles, let heading = report.headingDegrees else { return true }
+        let offCourse = turn(from: heading, to: GreatCircle.bearing(from: report.coordinate, to: destination))
+        guard flown > Limits.terminalMiles else { return offCourse < 100 }
+        return offCourse < min(100, turn(from: heading, to: GreatCircle.bearing(from: report.coordinate, to: origin)))
+    }
+
+    /// The first sight of a flight has to rule out the same number's other
+    /// legs: one coming in to the origin, and one going out from the
+    /// destination.
+    private static func isOnItsWay(_ report: TrafficReport, flown: Double, remaining: Double, direct: Double,
+                                   from origin: CLLocationCoordinate2D) -> Bool {
+        // Further from the destination than the origin is: not there yet.
+        guard remaining <= direct + 30 else { return false }
+        if flown <= Limits.terminalMiles, flown <= remaining {
+            if let rate = report.verticalRateFPM { return rate >= Limits.climbingFPM }
+            guard let heading = report.headingDegrees else { return false }
+            return turn(from: heading, to: GreatCircle.bearing(from: report.coordinate, to: origin)) > 90
+        }
+        if remaining <= Limits.terminalMiles {
+            if let rate = report.verticalRateFPM { return rate < Limits.climbingFPM }
+        }
+        return true
+    }
+
+    /// Degrees between two directions, 0 to 180.
+    private static func turn(from a: Double, to b: Double) -> Double {
+        abs((a - b + 540).truncatingRemainder(dividingBy: 360) - 180)
+    }
+
+    /// The climb costs a few minutes over covering the same ground at cruise.
+    private static func timeSinceTakeoff(miles: Double, speedMPH: Double) -> TimeInterval {
+        miles * routing / speedMPH * 3600 + 6 * 60 * min(miles / 100, 1)
     }
 
     /// Typical block-cruise speed in mph. Short hops never get up to speed.

@@ -29,7 +29,7 @@ struct FlightLiveActivity: Widget {
                                                 isTrailing: true))
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    IslandCenter(face: face)
+                    IslandCenter(face: face, isStale: isStale)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -93,7 +93,7 @@ private struct LockScreenFlightView: View {
                     .foregroundStyle(Palette.textSecondary)
                 if face.flight.isSample { SampleTag() }
                 Spacer(minLength: 8)
-                if let status = face.status {
+                if let status = face.status(isStale: isStale) {
                     Text(status)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(face.statusColor)
@@ -162,6 +162,7 @@ private struct ActivityFooter: View {
     }
 
     private var headline: Text {
+        if let due = face.dueLine(isStale: isStale) { return Text(due) }
         if let target = face.countdownTarget, target > face.now {
             // Stops at zero by itself, unlike a relative date, which would
             // start counting up past a departure nobody has confirmed.
@@ -190,13 +191,14 @@ private struct IslandEnd: View {
 
 private struct IslandCenter: View {
     let face: FlightFace
+    let isStale: Bool
 
     var body: some View {
         VStack(spacing: 1) {
             Text(face.flight.isSample ? "Sample" : face.flight.number)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Palette.textSecondary)
-            if let status = face.status {
+            if let status = face.status(isStale: isStale) {
                 Text(status)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(face.statusColor)

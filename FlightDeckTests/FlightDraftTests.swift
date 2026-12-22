@@ -69,4 +69,34 @@ final class FlightDraftTests: XCTestCase {
         XCTAssertFalse(elsewhere.fillGaps(from: [usual]))
         XCTAssertNil(elsewhere.departure)
     }
+
+    func testUsualTimesStayMarkedUntilSomeoneCorrectsThem() throws {
+        var pass = draft("SFO", "JFK", 28, (0, 0), (0, 0))
+        pass.departure = nil; pass.arrival = nil; pass.source = .boardingPass
+        let usual = UsualFlight(airlineCode: "UA", number: "123", operatedBy: nil, origin: "SFO", destination: "JFK",
+                                departureMinutes: 495, arrivalMinutes: 1005, weekdays: [2], lastSeen: .init(year: 2026, month: 10), record: .init())
+        XCTAssertTrue(pass.fillGaps(from: [usual]))
+        let flight = try XCTUnwrap(pass.flight())
+        XCTAssertTrue(flight.hasUsualTimes)
+        XCTAssertEqual(SnapshotPublisher.timesFrom(flight), .timetable)
+
+        var edited = FlightDraft(editing: flight)
+        edited.seat = "12A"
+        XCTAssertTrue(try XCTUnwrap(edited.applied(to: flight)).hasUsualTimes)
+        edited.departure = .init(hour: 8, minute: 40)
+        XCTAssertFalse(try XCTUnwrap(edited.applied(to: flight)).hasUsualTimes)
+    }
+
+    func testLeadingZerosAreDroppedBecauseTheAircraftDoes() throws {
+        var printed = draft("SFO", "JFK", 28, (8, 15), (16, 45))
+        printed.flightNumber = "0482"
+        let flight = try XCTUnwrap(printed.flight())
+        XCTAssertEqual(flight.flightNumber, "482")
+        XCTAssertEqual(flight.callSign, "UAL482")
+    }
+
+    func testYearsAreTheOnesOnTheTicket() {
+        XCTAssertEqual(FlightDraft.phoneCalendar.identifier, .gregorian)
+        XCTAssertEqual(FlightDraft.phoneCalendar.timeZone, .current)
+    }
 }

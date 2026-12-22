@@ -36,6 +36,7 @@ struct OddsView: View {
             .navigationTitle("Odds")
             .navigationDestination(item: $comparison) { RouteComparisonView(comparison: $0) }
             .sheet(isPresented: $showsPlus) { PlusView() }
+            .closesForLinks($showsPlus)
         }
     }
 
@@ -82,12 +83,13 @@ struct OddsView: View {
     }
 }
 
-/// Every nonstop flight on a route, best on-time record first.
+/// The regular nonstop flights on a route, best on-time record first.
 struct RouteComparison: Hashable {
     struct Entry: Identifiable, Hashable {
         var flight: UsualFlight
         /// The flight's own record steadied by its route's, so eight lucky
-        /// flights don't outrank three hundred good ones.
+        /// flights don't outrank three hundred good ones. Only for the order:
+        /// what is shown is `flight.record`, the plain count.
         var odds: DelayProfile
         var id: UsualFlight.ID { flight.id }
     }
@@ -135,7 +137,7 @@ struct RouteComparisonView: View {
                 .pickerStyle(.segmented)
                 ForEach(entries) { row($0) }
             } footer: {
-                Text("On time means under 15 minutes late. US Bureau of Transportation Statistics, \(OnTimeHistory.shared.coverage). Times are the usual ones, so check them when you book.")
+                Text("On time means under 15 minutes late. A flight with a short record is ranked nearer the route's average. US Bureau of Transportation Statistics, \(OnTimeHistory.shared.coverage). Times are the usual ones, so check them when you book.")
             }
         }
         .scrollContentBackground(.hidden)
@@ -151,12 +153,12 @@ struct RouteComparisonView: View {
                 Text("\(flight.airlineCode) \(flight.number)").scaledFont(17, weight: .semibold)
                 Text("\(clock(flight.departureMinutes)) to \(clock(flight.arrivalMinutes))")
                     .scaledFont(14).monospacedDigit().foregroundStyle(Theme.textSecondary)
-                Text("\(Int(flight.record.total).formatted()) flights, \(share(entry.odds.chanceCancelled, places: 1)) cancelled")
+                Text("\(Int(flight.record.total).formatted()) flights, \(flight.record.chanceCancelled == 0 ? "none" : share(flight.record.chanceCancelled, places: 1)) cancelled")
                     .scaledFont(13).foregroundStyle(Theme.textSecondary)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
-                Text(share(entry.odds.chanceOnTime, places: 0)).scaledFont(22, weight: .semibold).monospacedDigit()
+                Text(share(flight.record.chanceOnTime, places: 0)).scaledFont(22, weight: .semibold).monospacedDigit()
                 Text("on time").scaledFont(13).foregroundStyle(Theme.textSecondary)
             }
         }

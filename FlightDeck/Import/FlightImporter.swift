@@ -171,6 +171,10 @@ enum FlightImporter {
         var end: Date
         /// An all-day event says nothing about when the flight leaves.
         var isAllDay: Bool
+        /// The file gave clock times without a zone anyone can name. They are
+        /// then taken for what a ticket prints: the clock at each airport.
+        /// `start` and `end` hold them as if they were UTC.
+        var isFloating = false
     }
 
     /// An event's own start and end beat anything read out of its text: they
@@ -184,16 +188,27 @@ enum FlightImporter {
             return found
         }
         var draft = found[0]
-        // The event is the flight only if it is about as long as one.
-        guard (30 * 60)...(20 * 3600) ~= event.end.timeIntervalSince(event.start) else { return found }
         draft.fillGaps(from: OnTimeHistory.shared.flights(airline: draft.airlineCode, number: draft.flightNumber))
         guard draft.originIATA.count == 3, draft.destinationIATA.count == 3 else { return found }
-        let leaves = FlightDraft.calendar(at: draft.originIATA)
-            .dateComponents([.year, .month, .day, .hour, .minute], from: event.start)
-        let lands = FlightDraft.calendar(at: draft.destinationIATA).dateComponents([.hour, .minute], from: event.end)
+        func calendar(at iata: String) -> Calendar {
+            var calendar = FlightDraft.calendar(at: iata)
+            if event.isFloating { calendar.timeZone = .gmt }
+            return calendar
+        }
+        let leaves = calendar(at: draft.originIATA).dateComponents([.year, .month, .day, .hour, .minute], from: event.start)
+        let lands = calendar(at: draft.destinationIATA).dateComponents([.hour, .minute], from: event.end)
         draft.day = DateComponents(year: leaves.year, month: leaves.month, day: leaves.day)
         draft.departure = .init(hour: leaves.hour ?? 0, minute: leaves.minute ?? 0)
         draft.arrival = .init(hour: lands.hour ?? 0, minute: lands.minute ?? 0)
+        draft.timesAreUsual = false
+        // The event is the flight only if it is about as long as one. An hour
+        // of "Pick up Mom, DL 482" is not a transcontinental flight.
+        guard let start = draft.departureDate, let end = draft.arrivalDate,
+              event.isFloating || abs(end.timeIntervalSince(start) - event.end.timeIntervalSince(event.start)) < 60,
+              // Schedules allow some 20 minutes more than the flying takes.
+              let typical = FlightLogCSV.typicalDuration(from: draft.originIATA, to: draft.destinationIATA).map({ $0 + 20 * 60 }),
+              abs(end.timeIntervalSince(start) - typical) <= max(45 * 60, typical * 0.25)
+        else { return found }
         return [draft]
     }
 
@@ -237,14 +252,18 @@ enum CalendarFile {
             .replacingOccurrences(of: "\n ", with: "").replacingOccurrences(of: "\n\t", with: "")
         var events: [FlightImporter.Event] = []
         var fields: [String: (parameters: String, value: String)]?
+        // An event can hold others, such as a reminder, with fields of its own.
+        var inner = 0
         for line in unfolded.split(separator: "\n") {
-            if line == "BEGIN:VEVENT" { fields = [:]; continue }
+            if line == "BEGIN:VEVENT" { fields = [:]; inner = 0; continue }
             if line == "END:VEVENT" {
                 if let fields, let event = event(from: fields) { events.append(event) }
                 fields = nil
                 continue
             }
-            guard fields != nil, let colon = line.firstIndex(of: ":") else { continue }
+            if line.hasPrefix("BEGIN:") { inner += 1; continue }
+            if line.hasPrefix("END:") { inner = max(inner - 1, 0); continue }
+            guard inner == 0, fields != nil, let colon = line.firstIndex(of: ":") else { continue }
             let head = line[..<colon].split(separator: ";", maxSplits: 1)
             guard let name = head.first else { continue }
             fields?[name.uppercased()] = (head.count > 1 ? String(head[1]) : "", String(line[line.index(after: colon)...]))
@@ -253,25 +272,48 @@ enum CalendarFile {
     }
 
     private static func event(from fields: [String: (parameters: String, value: String)]) -> FlightImporter.Event? {
-        guard let start = fields["DTSTART"], let startDate = date(start) else { return nil }
+        guard let start = fields["DTSTART"] else { return nil }
+        let end = fields["DTEND"] ?? start
+        // Both or neither: mixing the two readings would invent a duration.
+        let isFloating = zone(of: start) == nil || zone(of: end) == nil
+        let startZone: TimeZone = isFloating ? .gmt : zone(of: start) ?? .gmt
+        let endZone: TimeZone = isFloating ? .gmt : zone(of: end) ?? .gmt
+        guard let startDate = date(start.value, in: startZone) else { return nil }
         func text(_ name: String) -> String {
             (fields[name]?.value ?? "").replacingOccurrences(of: "\\n", with: "\n")
                 .replacingOccurrences(of: "\\,", with: ",").replacingOccurrences(of: "\\;", with: ";")
         }
         return .init(title: text("SUMMARY"), location: text("LOCATION"), notes: text("DESCRIPTION"),
-                     start: startDate, end: fields["DTEND"].flatMap(date) ?? startDate,
-                     isAllDay: start.value.count == 8)
+                     start: startDate, end: date(end.value, in: endZone) ?? startDate,
+                     isAllDay: start.value.count == 8, isFloating: isFloating)
     }
 
-    /// "20261228T161500Z", or a local time with "TZID=America/New_York".
-    private static func date(_ field: (parameters: String, value: String)) -> Date? {
+    /// The zone a time was given in: "20261228T161500Z" is UTC, and
+    /// "TZID=America/New_York" names one. `nil` when it has none, or a name
+    /// this doesn't know.
+    private static func zone(of field: (parameters: String, value: String)) -> TimeZone? {
+        if field.value.hasSuffix("Z") { return .gmt }
+        guard let name = field.parameters.components(separatedBy: ";").first(where: { $0.hasPrefix("TZID=") })?
+            .dropFirst(5).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) else { return nil }
+        return TimeZone(identifier: windowsZones[name] ?? name)
+    }
+
+    /// Outlook writes Windows zone names. Those a US traveller is likely to meet.
+    private static let windowsZones = [
+        "Eastern Standard Time": "America/New_York", "US Eastern Standard Time": "America/Indiana/Indianapolis",
+        "Central Standard Time": "America/Chicago", "Mountain Standard Time": "America/Denver",
+        "US Mountain Standard Time": "America/Phoenix", "Pacific Standard Time": "America/Los_Angeles",
+        "Alaskan Standard Time": "America/Anchorage", "Hawaiian Standard Time": "Pacific/Honolulu",
+        "Atlantic Standard Time": "America/Halifax", "GMT Standard Time": "Europe/London",
+        "W. Europe Standard Time": "Europe/Berlin", "Romance Standard Time": "Europe/Paris",
+        "Central Europe Standard Time": "Europe/Budapest", "Tokyo Standard Time": "Asia/Tokyo",
+    ]
+
+    private static func date(_ value: String, in zone: TimeZone) -> Date? {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        let isUTC = field.value.hasSuffix("Z")
-        let zone = field.parameters.components(separatedBy: ";").first { $0.hasPrefix("TZID=") }?
-            .dropFirst(5).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-        formatter.timeZone = isUTC ? TimeZone(identifier: "UTC") : zone.flatMap(TimeZone.init(identifier:)) ?? .current
-        formatter.dateFormat = field.value.count == 8 ? "yyyyMMdd" : isUTC ? "yyyyMMdd'T'HHmmss'Z'" : "yyyyMMdd'T'HHmmss"
-        return formatter.date(from: field.value)
+        formatter.timeZone = zone
+        formatter.dateFormat = value.count == 8 ? "yyyyMMdd" : value.hasSuffix("Z") ? "yyyyMMdd'T'HHmmss'Z'" : "yyyyMMdd'T'HHmmss"
+        return formatter.date(from: value)
     }
 }

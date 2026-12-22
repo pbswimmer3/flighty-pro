@@ -166,4 +166,10 @@ final class OnTimeHistoryTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         return folder.appendingPathComponent(name)
     }
+
+    func testFlightsThatStoppedAreNotOffered() throws {
+        let flights = try bundled().flights(from: "ORD", to: "BOS")
+        XCTAssertFalse(flights.isEmpty)
+        XCTAssertEqual(Set(flights.map(\.lastSeen)).count, 1)
+    }
 }

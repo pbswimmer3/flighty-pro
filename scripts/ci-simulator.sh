@@ -1,11 +1,13 @@
 #!/bin/bash
 # Boot a simulator on a GitHub runner and put its id in SIM_UDID for later steps.
-#   scripts/ci-simulator.sh "iPhone 17"
+#   scripts/ci-simulator.sh "iPhone 17"         newest iOS on the machine
+#   scripts/ci-simulator.sh "iPhone 17" 26-2    that iOS
 # A fresh runner can take a while to list any simulator at all, so this asks until it does.
 set -u
 want=${1:?device name}
+version=${2:-[0-9-]+}
 for try in $(seq 1 30); do
-  runtime=$(xcrun simctl list runtimes available 2>/dev/null | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+' | sort -V | tail -1)
+  runtime=$(xcrun simctl list runtimes available 2>/dev/null | tr ' ' '\n' | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-'"$version"'$' | sort -V | tail -1)
   [ -n "$runtime" ] && break
   sleep 5
 done

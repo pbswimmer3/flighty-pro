@@ -64,7 +64,10 @@ struct FlightChange: Identifiable, Equatable {
         // the message says how late the flight is rather than how much the
         // guess moved since the last poll.
 
-        let departureShift = new.departureDelayMinutes - old.departureDelayMinutes
+        // Once it has left, "now departing 8:55" is old news. What a late
+        // start does to the arrival is still worth knowing.
+        let hasLeft = new.actualDeparture != nil || new.phase == .enRoute || new.phase.isComplete
+        let departureShift = hasLeft ? 0 : new.departureDelayMinutes - old.departureDelayMinutes
         if abs(departureShift) >= materialMinutes, new.phase != .cancelled {
             let local = Fmt.time(new.bestDeparture, airportIATA: new.originIATA)
             changes.append(FlightChange(

@@ -10,6 +10,8 @@ struct AirportDetailView: View {
     @State private var events: [AirportEvent] = []
     @State private var metar: Metar?
     @State private var loaded = false
+    /// An empty list means "nothing wrong" only if the FAA answered.
+    @State private var faaAnswered = false
 
     var body: some View {
         ScrollView {
@@ -48,6 +50,7 @@ struct AirportDetailView: View {
     private func load() async {
         if airport.isUS {
             events = await FAAStatusService.shared.events(for: airport.iata)
+            faaAnswered = await FAAStatusService.shared.hasAnswered
         }
         metar = await WeatherService.shared.metar(for: airport)
         loaded = true
@@ -95,6 +98,10 @@ struct AirportDetailView: View {
                         .scaledFont(13, weight: .medium)
                         .foregroundStyle(Theme.textSecondary)
                 }
+            } else if events.isEmpty, !faaAnswered {
+                statusLine(icon: "wifi.exclamationmark", color: Theme.orange,
+                           title: "Couldn't reach the FAA",
+                           detail: "Delays at \(airport.iata) are unknown right now. Pull down to try again.")
             } else if events.isEmpty {
                 statusLine(icon: "checkmark.seal.fill", color: Theme.green,
                            title: "Normal operations",

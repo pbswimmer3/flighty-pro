@@ -32,7 +32,7 @@ enum FlightFile {
         url.deletingPathExtension().appendingPathExtension("unreadable.json")
     }
 
-    private static func setAside(_ url: URL) {
+    static func setAside(_ url: URL) {
         let backup = backupURL(for: url)
         // Keep the first one: it is the most complete.
         guard !FileManager.default.fileExists(atPath: backup.path) else { return }

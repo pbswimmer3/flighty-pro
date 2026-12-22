@@ -410,7 +410,7 @@ struct FlightTrackingMapView: View {
     // MARK: - The moving layer
 
     private func movingLayer(_ proxy: MapProxy) -> some View {
-        TimelineView(.animation(minimumInterval: frameInterval, paused: scenePhase != .active)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: scenePhase != .active || nothingMoves)) { timeline in
             Canvas { context, size in
                 draw(&context, size: size, proxy: proxy, now: timeline.date)
             }
@@ -418,9 +418,9 @@ struct FlightTrackingMapView: View {
         .allowsHitTesting(false)
     }
 
-    private var frameInterval: Double? {
-        ProcessInfo.processInfo.isLowPowerModeEnabled ? 1.0 / 30.0 : nil
-    }
+    /// An aircraft crosses a few points a second at most, so 30 frames are
+    /// smooth, and an empty map needs none.
+    private var nothingMoves: Bool { traffic.tracks.isEmpty && tracker.track == nil }
 
     /// Everything except our own aircraft, which is drawn last and larger.
     private var otherTracks: [TrafficStore.Track] {

@@ -145,7 +145,9 @@ struct PastFlightRow: View {
                     StatusPill(text: "Cancelled", color: Theme.red)
                 } else if delayMinutes >= Flight.delayThresholdMinutes {
                     StatusPill(text: "+\(delayMinutes) min", color: Theme.orange)
-                } else {
+                } else if flight.hasObservedArrival {
+                    // Not for a flight nobody watched land: its arrival is
+                    // only the time on the ticket.
                     StatusPill(text: "On Time", color: Theme.green)
                 }
                 Text(Fmt.duration(flight.duration))

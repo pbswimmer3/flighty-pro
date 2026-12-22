@@ -21,6 +21,7 @@ final class FlightStore: ObservableObject {
     private let fileURL: URL
     /// Until the log has been read, nothing may be written over it.
     private var isLoaded = false
+    private var isRefreshing = false
     private var refreshTimer: Timer?
     private var clockTimer: Timer?
 
@@ -205,7 +206,15 @@ final class FlightStore: ObservableObject {
     /// iOS gave the closed app a few seconds.
     func refreshInBackground() async {
         loadIfNeeded()
-        guard isLoaded else { return }
+        guard isLoaded else {
+            // The phone hasn't been unlocked since it started. Try once more
+            // later rather than never.
+            BackgroundRefresh.schedule(at: .now.addingTimeInterval(BackgroundRefresh.shortestGap))
+            return
+        }
+        // Before anything slow: iOS may end this at any moment, and without a
+        // next one booked the app would stay silent until it is opened.
+        BackgroundRefresh.schedule(for: flights)
         await NotificationService.shared.refreshAuthorization()
         await refreshActive()
         SnapshotPublisher.publish(flights)
@@ -215,11 +224,15 @@ final class FlightStore: ObservableObject {
 
     /// Refresh every flight that's in its live window.
     func refreshActive() async {
+        // Requests are spaced out when the day's allowance runs low, and a
+        // second round behind the first would only make both later.
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
         var changed = false
         for flight in flights where flight.isActive {
             guard let updated = try? await settings.provider(for: flight).refresh(flight: flight),
-                  // The list may have changed while the request was out.
-                  let idx = flights.firstIndex(where: { $0.id == flight.id })
+                  let idx = indexIfUntouched(flight)
             else { continue }
             let previous = flights[idx]
             flights[idx] = updated
@@ -258,8 +271,7 @@ final class FlightStore: ObservableObject {
             // than trade one guess for another.
             guard let updated = try? await settings.provider(for: flight).refresh(flight: flight),
                   !updated.isScheduleProjected,
-                  // The user may have deleted it while the request was out.
-                  let idx = flights.firstIndex(where: { $0.id == flight.id })
+                  let idx = indexIfUntouched(flight)
             else { continue }
             let previous = flights[idx]
             flights[idx] = updated
@@ -269,13 +281,32 @@ final class FlightStore: ObservableObject {
         return changed
     }
 
-    func refresh(_ flight: Flight) async {
-        guard let updated = try? await settings.provider(for: flight).refresh(flight: flight),
-              let idx = flights.firstIndex(where: { $0.id == flight.id }) else { return }
+    /// Where a flight is, unless it was deleted or changed while a request
+    /// about it was out. An answer is a whole flight built on the old copy, so
+    /// writing it then would undo a seat or a time someone just saved. The
+    /// next refresh starts from the new copy.
+    private func indexIfUntouched(_ asked: Flight) -> Int? {
+        flights.firstIndex { $0.id == asked.id && $0 == asked }
+    }
+
+    enum RefreshResult { case updated, nothingNew, unreachable }
+
+    @discardableResult
+    func refresh(_ flight: Flight) async -> RefreshResult {
+        guard let asked = flights.first(where: { $0.id == flight.id }) else { return .nothingNew }
+        let updated: Flight
+        do { updated = try await settings.provider(for: asked).refresh(flight: asked) }
+        catch FlightDataError.notFound { return .nothingNew }
+        catch { return .unreachable }
+        guard let idx = indexIfUntouched(asked) else {
+            // Changed underneath: by its own position report, usually.
+            return flights.contains { $0.id == flight.id && $0.lastUpdated > asked.lastUpdated } ? .updated : .nothingNew
+        }
         let previous = flights[idx]
         flights[idx] = updated
         save()
         await announceChanges(from: previous, to: updated)
+        return .updated
     }
 
     /// The flight page already follows the aircraft every few seconds. Feeding
@@ -305,7 +336,7 @@ final class FlightStore: ObservableObject {
     /// goes out as a notification immediately.
     private func announceChanges(from previous: Flight, to updated: Flight) async {
         let changes = FlightChange.between(previous, updated)
-        guard !changes.isEmpty else { return }
+        guard !changes.isEmpty, !updated.isSample else { return }
         await NotificationService.shared.announce(changes,
                                                   for: updated,
                                                   preferences: settings.notifications)
@@ -324,17 +355,18 @@ final class FlightStore: ObservableObject {
     }
 
     var todayFlights: [Flight] {
-        activeFlights.filter {
-            Calendar.current.isDateInToday($0.scheduledDeparture) || $0.effectivePhase.isAirborne
-        }
+        activeFlights.filter { isToday($0) }
     }
 
     var upcomingFlights: [Flight] {
-        activeFlights.filter {
-            !Calendar.current.isDateInToday($0.scheduledDeparture)
-                && $0.scheduledDeparture > clock
-                && !$0.effectivePhase.isAirborne
-        }
+        activeFlights.filter { !isToday($0) }
+    }
+
+    /// Leaves today, or should have left already. The second half keeps an
+    /// 11:50 PM departure on screen after midnight while it waits at the gate.
+    private func isToday(_ flight: Flight) -> Bool {
+        Calendar.current.isDate(flight.scheduledDeparture, inSameDayAs: clock) || flight.scheduledDeparture <= clock
+            || flight.effectivePhase.isAirborne
     }
 
     /// Archived flights, newest first. A flight lands here automatically 30

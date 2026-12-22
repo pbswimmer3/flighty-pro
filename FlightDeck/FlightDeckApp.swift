@@ -10,6 +10,7 @@ struct FlightDeckApp: App {
     @StateObject private var router = AppRouter()
 
     init() {
+        FreshInstall.clearLeftovers()
         let settings = SettingsStore()
         let history = DelayHistoryStore()
         _settings = StateObject(wrappedValue: settings)
@@ -57,8 +58,11 @@ struct FlightDeckApp: App {
 
     private func syncAlerts() async {
         guard !ScreenshotMode.isActive else { return }
+        settings.reload()
+        delayHistory.loadIfNeeded()
         flightStore.loadIfNeeded()
         await notifications.refreshAuthorization()
         flightStore.syncOutside()
+        await plus.refresh()
     }
 }

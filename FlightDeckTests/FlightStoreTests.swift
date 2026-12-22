@@ -147,4 +147,71 @@ final class FlightStoreTests: XCTestCase {
         let file = URL(fileURLWithPath: "/tmp/pass.pkpass")
         XCTAssertEqual(AppRouter.link(from: file), .file(file))
     }
+
+    // MARK: - Lists, history and a new install
+
+    func testAFlightWaitingPastMidnightStaysOnTheList() throws {
+        let store = store()
+        var late = try flight(daysAhead: 0)
+        late.scheduledDeparture = .now.addingTimeInterval(-26 * 3600)
+        late.scheduledArrival = .now.addingTimeInterval(-20 * 3600)
+        late.estimatedDeparture = .now.addingTimeInterval(1800)
+        late.estimatedArrival = .now.addingTimeInterval(6 * 3600)
+        store.add(late)
+        XCTAssertEqual(store.todayFlights.map(\.id), [late.id])
+        XCTAssertTrue(store.upcomingFlights.isEmpty)
+    }
+
+    func testDelayHistoryThatCannotBeOpenedIsNeverOverwritten() throws {
+        let old = try JSONSerialization.data(withJSONObject: ["observations": [], "lastBackfill": ["SFO-JFK": "2026-12-01T00:00:00Z"]])
+        try old.write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        let history = DelayHistoryStore(fileURL: file)
+        history.markBackfilled(originIATA: "LAX", destinationIATA: "MCO")
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        XCTAssertEqual(try Data(contentsOf: file), old)
+        history.loadIfNeeded()
+        XCTAssertNotNil(history.lastBackfill["SFO-JFK"])
+    }
+
+    func testOneBadHistoryRecordCostsOnlyItself() throws {
+        var landed = try flight(daysAhead: -10)
+        landed.actualArrival = landed.scheduledArrival.addingTimeInterval(1200)
+        landed.phase = .arrived
+        XCTAssertTrue(DelayHistoryStore(fileURL: file).record(flown: landed))
+        var stored = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        stored["observations"] = (try XCTUnwrap(stored["observations"] as? [Any])) + [["id": 7]]
+        try JSONSerialization.data(withJSONObject: stored).write(to: file)
+        XCTAssertEqual(DelayHistoryStore(fileURL: file).observations.count, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: FlightFile.backupURL(for: file).path))
+    }
+
+    func testFlightsOlderThanTheRecordAreNotNews() throws {
+        let history = DelayHistoryStore(fileURL: file)
+        var old = try flight(daysAhead: -(DelayObservation.retentionDays + 30))
+        old.actualArrival = old.scheduledArrival
+        old.phase = .arrived
+        XCTAssertFalse(history.record(flown: old))
+    }
+
+    func testANewInstallClearsTheKeychainOnce() {
+        var cleared = 0
+        FreshInstall.clearLeftovers(marker: file) { cleared += 1 }
+        FreshInstall.clearLeftovers(marker: file) { cleared += 1 }
+        XCTAssertEqual(cleared, 1)
+    }
+
+    func testAnInstallThatCannotLeaveAMarkClearsNothing() {
+        FreshInstall.clearLeftovers(marker: file.appendingPathComponent("nowhere/installed")) { XCTFail("would clear again next time") }
+    }
+
+    func testSettingsAreReadAgainWithoutLosingAnything() {
+        let settings = SettingsStore(defaults: defaults)
+        defaults.set(["SFO"], forKey: "favoriteAirports")
+        settings.reload()
+        XCTAssertEqual(settings.favoriteAirports, ["SFO"])
+        settings.toggleFavorite("JFK")
+        settings.reload()
+        XCTAssertEqual(settings.favoriteAirports, ["SFO", "JFK"])
+    }
 }

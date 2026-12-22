@@ -217,7 +217,7 @@ struct PassportView: View {
                     }
                 }
             } else {
-                Text("No aircraft types recorded yet. They arrive automatically with live flight lookups.")
+                Text("No aircraft types recorded yet. Flight Dash notes the type when it picks up your aircraft's signal.")
                     .scaledFont(13, weight: .medium)
                     .foregroundStyle(Theme.textSecondary)
             }

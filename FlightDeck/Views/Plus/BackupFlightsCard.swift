@@ -4,6 +4,8 @@ import SwiftUI
 /// the bundled timetable, so it works with no signal.
 struct BackupFlightsCard: View {
     let flight: Flight
+    /// From `backups(for:in:)`, looked up once by the page.
+    let options: [UsualFlight]
     @EnvironmentObject private var plus: PlusStore
     @State private var showsPlus = false
 
@@ -18,7 +20,6 @@ struct BackupFlightsCard: View {
     }
 
     var body: some View {
-        let options = Self.backups(for: flight, in: OnTimeHistory.shared.flights(from: flight.originIATA, to: flight.destinationIATA))
         if !options.isEmpty, !flight.hasFlown(), flight.actualDeparture == nil {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "If this one goes wrong", systemImage: "arrow.triangle.swap")
@@ -35,6 +36,7 @@ struct BackupFlightsCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .cardStyle()
             .sheet(isPresented: $showsPlus) { PlusView() }
+            .closesForLinks($showsPlus)
         }
     }
 

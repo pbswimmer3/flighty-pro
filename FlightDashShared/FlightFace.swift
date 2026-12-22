@@ -101,6 +101,22 @@ struct FlightFace {
         return nil
     }
 
+    /// For the drawing the system makes at the stale date, which may stay up
+    /// for hours. Only what stays true belongs on it: no "Boarding", no "In the
+    /// air", and "due" in place of a countdown.
+    func status(isStale: Bool) -> String? {
+        isStale && moment != .cancelled && moment != .diverted ? nil : status
+    }
+
+    func dueLine(isStale: Bool) -> String? {
+        guard isStale else { return nil }
+        switch moment {
+        case .ahead, .soon, .boarding: return "Due to leave \(nextTime)"
+        case .underway: return "Due \(nextTime)"
+        case .down, .cancelled, .diverted: return nil
+        }
+    }
+
     var next: Next {
         switch moment {
         case .ahead, .soon, .boarding:
@@ -236,11 +252,11 @@ struct FlightFace {
     /// `relative` adds "in 1 hour 20 minutes". A widget redraws often enough to
     /// keep that true. A Live Activity doesn't, so it only speaks clock times.
     func spoken(relative: Bool, isStale: Bool = false) -> String {
-        var sentences = [flight.isSample ? "Sample flight" : nil, mainSentence(relative: relative)]
+        var sentences = [flight.isSample ? "Sample flight" : nil, mainSentence(relative: relative, isStale: isStale)]
         switch moment {
         case .ahead, .soon, .boarding:
             sentences.append(Self.spokenChange(minutes: flight.departureDelayMinutes))
-            if moment == .boarding { sentences.append(flight.phase == .boarding ? "Boarding now" : "Time to go to the gate") }
+            if moment == .boarding, !isStale { sentences.append(flight.phase == .boarding ? "Boarding now" : "Time to go to the gate") }
         case .underway:
             sentences.append(isConfirmed ? Self.spokenChange(minutes: flight.arrivalDelayMinutes) : situation)
         case .down:
@@ -252,7 +268,7 @@ struct FlightFace {
         return sentences.compactMap { $0 }.joined(separator: ". ") + "."
     }
 
-    private func mainSentence(relative: Bool) -> String {
+    private func mainSentence(relative: Bool, isStale: Bool) -> String {
         let subject = "\(spokenName) to \(flight.destinationCity)"
         let from = spokenPlace.map { " from \($0)" } ?? ""
         let time = nextTime
@@ -264,7 +280,7 @@ struct FlightFace {
         case .soon, .boarding:
             return "\(subject) departs \(spokenWait(until: flight.departure, relative: relative))at \(time)\(from)"
         case .underway:
-            guard isConfirmed else { return "\(subject) is due to land at \(time)" }
+            guard isConfirmed, !isStale else { return "\(subject) is due to land at \(time)" }
             return "\(subject) lands \(spokenWait(until: flight.arrival, relative: relative))at \(time)"
         case .down: return "\(subject) \(isConfirmed ? "landed" : "was due to land") at \(time)"
         case .cancelled: return "\(subject) is cancelled"

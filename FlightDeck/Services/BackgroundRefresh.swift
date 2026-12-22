@@ -23,8 +23,12 @@ enum BackgroundRefresh {
     }
 
     static func schedule(for flights: [Flight], now: Date = .now) {
+        schedule(at: nextDate(for: flights, after: now))
+    }
+
+    static func schedule(at date: Date?) {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
-        guard let date = nextDate(for: flights, after: now) else { return }
+        guard let date else { return }
         let request = BGAppRefreshTaskRequest(identifier: identifier)
         request.earliestBeginDate = date
         // Throws in the simulator and when Background App Refresh is off.

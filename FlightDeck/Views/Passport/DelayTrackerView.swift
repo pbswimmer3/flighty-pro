@@ -155,7 +155,8 @@ struct DelayTrackerView: View {
             ForEach(delays.recent) { record in
                 HStack(spacing: 12) {
                     StatusPill(text: "+\(record.minutes) min", color: severityColor(record.minutes))
-                        .frame(width: 92, alignment: .leading)
+                        .fixedSize()
+                        .frame(minWidth: 92, alignment: .leading)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(record.designator) · \(record.route)")
                             .scaledFont(14, weight: .bold)

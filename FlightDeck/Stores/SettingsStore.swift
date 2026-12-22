@@ -23,7 +23,7 @@ final class SettingsStore: ObservableObject {
 
     /// Set once a key has ever been stored, so clearing the field by accident
     /// doesn't make the field itself disappear.
-    let hasHadOwnKey: Bool
+    private(set) var hasHadOwnKey: Bool
 
     @Published var favoriteAirports: [String] {
         didSet { defaults.set(favoriteAirports, forKey: "favoriteAirports") }
@@ -70,6 +70,19 @@ final class SettingsStore: ObservableObject {
         notifications = defaults.data(forKey: "notificationPreferences")
             .flatMap { try? JSONDecoder().decode(NotificationPreferences.self, from: $0) }
             ?? NotificationPreferences()
+    }
+
+    /// iOS can start the app before the iPhone is first unlocked, when every
+    /// setting reads as empty. Called whenever the app comes to the front, so
+    /// that emptiness is never shown, or saved over what is really there.
+    func reload() {
+        let stored = SettingsStore(defaults: defaults)
+        if !stored.favoriteAirports.isEmpty, stored.favoriteAirports != favoriteAirports { favoriteAirports = stored.favoriteAirports }
+        if stored.notifications != notifications { notifications = stored.notifications }
+        if stored.usesOwnKey != usesOwnKey { usesOwnKey = stored.usesOwnKey }
+        hasHadOwnKey = stored.hasHadOwnKey
+        // Never the other way round: assigning an empty key would delete it.
+        if !stored.aeroDataBoxKey.isEmpty, stored.aeroDataBoxKey != aeroDataBoxKey { aeroDataBoxKey = stored.aeroDataBoxKey }
     }
 
     func toggleFavorite(_ iata: String) {

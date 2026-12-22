@@ -32,7 +32,7 @@ struct FlightStageBar: View {
                 // a bug.
                 Image(systemName: flight.nextMilestone(at: now)?.kind.systemImage ?? stage.systemImage)
                     .scaledFont(11, weight: .bold, design: .default)
-                Text(headline(stage, at: now))
+                Text(flight.stageHeadline(at: now))
                     .scaledFont(12, weight: .heavy)
                     .monospacedDigit()
                 if let detail = detail(stage) {
@@ -51,14 +51,13 @@ struct FlightStageBar: View {
                     .font(.title3)
                     .frame(width: 26)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(stage.label.uppercased())
+                    Text(flight.stageLabel(at: now).uppercased())
                         .scaledFont(11, weight: .heavy)
                         .kerning(1.1)
-                        .opacity(0.75)
-                    Text(headline(stage, at: now))
+                    Text(flight.stageHeadline(at: now))
                         .scaledFont(19, weight: .heavy)
                         .monospacedDigit()
-                    Text(subtitle(stage, at: now))
+                    Text(flight.stageSubtitle(at: now))
                         .scaledFont(13, weight: .medium)
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -91,64 +90,18 @@ struct FlightStageBar: View {
     private func bannerColor(_ stage: FlightStage) -> Color {
         switch stage {
         case .cancelled, .diverted: return Theme.red
-        case .taxiingIn, .atGate, .arrived: return Theme.green
+        case .taxiingIn, .atGate, .arrived: return flight.landingIsKnown ? Theme.green : stage.tint
         default: return flight.isDelayed ? Theme.orange : stage.tint
         }
     }
 
     // MARK: - Wording
 
-    /// The countdown when there's something to count down to, otherwise the
-    /// stage itself. "Boards in 42m" beats "Boarding soon" — one of them tells
-    /// you whether to get up.
-    private func headline(_ stage: FlightStage, at now: Date) -> String {
-        guard let next = flight.nextMilestone(at: now) else { return stage.label }
-        let countdown = Fmt.countdown(to: next.date, from: now)
-        switch next.kind {
-        case .checkIn:   return "Check-in opens in \(countdown)"
-        case .boarding:  return "Boards in \(countdown)"
-        case .gateClose: return "Gate closes in \(countdown)"
-        case .departure: return stage == .taxiingOut ? "Taxiing" : "Departs in \(countdown)"
-        case .landing:   return "Lands in \(countdown)"
-        case .bags:      return stage == .arrived ? stage.label : "Bags in \(countdown)"
-        }
-    }
-
-    private func subtitle(_ stage: FlightStage, at now: Date) -> String {
-        var parts: [String] = []
-        switch stage {
-        case .cancelled:
-            return "Check with \(flight.airlineName) for rebooking"
-        case .diverted:
-            return "No longer routing to \(flight.destinationIATA)"
-        case .scheduled, .checkInOpen, .boardingSoon, .boarding, .gateClosing:
-            parts.append("\(flight.originIATA) departs \(Fmt.time(flight.bestDeparture, airportIATA: flight.originIATA))")
-            if let gate = flight.departureGate {
-                parts.append("gate \(gate)")
-            } else {
-                parts.append("gate not posted")
-            }
-        case .taxiingOut:
-            parts.append("Left the gate at \(flight.originIATA)")
-            parts.append("lands \(Fmt.time(flight.bestArrival, airportIATA: flight.destinationIATA))")
-        case .airborne, .landingSoon:
-            parts.append("\(Int(flight.progress(at: now) * 100))% of the way")
-            parts.append("lands \(Fmt.time(flight.bestArrival, airportIATA: flight.destinationIATA)) at \(flight.destinationIATA)")
-        case .taxiingIn:
-            parts.append("On the ground at \(flight.destinationIATA)")
-            if let gate = flight.arrivalGate { parts.append("gate \(gate)") }
-        case .atGate, .arrived:
-            parts.append("Landed \(Fmt.time(flight.bestArrival, airportIATA: flight.destinationIATA))")
-            if let belt = flight.baggageClaim { parts.append("claim \(belt)") }
-        }
-        return parts.joined(separator: " · ")
-    }
-
     /// The single most useful extra fact for the compact line.
     private func detail(_ stage: FlightStage) -> String? {
         switch stage {
         case .boardingSoon, .boarding, .gateClosing:
-            return flight.departureGate.map { "Gate \($0)" } ?? "Gate TBA"
+            return flight.departureGate.map { "Gate \($0)" } ?? (flight.isLiveData ? "Gate not posted" : nil)
         case .atGate, .arrived:
             return flight.baggageClaim.map { "Claim \($0)" }
         case .taxiingIn:

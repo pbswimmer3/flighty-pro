@@ -29,20 +29,21 @@ jobs:
     env:
       FLAGS: >-
         -project FlightDeck.xcodeproj -scheme ${{ matrix.scheme }} ${{ matrix.skip }}
-        -destination 'platform=iOS Simulator,name=iPhone 17'
         -parallel-testing-enabled NO -derivedDataPath build/dd
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Simulator
+        run: scripts/ci-simulator.sh "iPhone 17"
       - name: Build
         run: |
           mkdir -p build
-          eval xcodebuild $FLAGS -IDEBuildingContinueBuildingAfterErrors=YES build-for-testing > build/build.log 2>&1 \
+          eval xcodebuild $FLAGS -destination "id=$SIM_UDID" -IDEBuildingContinueBuildingAfterErrors=YES build-for-testing > build/build.log 2>&1 \
             || { grep -E "error:" build/build.log | sed "s|$PWD/||" | sort -u | head -150; tail -20 build/build.log; exit 1; }
       - name: Test
         run: |
-          eval xcodebuild $FLAGS -resultBundlePath build/tests.xcresult test-without-building > build/test.log 2>&1 && rc=0 || rc=$?
+          eval xcodebuild $FLAGS -destination "id=$SIM_UDID" -resultBundlePath build/tests.xcresult test-without-building > build/test.log 2>&1 && rc=0 || rc=$?
           grep -E "error:|AUDIT|Executed [0-9]+ tests" build/test.log | sed "s|$PWD/||" | sort -u | head -150
           [ $rc -eq 0 ] || tail -40 build/test.log
           exit $rc
@@ -66,15 +67,14 @@ jobs:
         with: { path: after, persist-credentials: false }
       - uses: actions/checkout@v4
         with: { path: before, ref: e0e15fd21f3089fe0f87b16ecb986b19c19a562f, persist-credentials: false }
+      - name: Simulator
+        run: after/scripts/ci-simulator.sh "iPhone 17"
       - name: Build both
         run: |
-          udid=$(xcrun simctl list devices available | grep -E '^ +iPhone 17 \(' | head -1 | grep -oE '[0-9A-F-]{36}')
-          echo "SIM_UDID=$udid" >> $GITHUB_ENV
-          xcrun simctl boot $udid; xcrun simctl bootstatus $udid -b > /dev/null
           (cd before && xcodebuild -project FlightDeck.xcodeproj -scheme FlightDeck -configuration Release \
-            -destination "id=$udid" -derivedDataPath dd build) > before.log 2>&1 || { tail -30 before.log; exit 1; }
+            -destination "id=$SIM_UDID" -derivedDataPath dd build) > before.log 2>&1 || { tail -30 before.log; exit 1; }
           (cd after && xcodebuild -project FlightDeck.xcodeproj -scheme FlightDeckUI -configuration Release \
-            -destination "id=$udid" -derivedDataPath dd build-for-testing) > after.log 2>&1 || { grep error: after.log; tail -30 after.log; exit 1; }
+            -destination "id=$SIM_UDID" -derivedDataPath dd build-for-testing) > after.log 2>&1 || { grep error: after.log; tail -30 after.log; exit 1; }
           mkdir apps
           cp -R before/dd/Build/Products/Release-iphonesimulator/FlightDeck.app apps/before.app
           cp -R after/dd/Build/Products/Release-iphonesimulator/FlightDeck.app apps/after.app
@@ -98,14 +98,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - name: Simulator
+        run: scripts/ci-simulator.sh "${{ matrix.device }}"
       - name: Build
         run: |
           mkdir -p build
-          runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]+' | sort -V | tail -1)
-          udid=$(xcrun simctl create shots "${{ matrix.device }}" "$runtime")
-          echo "SIM_UDID=$udid" >> $GITHUB_ENV
-          xcrun simctl boot $udid; xcrun simctl bootstatus $udid -b > /dev/null
-          xcodebuild -project FlightDeck.xcodeproj -scheme FlightDeck -destination "id=$udid" \
+          xcodebuild -project FlightDeck.xcodeproj -scheme FlightDeck -destination "id=$SIM_UDID" \
             -derivedDataPath build/dd build > build/build.log 2>&1 || { grep error: build/build.log; tail -20 build/build.log; exit 1; }
       - name: Pictures
         run: scripts/screens.sh build/dd/Build/Products/Debug-iphonesimulator/FlightDeck.app build/shots

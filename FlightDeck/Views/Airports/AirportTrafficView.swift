@@ -119,19 +119,10 @@ struct AirportTrafficView: View {
                 .frame(minWidth: 24)
 
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(report.label)
-                        .scaledFont(14, weight: .heavy)
-                    if let type = report.icaoType {
-                        Text(type)
-                            .scaledFont(11, weight: .medium, design: .monospaced)
-                            .foregroundStyle(Theme.textTertiary)
-                    }
-                    if report.isMLAT {
-                        Text("MLAT")
-                            .scaledFont(11, weight: .heavy)
-                            .foregroundStyle(Theme.orange)
-                    }
+                // Side by side when it fits; a callsign never breaks in two.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { names(report) }
+                    VStack(alignment: .leading, spacing: 2) { names(report) }
                 }
                 Text(subtitle(report))
                     .scaledFont(11, weight: .medium)
@@ -151,6 +142,26 @@ struct AirportTrafficView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func names(_ report: TrafficReport) -> some View {
+        Text(report.label)
+            .scaledFont(14, weight: .heavy)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+        if let type = report.icaoType {
+            Text(type)
+                .scaledFont(11, weight: .medium, design: .monospaced)
+                .foregroundStyle(Theme.textTertiary)
+                .lineLimit(1)
+        }
+        if report.isMLAT {
+            Text("MLAT")
+                .scaledFont(11, weight: .heavy)
+                .foregroundStyle(Theme.orange)
+                .lineLimit(1)
+        }
     }
 
     private func subtitle(_ report: TrafficReport) -> String {

@@ -41,6 +41,14 @@ jobs:
           mkdir -p build
           eval xcodebuild $FLAGS -destination "id=$SIM_UDID" -IDEBuildingContinueBuildingAfterErrors=YES build-for-testing > build/build.log 2>&1 \
             || { grep -E "error:" build/build.log | sed "s|$PWD/||" | sort -u | head -150; tail -20 build/build.log; exit 1; }
+      # What the app is doing, once a second, so a freeze shows its cause.
+      - name: Watch for freezes
+        if: matrix.name == 'Walk-through'
+        run: |
+          mkdir -p build/samples
+          nohup bash -c 'while sleep 0.3; do p=$(pgrep -x FlightDeck | head -1); [ -n "$p" ] || continue
+            t=$(date -u +%H%M%S); sample $p 1 20 -file build/samples/$t.txt >/dev/null 2>&1
+            echo "$t load $(sysctl -n vm.loadavg) $(sysctl -n vm.swapusage)" >> build/samples/load.txt; done' >/dev/null 2>&1 &
       - name: Test
         run: |
           eval xcodebuild $FLAGS -destination "id=$SIM_UDID" -resultBundlePath build/tests.xcresult test-without-building > build/test.log 2>&1 && rc=0 || rc=$?
@@ -52,7 +60,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
-          path: build/tests.xcresult
+          path: |
+            build/tests.xcresult
+            build/samples
           retention-days: 7
           if-no-files-found: ignore
 

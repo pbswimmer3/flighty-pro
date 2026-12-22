@@ -14,6 +14,7 @@ struct FlightStageBar: View {
     /// The card in a list wants one quiet line; the flight page wants the
     /// full-width panel.
     var compact: Bool = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -60,19 +61,13 @@ struct FlightStageBar: View {
                     Text(flight.stageSubtitle(at: now))
                         .scaledFont(13, weight: .medium)
                         .foregroundStyle(Theme.textSecondary)
+                    // Beside the text it would squeeze large type into a
+                    // sliver and cut the countdown short.
+                    if typeSize.isAccessibilitySize { lateBadge(stage) }
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                if let late = minutesLate(stage) {
-                    Text("+\(late) min")
-                        .scaledFont(13, weight: .heavy)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .foregroundStyle(Theme.onAccent)
-                        .background(bannerColor(stage), in: Capsule())
-                }
+                if !typeSize.isAccessibilitySize { lateBadge(stage) }
             }
             // Tinted panel, same grammar as `StatusPill`: coloured text on a
             // faint fill of the same colour. White on the old solid fill was
@@ -85,6 +80,21 @@ struct FlightStageBar: View {
                          .strokeBorder(bannerColor(stage).opacity(0.35), lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
             .accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder
+    private func lateBadge(_ stage: FlightStage) -> some View {
+        if let late = minutesLate(stage) {
+            Text("+\(late) min")
+                .scaledFont(13, weight: .heavy)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .foregroundStyle(Theme.onAccent)
+                .background(bannerColor(stage), in: Capsule())
         }
     }
 

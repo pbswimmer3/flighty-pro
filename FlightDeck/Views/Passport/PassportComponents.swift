@@ -32,7 +32,6 @@ struct PassportTile: View {
                 Text(footnote)
                     .scaledFont(11, weight: .medium)
                     .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

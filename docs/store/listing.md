@@ -258,7 +258,7 @@ Built by `python scripts/make_store_cards.py` from raw captures in `docs/store/r
 | Share image | `docs/store/share-image.png` | 1200 × 630 | not uploaded; link previews |
 | Contact sheet | `docs/store/contact-sheet.png` | reduced | not uploaded |
 
-Upload all nine, in order. Cards 2, 7 and 8 show live data from the day they were captured; the others show the sample trip, and card 9 a made-up delay history. No iPad set: the app is iPhone only (`TARGETED_DEVICE_FAMILY = 1`).
+Upload all nine, in order. Cards 7 and 8 show live data from the day they were captured, and card 2 the sample flight among live aircraft. Card 4 shows real US government records, and card 3 is the empty Add screen. Cards 1, 5, 6 and 9 show the made-up sample trip and history. No iPad set: the app is iPhone only (`TARGETED_DEVICE_FAMILY = 1`).
 
 ## App icon
 

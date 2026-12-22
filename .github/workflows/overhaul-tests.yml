@@ -54,3 +54,61 @@ jobs:
           path: build/tests.xcresult
           retention-days: 7
           if-no-files-found: ignore
+
+  # Before and after on one machine. Asked for with [speed] in the commit message.
+  speed:
+    name: Speed
+    if: contains(github.event.head_commit.message, '[speed]')
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: after, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: before, ref: e0e15fd21f3089fe0f87b16ecb986b19c19a562f, persist-credentials: false }
+      - name: Build both
+        run: |
+          udid=$(xcrun simctl list devices available | grep -E '^ +iPhone 17 \(' | head -1 | grep -oE '[0-9A-F-]{36}')
+          echo "SIM_UDID=$udid" >> $GITHUB_ENV
+          xcrun simctl boot $udid; xcrun simctl bootstatus $udid -b > /dev/null
+          (cd before && xcodebuild -project FlightDeck.xcodeproj -scheme FlightDeck -configuration Release \
+            -destination "id=$udid" -derivedDataPath dd build) > before.log 2>&1 || { tail -30 before.log; exit 1; }
+          (cd after && xcodebuild -project FlightDeck.xcodeproj -scheme FlightDeckUI -configuration Release \
+            -destination "id=$udid" -derivedDataPath dd build-for-testing) > after.log 2>&1 || { grep error: after.log; tail -30 after.log; exit 1; }
+          mkdir apps
+          cp -R before/dd/Build/Products/Release-iphonesimulator/FlightDeck.app apps/before.app
+          cp -R after/dd/Build/Products/Release-iphonesimulator/FlightDeck.app apps/after.app
+      - name: Measure
+        run: |
+          after/scripts/measure.sh "$PWD/after/dd/Build/Products/Release-iphonesimulator" \
+            "$(ls -d $PWD/after/dd/Build/Products/*.xctestrun | head -1)" "$PWD/apps/before.app" "$PWD/apps/after.app"
+
+  # Every screen on a large and a small iPhone. Asked for with [screens].
+  screens:
+    name: Screens ${{ matrix.size }}
+    if: contains(github.event.head_commit.message, '[screens]')
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { size: large, device: iPhone 17 Pro Max }
+          - { size: small, device: iPhone SE (3rd generation) }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Build
+        run: |
+          mkdir -p build
+          runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]+' | sort -V | tail -1)
+          udid=$(xcrun simctl create shots "${{ matrix.device }}" "$runtime")
+          echo "SIM_UDID=$udid" >> $GITHUB_ENV
+          xcrun simctl boot $udid; xcrun simctl bootstatus $udid -b > /dev/null
+          xcodebuild -project FlightDeck.xcodeproj -scheme FlightDeck -destination "id=$udid" \
+            -derivedDataPath build/dd build > build/build.log 2>&1 || { grep error: build/build.log; tail -20 build/build.log; exit 1; }
+      - name: Pictures
+        run: scripts/screens.sh build/dd/Build/Products/Debug-iphonesimulator/FlightDeck.app build/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'screens ${{ matrix.size }}', path: build/shots, retention-days: 7, if-no-files-found: ignore }

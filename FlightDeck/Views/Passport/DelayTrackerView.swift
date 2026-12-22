@@ -62,7 +62,7 @@ struct DelayTrackerView: View {
             .padding(.vertical, 10)
 
             HStack(spacing: 10) {
-                PassportTile(value: Fmt.percent(delays.onTimeRate),
+                PassportTile(value: delays.onTimeText,
                              caption: "On-time rate",
                              footnote: "\(delays.onTimeFlights) of \(delays.flightsCounted) arrivals",
                              systemImage: "checkmark.seal.fill",
@@ -85,6 +85,7 @@ struct DelayTrackerView: View {
     }
 
     private var onTimeColor: Color {
+        guard delays.flightsCounted > 0 else { return Theme.textPrimary }
         switch delays.onTimeRate {
         case 0.85...: return Theme.green
         case 0.7..<0.85: return Theme.accent

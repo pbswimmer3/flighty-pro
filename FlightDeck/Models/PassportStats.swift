@@ -100,6 +100,9 @@ struct PassportStats {
             flightsCounted == 0 ? 0 : Double(onTimeFlights) / Double(flightsCounted)
         }
 
+        /// Nothing measured is not "0% on time".
+        var onTimeText: String { flightsCounted == 0 ? "—" : Fmt.percent(onTimeRate) }
+
         var delayRate: Double {
             flightsCounted == 0 ? 0 : Double(delayedFlights) / Double(flightsCounted)
         }

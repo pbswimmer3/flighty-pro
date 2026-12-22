@@ -121,8 +121,8 @@ struct PassportView: View {
                               value: "\(delays.delayedFlights)",
                               color: delays.delayedFlights > 0 ? Theme.orange : Theme.green)
                     StatBlock(caption: "On time",
-                              value: Fmt.percent(delays.onTimeRate),
-                              color: Theme.green)
+                              value: delays.onTimeText,
+                              color: delays.flightsCounted > 0 ? Theme.green : Theme.textPrimary)
                     StatBlock(caption: "Time lost",
                               value: Fmt.longDuration(delays.totalDelayInterval),
                               color: Theme.orange)

@@ -49,16 +49,23 @@ final class WalkthroughTests: XCTestCase {
         picture("06 flight")
         app.navigationBars.buttons.firstMatch.tap()
 
+        // A press while the list is still sliding in opens the flight again.
+        XCTAssertTrue(app.staticTexts["Usual times, not confirmed"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(card.waitForExistence(timeout: 10))
-        card.press(forDuration: 1.2)
-        app.buttons["Remove Flight"].tap()
+        removeByLongPress(card)
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
         picture("07 undo")
         app.buttons["Undo"].tap()
         XCTAssertTrue(card.waitForExistence(timeout: 5))
-        card.press(forDuration: 1.2)
-        app.buttons["Remove Flight"].tap()
+        removeByLongPress(card)
         XCTAssertTrue(app.staticTexts["No flights yet"].waitForExistence(timeout: 5))
+    }
+
+    private func removeByLongPress(_ card: XCUIElement) {
+        card.press(forDuration: 1.2)
+        let remove = app.buttons["Remove Flight"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
     }
 
     func testANumberThatIsNotInTheTimetableSaysSo() {

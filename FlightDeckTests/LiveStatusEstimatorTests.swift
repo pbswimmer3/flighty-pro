@@ -128,6 +128,33 @@ final class LiveStatusEstimatorTests: XCTestCase {
         XCTAssertEqual(landed.phase, .landed)
     }
 
+    func testFoundParkedLongAfterwardsIsNotALateArrival() throws {
+        let atGate = departure.addingTimeInterval(-10 * 60), later = departure.addingTimeInterval(2.5 * 3600)
+        let seen = try XCTUnwrap(LiveStatusEstimator.apply(
+            report(37.615, -122.39, onGround: true, knots: 0, at: atGate), to: hop(), at: atGate))
+        let landed = try XCTUnwrap(LiveStatusEstimator.apply(
+            report(33.942, -118.408, onGround: true, knots: 0, at: later), to: seen, at: later))
+        XCTAssertEqual(landed.phase, .landed)
+        XCTAssertNil(landed.actualArrival)
+        XCTAssertFalse(landed.hasObservedArrival, "nobody saw when, so it is not a punctuality record")
+
+        // Watched all the way in, being parked is news.
+        var flying = hop()
+        flying.phase = .enRoute
+        flying.lastUpdated = later.addingTimeInterval(-300)
+        let arrived = try XCTUnwrap(LiveStatusEstimator.apply(
+            report(33.942, -118.408, onGround: true, knots: 0, at: later), to: flying, at: later))
+        XCTAssertEqual(arrived.actualArrival, later)
+    }
+
+    func testTheNextLegDoesNotUndoALanding() {
+        var landed = flight()
+        landed.phase = .landed
+        let now = departure.addingTimeInterval(7 * 3600)
+        XCTAssertNil(LiveStatusEstimator.apply(
+            report(40.9, -73.4, feet: 9_000, knots: 300, heading: 60, climb: 2_000, at: now), to: landed, at: now))
+    }
+
     func testFirstSeenOnTheWayDownGivesNoTakeoffTime() throws {
         let now = departure.addingTimeInterval(5.1 * 3600)
         let updated = try XCTUnwrap(LiveStatusEstimator.apply(

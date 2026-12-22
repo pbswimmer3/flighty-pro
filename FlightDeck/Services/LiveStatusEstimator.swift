@@ -37,6 +37,9 @@ enum LiveStatusEstimator {
         /// number's previous leg can't still be sitting there.
         static let unseenLandingLead: TimeInterval = 30 * 60
         static let unseenLandingDuration: TimeInterval = 2 * 3600
+        /// Seen flying this recently, an aircraft found at its gate has only
+        /// just got there.
+        static let watchedGap: TimeInterval = 15 * 60
     }
 
     /// Real tracks are longer than great circles.
@@ -63,11 +66,14 @@ enum LiveStatusEstimator {
         }
 
         if report.onGround {
-            return onGround(&updated, report: report, wasKnownBefore: flight.registration != nil,
+            let wasWatched = flight.phase == .enRoute && now.timeIntervalSince(flight.lastUpdated) < Limits.watchedGap
+            return onGround(&updated, report: report, wasKnownBefore: flight.registration != nil, wasWatched: wasWatched,
                             flown: flown, remaining: remaining, now: now)
         }
 
-        guard flown + remaining <= direct * Limits.detourRatio + Limits.detourSlackMiles,
+        // In the air again after landing is the number's next leg.
+        guard !flight.phase.isComplete,
+              flown + remaining <= direct * Limits.detourRatio + Limits.detourSlackMiles,
               isHeadingToDestination(report, flown: flown, remaining: remaining, from: origin.coordinate, to: destination.coordinate),
               hasBeenSeen(flight) || isOnItsWay(report, flown: flown, remaining: remaining, direct: direct, from: origin.coordinate)
         else { return nil }
@@ -98,7 +104,8 @@ enum LiveStatusEstimator {
 
     /// `wasKnownBefore`: the aircraft had been matched to this flight before
     /// this report, which only happens at the origin or on the way.
-    private static func onGround(_ flight: inout Flight, report: TrafficReport, wasKnownBefore: Bool,
+    /// `wasWatched`: it was seen flying minutes ago.
+    private static func onGround(_ flight: inout Flight, report: TrafficReport, wasKnownBefore: Bool, wasWatched: Bool,
                                  flown: Double, remaining: Double, now: Date) -> Flight? {
         if remaining <= Limits.atAirportMiles {
             // At the destination before it could have flown there: this is the
@@ -113,10 +120,18 @@ enum LiveStatusEstimator {
                         && flight.duration >= Limits.unseenLandingDuration)
             else { return nil }
             flight.phase = .landed
-            if flight.actualArrival == nil {
-                // Parked means it reached the gate; moving means it will soon.
-                flight.actualArrival = report.isStationary ? now : now.addingTimeInterval(Flight.taxiInAllowance)
+            guard flight.actualArrival == nil else { return flight }
+            if !report.isStationary {
+                flight.actualArrival = now.addingTimeInterval(Flight.taxiInAllowance)
+            } else if wasWatched {
+                flight.actualArrival = now
+            } else if flight.bestArrival > now {
+                // Here before it was due.
+                flight.estimatedArrival = now
             }
+            // Otherwise it has been parked for who knows how long. Calling
+            // that "now" would write a delay that never happened into the
+            // logbook, so the last estimate stands, if there was one.
             return flight
         }
         guard flown <= Limits.atAirportMiles else { return nil }

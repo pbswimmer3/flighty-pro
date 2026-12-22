@@ -96,6 +96,15 @@ and opened files all go through it.
 **Say only what is known.** Usual times are marked as usual until a live source
 confirms them (`Flight.hasLiveInformation`), so an unconfirmed flight never
 reads "On Time". `LiveStatusEstimator` turns aircraft positions into estimates.
+A stage that comes from the clock alone reads "due" or "not confirmed":
+`FlightWording` (`stageLabel`, `stageHeadline`, `stageSubtitle`) is the only
+place those sentences are written, so don't print `FlightStage.label` directly.
+
+**One flight number can fly several legs a day.** `LiveStatusEstimator` never
+treats movement on the ground as a departure (an arriving aircraft looks the
+same), and accepts a landing only from an aircraft it saw flying or already
+matched to this flight. A landing nobody saw gets no `actualArrival`, or the
+logbook would record a delay that never happened.
 Gates, terminals and cancellations are not in any source above, so nothing may
 claim them. `docs/live-service.md` is the design for a paid feed.
 
@@ -121,6 +130,9 @@ The provider also accepts both the bare-array and `{"flights": […]}` response
 shapes, treats an empty body as `.notFound`, passes the service's own error
 text through as `.service`, refreshes on the departure airport's local date,
 and carries the user's seat across a refresh.
+
+**Keychain items outlive the app.** `FreshInstall.clearLeftovers` runs first in
+`FlightDeckApp.init` and clears them when its marker file is missing.
 
 ## Subsystems
 

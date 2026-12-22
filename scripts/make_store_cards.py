@@ -263,6 +263,11 @@ def main():
     out = {"6.9": STORE / "screenshots" / "6.9", "6.5": STORE / "screenshots" / "6.5"}
     for d in out.values():
         d.mkdir(parents=True, exist_ok=True)
+    if not a.only:  # cards that were renamed or dropped
+        for d in out.values():
+            for f in d.glob("[0-9][0-9]-*.png"):
+                if f.stem not in {c[0] for c in CARDS}:
+                    f.unlink()
     made = []
     for name, scene, accent, hl, sub, foot in CARDS:
         if a.only and a.only != scene:

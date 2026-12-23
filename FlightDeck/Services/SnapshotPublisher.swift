@@ -19,11 +19,11 @@ enum SnapshotPublisher {
         let stored = FlightSnapshot.stored()
         // An empty list still has to be written once: until then the widget
         // can't tell "no flights" from "never opened".
-        guard latest != stored else { return }
+        // Saved only when drawn. Saving in between would leave nothing to tell
+        // that the "as of" on screen has fallen behind.
+        guard isVisiblyDifferent(latest, from: stored) else { return }
         FlightSnapshot.save(latest)
-        if isVisiblyDifferent(latest, from: stored) {
-            WidgetCenter.shared.reloadTimelines(ofKind: FlightSnapshot.widgetKind)
-        }
+        WidgetCenter.shared.reloadTimelines(ofKind: FlightSnapshot.widgetKind)
     }
 
     /// Flights still ahead or in the air, soonest first. Samples only when
@@ -103,9 +103,11 @@ enum SnapshotPublisher {
         }
         // A sample's day is made up from the clock, so the clock is the source.
         if flight.isSample { return samplePhase(flight.stage(at: now).phase) }
+        // Found parked at the destination: it has landed, though nobody can
+        // say when, so there may be no live time to go with it.
+        if flight.phase.isComplete { return .landed }
         guard hasLiveTimes(flight) else { return .scheduled }
 
-        if flight.phase.isComplete { return .landed }
         if let landed = flight.actualArrival, landed <= now { return .landed }
         if flight.phase == .enRoute { return .inAir }
         if let left = flight.actualDeparture, left <= now { return .inAir }

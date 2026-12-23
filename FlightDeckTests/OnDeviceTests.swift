@@ -103,6 +103,19 @@ final class OnDeviceTests: XCTestCase {
         XCTAssertEqual(BackupFlightsCard.backups(for: flight, in: options).map(\.number), ["2"])
     }
 
+    func testBackupsThatHaveLeftDropOut() throws {
+        // Its own time was 8:15; 9:00 and 11:40 follow. It is still at the gate at 10:15.
+        let flight = try flight()
+        let options = [usual("5", at: 540), usual("2", at: 700)]
+        func left(after hours: Double) -> [String] {
+            BackupFlightsCard.stillAhead(options, for: flight, at: flight.scheduledDeparture.addingTimeInterval(hours * 3600)).map(\.number)
+        }
+        XCTAssertEqual(left(after: -24), ["5", "2"])
+        XCTAssertEqual(left(after: 0), ["5", "2"])
+        XCTAssertEqual(left(after: 2), ["2"])
+        XCTAssertEqual(left(after: 24), [])
+    }
+
     private func usual(_ number: String, at minutes: Int, weekdays: Set<Int> = [2], record: DelayProfile = .init()) -> UsualFlight {
         UsualFlight(airlineCode: "DL", number: number, operatedBy: nil, origin: "SFO", destination: "JFK",
                     departureMinutes: minutes, arrivalMinutes: minutes + 510, weekdays: weekdays,

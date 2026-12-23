@@ -25,7 +25,7 @@ struct PlusView: View {
                     } else {
                         purchase
                     }
-                    if let message { Text(message).scaledFont(14).accessibilityAddTraits(.updatesFrequently) }
+                    if let message, !plus.isUnlocked { Text(message).scaledFont(14).accessibilityAddTraits(.updatesFrequently) }
                     HStack(spacing: 20) {
                         link("Privacy", to: Self.privacy)
                         link("Terms", to: Self.terms)
@@ -59,7 +59,9 @@ struct PlusView: View {
         } else if plus.isLoading {
             ProgressView("Checking the price")
         } else {
-            Text("The App Store can't be reached right now.").scaledFont(15)
+            // No signal, or the App Store has nothing to sell yet: StoreKit
+            // doesn't say which.
+            Text("Plus can't be bought right now. Everything else works without it.").scaledFont(15)
             Button("Try Again") { Task { await plus.loadProduct() } }.buttonStyle(TextButtonStyle())
         }
         Button("Restore Purchase") {

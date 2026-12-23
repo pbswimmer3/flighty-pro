@@ -60,7 +60,7 @@ struct FlightDetailView: View {
                 projectionNotice(flight)
                 LiveActivityButton(flight: flight)
                 forecastCard(flight)
-                BackupFlightsCard(flight: flight, options: backups)
+                BackupFlightsCard(flight: flight, options: backups, now: store.clock)
                 intelCard
                 timelineCard(flight)
                 endpointCard(flight, isDeparture: true)

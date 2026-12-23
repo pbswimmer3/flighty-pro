@@ -205,6 +205,10 @@ final class FlightStore: ObservableObject {
 
     /// iOS gave the closed app a few seconds.
     func refreshInBackground() async {
+        // This process may have started before the first unlock, with every
+        // alert switched on and no key, because no setting could be read.
+        FreshInstall.clearLeftovers()
+        settings.reload()
         loadIfNeeded()
         guard isLoaded else {
             // The phone hasn't been unlocked since it started. Try once more
@@ -453,11 +457,23 @@ final class FlightStore: ObservableObject {
         syncOutside()
     }
 
+    /// Earlier versions advanced a flight typed in by hand by the clock alone
+    /// and saved the result. Here a saved "landed" means something saw it land,
+    /// so those go back to what is really known: the schedule. Everything this
+    /// version learns records its source.
+    private static func withoutClockworkPhase(_ flight: Flight) -> Flight {
+        guard flight.source == nil, !flight.isLiveData, !flight.isSample,
+              flight.phase != .cancelled, flight.phase != .diverted else { return flight }
+        var flight = flight
+        flight.phase = .scheduled
+        return flight
+    }
+
     /// Read the log, unless that has already worked.
     func loadIfNeeded() {
         guard !isLoaded, let stored = FlightFile.read(from: fileURL) else { return }
         isLoaded = true
-        flights = stored
+        flights = stored.map(Self.withoutClockworkPhase)
         retireSamples()
         sort()
         recordCompletedFlights()

@@ -108,6 +108,25 @@ final class FlightStoreTests: XCTestCase {
         XCTAssertFalse(flight.isSample)
     }
 
+    /// Version one moved typed-in flights along by the clock and saved that.
+    func testAnOldTypedInFlightIsNotCalledLanded() throws {
+        var typed = try flight(daysAhead: -3)
+        typed.source = nil
+        typed.phase = .arrived
+        var cancelled = try flight("456", daysAhead: -3)
+        cancelled.source = nil
+        cancelled.phase = .cancelled
+        var seen = try flight("789", daysAhead: -3)
+        seen.phase = .landed
+        FlightFile.write([typed, cancelled, seen], to: file)
+
+        let loaded = Dictionary(uniqueKeysWithValues: store().flights.map { ($0.flightNumber, $0) })
+        XCTAssertEqual(loaded["123"]?.phase, .scheduled)
+        XCTAssertEqual(loaded["123"]?.landingIsKnown, false)
+        XCTAssertEqual(loaded["456"]?.phase, .cancelled)
+        XCTAssertEqual(loaded["789"]?.phase, .landed)
+    }
+
     // MARK: - Logbook
 
     func testAFlightNobodyWatchedIsNotCountedAsOnTime() throws {
@@ -184,6 +203,21 @@ final class FlightStoreTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: stored).write(to: file)
         XCTAssertEqual(DelayHistoryStore(fileURL: file).observations.count, 1)
         XCTAssertTrue(FileManager.default.fileExists(atPath: FlightFile.backupURL(for: file).path))
+    }
+
+    /// Version one filed sample and unwatched flights as flown on time.
+    func testFlownRecordsFromVersionOneAreRebuiltFromTheLog() throws {
+        var landed = try flight(daysAhead: -10)
+        landed.actualArrival = landed.scheduledArrival.addingTimeInterval(1200)
+        XCTAssertTrue(DelayHistoryStore(fileURL: file).record(flown: landed))
+        XCTAssertEqual(DelayHistoryStore(fileURL: file).observations.count, 1)
+        var stored = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        stored["version"] = nil
+        try JSONSerialization.data(withJSONObject: stored).write(to: file)
+
+        let history = DelayHistoryStore(fileURL: file)
+        XCTAssertTrue(history.observations.isEmpty)
+        XCTAssertTrue(history.record(flown: landed))
     }
 
     func testFlightsOlderThanTheRecordAreNotNews() throws {

@@ -136,12 +136,16 @@ final class DelayHistoryStore: ObservableObject {
     // MARK: - Persistence
 
     private struct Payload: Encodable {
+        /// Files from before this was written hold flights nobody watched, and
+        /// sample ones, as flights that ran on time.
+        var version = 2
         var observations: [DelayObservation]
         var lastBackfill: [String: Date]
     }
 
     /// Record by record, so one that can't be read costs only itself.
     private struct StoredPayload: Decodable {
+        var version: Int?
         var observations: [Lenient<DelayObservation>]
         var lastBackfill: [String: Date]?
     }
@@ -177,8 +181,10 @@ final class DelayHistoryStore: ObservableObject {
         let readable = payload.observations.compactMap(\.value)
         if readable.count < payload.observations.count { FlightFile.setAside(fileURL) }
         // Earlier versions generated practice history for sample flights and
-        // stored it here, where it then counted toward real forecasts.
-        observations = readable.filter(\.source.isReal)
+        // stored it here, where it then counted toward real forecasts. Their
+        // records of flown flights go too: `FlightStore` adds the genuine ones
+        // back from the log as it loads.
+        observations = readable.filter { payload.version == nil ? $0.source == .provider : $0.source.isReal }
             .sorted { $0.scheduledDeparture > $1.scheduledDeparture }
         lastBackfill = payload.lastBackfill ?? [:]
         prune()

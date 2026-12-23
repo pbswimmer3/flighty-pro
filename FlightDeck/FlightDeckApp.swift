@@ -58,6 +58,10 @@ struct FlightDeckApp: App {
 
     private func syncAlerts() async {
         guard !ScreenshotMode.isActive else { return }
+        // Again, for a start before the first unlock, when it couldn't leave its
+        // mark. It has to come before a key is moved into the Keychain, or the
+        // next launch would take that key for a leftover.
+        FreshInstall.clearLeftovers()
         settings.reload()
         delayHistory.loadIfNeeded()
         flightStore.loadIfNeeded()

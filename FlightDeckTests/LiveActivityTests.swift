@@ -135,6 +135,19 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertEqual(step(old, was: old, writtenAt: departure, at: old.arrival.addingTimeInterval(31 * 60)), .removeNow)
     }
 
+    func testAFlightMovedToAnotherDayLeaves() {
+        let old = SnapshotFixture.snapshot()
+        let now = departure.addingTimeInterval(-hour)
+        var moved = old
+        moved.departure = old.departure.addingTimeInterval(24 * hour)
+        moved.arrival = old.arrival.addingTimeInterval(24 * hour)
+        XCTAssertEqual(step(moved, was: old, writtenAt: now, at: now), .removeNow)
+        // A long delay is still today's flight.
+        moved.departure = old.departure.addingTimeInterval(9 * hour)
+        moved.arrival = old.arrival.addingTimeInterval(9 * hour)
+        XCTAssertEqual(step(moved, was: old, writtenAt: now, at: now), .update)
+    }
+
     func testOnlyRealChangesAreSent() {
         let now = departure.addingTimeInterval(-2 * hour)
         let old = SnapshotFixture.snapshot(updated: now)

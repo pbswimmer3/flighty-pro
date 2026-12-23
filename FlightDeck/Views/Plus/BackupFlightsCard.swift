@@ -6,8 +6,11 @@ struct BackupFlightsCard: View {
     let flight: Flight
     /// From `backups(for:in:)`, looked up once by the page.
     let options: [UsualFlight]
+    /// The page's clock, so the list moves on while someone waits at the gate.
+    let now: Date
     @EnvironmentObject private var plus: PlusStore
     @State private var showsPlus = false
+    @State private var showsAll = false
 
     /// Later departures on the same weekday, soonest first.
     static func backups(for flight: Flight, in usual: [UsualFlight]) -> [UsualFlight] {
@@ -19,16 +22,32 @@ struct BackupFlightsCard: View {
         }
     }
 
+    /// Without the ones that have usually left by now. A late flight keeps this
+    /// card up for hours after its own time.
+    static func stillAhead(_ options: [UsualFlight], for flight: Flight, at now: Date) -> [UsualFlight] {
+        let calendar = flight.originCalendar
+        let today = calendar.startOfDay(for: now), day = calendar.startOfDay(for: flight.scheduledDeparture)
+        guard today >= day else { return options }
+        guard today == day else { return [] }
+        let parts = calendar.dateComponents([.hour, .minute], from: now)
+        let minutes = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        return options.filter { $0.departureMinutes > minutes }
+    }
+
     var body: some View {
-        if !options.isEmpty, !flight.hasFlown(), flight.actualDeparture == nil {
+        let left = Self.stillAhead(options, for: flight, at: now)
+        if !left.isEmpty, !flight.hasFlown(), flight.actualDeparture == nil {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "If this one goes wrong", systemImage: "arrow.triangle.swap")
                 if plus.isUnlocked {
-                    ForEach(options.prefix(5)) { option in row(option) }
+                    ForEach(showsAll ? left : Array(left.prefix(5))) { option in row(option) }
+                    if left.count > 5, !showsAll {
+                        Button("Show all \(left.count)") { showsAll = true }.buttonStyle(TextButtonStyle())
+                    }
                     Text("Usual times, not live seats. Ask the airline what's open.")
                         .scaledFont(12).foregroundStyle(Theme.textSecondary)
                 } else {
-                    Text("\(options.count) later \(options.count == 1 ? "flight" : "flights") usually \(options.count == 1 ? "runs" : "run") to \(flight.destinationIATA) that day.")
+                    Text("\(left.count) later \(left.count == 1 ? "flight" : "flights") usually \(left.count == 1 ? "runs" : "run") to \(flight.destinationIATA) that day.")
                         .scaledFont(14)
                     Button("See them with Plus") { showsPlus = true }.buttonStyle(TextButtonStyle())
                 }

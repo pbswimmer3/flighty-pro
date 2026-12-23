@@ -87,6 +87,14 @@ final class SnapshotPublisherTests: XCTestCase {
         XCTAssertEqual(landed.progress, 1)
     }
 
+    /// Seen parked at the destination after it was due: landed, time unknown.
+    func testALandingWithoutATimeIsStillALanding() {
+        var flight = SnapshotFixture.flight()
+        flight.phase = .landed
+        let now = flight.scheduledArrival.addingTimeInterval(10 * 60)
+        XCTAssertEqual(SnapshotPublisher.phase(of: flight, at: now), .landed)
+    }
+
     func testCancelledAndDivertedAreCarriedOver() {
         var flight = SnapshotFixture.flight()
         flight.phase = .cancelled

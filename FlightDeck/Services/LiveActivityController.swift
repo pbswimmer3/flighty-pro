@@ -82,6 +82,9 @@ enum LiveActivityPolicy {
         // knows about the landing it hands the removal to the system.
         if now >= flight.endsAt { return .removeNow }
         if flight.phase == .landed { return .finish(removeAt: flight.endsAt) }
+        // Moved to another day. It shows times without a date, so it would read
+        // as today's flight.
+        if flight.departure.timeIntervalSince(now) > FlightSnapshot.countdownLead { return .removeNow }
         guard attributes.describes(flight) else { return .replace }
         return needsUpdate(from: state, to: flight, showing: attributes, at: now) ? .update : .leave
     }

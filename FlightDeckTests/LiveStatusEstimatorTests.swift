@@ -70,14 +70,18 @@ final class LiveStatusEstimatorTests: XCTestCase {
 
     /// This used to expect a departure. But the same number often flies in
     /// first, and an aircraft taxiing to its gate looks just the same.
+    ///
+    /// Then it expected 20 minutes of delay 20 minutes after departure time.
+    /// But a gate time is when it pushes back, and an aircraft on its way to
+    /// the runway did that a quarter of an hour ago: on time.
     func testTaxiingAtTheOriginIsNotADeparture() throws {
-        for minutes in [-40.0, 4, 20] {
+        for (minutes, delay) in [(-40.0, 0), (4, 0), (20, 0), (40, 25)] {
             let now = departure.addingTimeInterval(minutes * 60)
             let updated = try XCTUnwrap(LiveStatusEstimator.apply(
                 report(37.615, -122.38, onGround: true, knots: 14, at: now), to: flight(), at: now))
             XCTAssertNil(updated.actualDeparture)
             XCTAssertFalse(updated.departureIsKnown)
-            XCTAssertEqual(updated.departureDelayMinutes, minutes > 5 ? Int(minutes) : 0)
+            XCTAssertEqual(updated.departureDelayMinutes, delay)
         }
     }
 
@@ -147,6 +151,52 @@ final class LiveStatusEstimatorTests: XCTestCase {
         XCTAssertEqual(arrived.actualArrival, later)
     }
 
+    /// The app was closed when it landed on time. Opened an hour later, the
+    /// same aircraft is on its way out again as the number's next leg.
+    func testTheNextLegIsNotALateArrival() throws {
+        var flying = flight()
+        flying.phase = .enRoute
+        flying.actualDeparture = departure
+        flying.lastUpdated = departure.addingTimeInterval(2 * 3600)
+        let now = departure.addingTimeInterval(6.5 * 3600)
+
+        let taxiing = try XCTUnwrap(LiveStatusEstimator.apply(
+            report(40.64, -73.78, onGround: true, knots: 14, at: now), to: flying, at: now))
+        XCTAssertEqual(taxiing.phase, .landed)
+        XCTAssertNil(taxiing.actualArrival)
+        XCTAssertEqual(taxiing.arrivalDelayMinutes, 0)
+
+        XCTAssertNil(LiveStatusEstimator.apply(
+            report(40.9, -73.4, feet: 9_000, knots: 300, heading: 60, climb: 2_000, at: now), to: flying, at: now))
+        // Late and still coming down is this flight.
+        XCTAssertNotNil(LiveStatusEstimator.apply(
+            report(40.9, -73.4, feet: 9_000, knots: 300, heading: 240, climb: -900, at: now), to: flying, at: now))
+    }
+
+    /// A typical speed with no wind had JFK to SFO landing 44 minutes early,
+    /// and the app said so just after takeoff.
+    func testNoEarlyArrivalIsPromisedDuringTheClimb() throws {
+        let west = Flight(airlineName: "Delta Air Lines", airlineCode: "DL", flightNumber: "482", callSign: "DAL482",
+                          originIATA: "JFK", destinationIATA: "SFO",
+                          scheduledDeparture: departure, scheduledArrival: departure.addingTimeInterval(6.6 * 3600))
+        let now = departure.addingTimeInterval(27 * 60)
+        let climbing = try XCTUnwrap(LiveStatusEstimator.apply(
+            report(40.8, -74.7, feet: 14_000, knots: 340, heading: 285, climb: 2_000, at: now), to: west, at: now))
+        XCTAssertGreaterThanOrEqual(climbing.arrivalDelayMinutes, -5)
+        XCTAssertTrue(FlightChange.between(west, climbing).isEmpty)
+    }
+
+    func testTheMapFollowsOnlyThisLeg() {
+        let flight = flight()
+        let early = departure.addingTimeInterval(-3 * 3600), during = departure.addingTimeInterval(2 * 3600)
+        XCTAssertFalse(LiveStatusEstimator.isAircraft(of: flight, report(41.1, -96.5, at: early), at: early))
+        XCTAssertFalse(LiveStatusEstimator.isAircraft(of: flight, report(41.1, -96.5, heading: 262, at: during), at: during))
+        XCTAssertTrue(LiveStatusEstimator.isAircraft(of: flight, report(41.1, -96.5, at: during), at: during))
+        var landed = flight
+        landed.phase = .landed
+        XCTAssertFalse(LiveStatusEstimator.isAircraft(of: landed, report(40.9, -73.4, at: during), at: during))
+    }
+
     func testTheNextLegDoesNotUndoALanding() {
         var landed = flight()
         landed.phase = .landed
@@ -198,6 +248,35 @@ final class LiveStatusEstimatorTests: XCTestCase {
         let changes = FlightChange.between(flight(), flying)
         XCTAssertEqual(changes.count, 1)
         XCTAssertTrue(try XCTUnwrap(changes.first).title.contains("arriving"))
+    }
+
+    /// An aircraft that hasn't left moves its estimate on with every look. That
+    /// is worth saying a few times over an evening, in words that claim no new
+    /// departure time, because nobody has given one.
+    func testWaitingOnTheGroundIsAnnouncedInSteps() throws {
+        var last = flight(), told: [Int] = []
+        for minutes in stride(from: 1.5, through: 90, by: 1.5) {
+            let now = departure.addingTimeInterval(minutes * 60)
+            let next = try XCTUnwrap(LiveStatusEstimator.apply(
+                report(37.615, -122.39, onGround: true, knots: 0, at: now), to: last, at: now))
+            let changes = FlightChange.between(last, next)
+            if let change = changes.first {
+                told.append(Int(minutes))
+                XCTAssertEqual(change.title, "DL 482 hasn't taken off yet")
+                XCTAssertEqual(changes.count, 1)
+            }
+            last = next
+        }
+        XCTAssertEqual(told.count, 2, "\(told)")
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(told.first), 15)
+    }
+
+    func testAWaitAtTheGateIsNotARecordOfTheArrival() throws {
+        let now = departure.addingTimeInterval(25 * 60)
+        let waiting = try XCTUnwrap(LiveStatusEstimator.apply(
+            report(37.615, -122.39, onGround: true, knots: 0, at: now), to: flight(), at: now))
+        XCTAssertNotNil(waiting.estimatedArrival)
+        XCTAssertFalse(waiting.hasObservedArrival)
     }
 
     func testLandingIsRecordedOnceAndKept() throws {

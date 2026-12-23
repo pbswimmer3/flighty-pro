@@ -260,12 +260,7 @@ struct FlightFormView: View {
     }
 
     private func save() {
-        var draft = draft
-        // Times someone corrected are theirs, no longer the usual ones.
-        if draft.departure != offered.departure || draft.arrival != offered.arrival {
-            draft.timesAreUsual = false
-            if draft.source == .timetable { draft.source = .manual }
-        }
+        let draft = draft.corrected(from: offered)
         if let onSave {
             onSave(draft)
         } else if case .edit(let original) = purpose {

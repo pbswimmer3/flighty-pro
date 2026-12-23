@@ -24,11 +24,15 @@ struct IntelSignal: Identifiable, Hashable {
 /// Gathers all available evidence about a flight and produces signals.
 enum FlightIntel {
 
-    static func signals(for flight: Flight) async -> [IntelSignal] {
+    static func signals(for flight: Flight, now: Date = .now) async -> [IntelSignal] {
+        guard now < flight.bestArrival else { return [] }
         var signals: [IntelSignal] = []
         let db = AirportDatabase.shared
-        let origin = db.airport(iata: flight.originIATA)
-        let destination = db.airport(iata: flight.destinationIATA)
+        // Today's fog is no news about a flight in March, so further out
+        // neither airport is looked at.
+        let isToday = flight.isShapedByConditions(at: now)
+        let origin = isToday ? db.airport(iata: flight.originIATA) : nil
+        let destination = isToday ? db.airport(iata: flight.destinationIATA) : nil
 
         // 1) Late inbound aircraft.
         if let inbound = flight.inbound, inbound.isDelayed, !flight.effectivePhase.isAirborne,
@@ -99,7 +103,7 @@ enum FlightIntel {
                 icon: "questionmark.circle.fill",
                 title: "Couldn't check everything",
                 detail: "No answer for \(unanswered.formatted(.list(type: .and)))."))
-        } else if signals.isEmpty {
+        } else if signals.isEmpty, isToday {
             signals.append(IntelSignal(
                 severity: .info,
                 icon: "checkmark.seal.fill",

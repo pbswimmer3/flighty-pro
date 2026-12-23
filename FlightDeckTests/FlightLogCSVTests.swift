@@ -31,6 +31,40 @@ final class FlightLogCSVTests: XCTestCase {
         XCTAssertEqual(copy.source, .importedLog)
     }
 
+    func testUsualTimesAndThePartnerAirlineSurvive() throws {
+        var original = try flight()
+        original.source = .timetable
+        original.operatedBy = "OO"
+        let copy = try XCTUnwrap(FlightLogCSV.read(FlightLogCSV.export([original]), now: now).flights.first)
+        XCTAssertTrue(copy.hasUsualTimes)
+        XCTAssertEqual(copy.operatedBy, "OO")
+        XCTAssertEqual(copy.callSign, "SKW123")
+        XCTAssertFalse(try XCTUnwrap(FlightLogCSV.read(FlightLogCSV.export([flight()]), now: now).flights.first).hasUsualTimes)
+    }
+
+    /// When it really flew is worth keeping. How late that was, nobody said.
+    func testRealTimesWithoutAScheduleAreNotADelay() throws {
+        let text = """
+        Date,Flight,From,To,Scheduled Departure,Scheduled Arrival,Actual Departure,Actual Arrival,Diverted To
+        2024-02-03,UA1,SFO,JFK,,,23:50,08:15,
+        2024-02-04,UA1,SFO,JFK,00:00,00:00,,,
+        2024-02-05,UA1,SFO,JFK,08:00,16:30,,,PHL
+        """
+        let flights = try FlightLogCSV.read(text, now: now).flights
+        XCTAssertEqual(flights.count, 3)
+        XCTAssertEqual(flights[0].duration / 60, 325)
+        for flight in flights.prefix(2) {
+            XCTAssertEqual(flight.timesAreGuessed, true)
+            XCTAssertFalse(flight.hasObservedArrival)
+            XCTAssertEqual(flight.arrivalDelayMinutes, 0)
+        }
+        XCTAssertNil(flights[1].actualArrival)
+        XCTAssertEqual(flights[2].phase, .diverted)
+        let again = try FlightLogCSV.read(FlightLogCSV.export([flights[0]]), now: now).flights[0]
+        XCTAssertEqual([again.actualDeparture, again.actualArrival], [flights[0].actualDeparture, flights[0].actualArrival])
+        XCTAssertEqual(again.timesAreGuessed, true)
+    }
+
     func testCancelledSurvivesAndSamplesStayBehind() throws {
         var cancelled = try flight()
         cancelled.phase = .cancelled

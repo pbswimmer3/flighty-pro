@@ -78,7 +78,8 @@ enum BoardingPassParser {
     ///
     /// Passes are scanned around the day of travel, so nearest wins: a pass for
     /// day 3 scanned on 30 December is next week, and one for day 360 scanned
-    /// on 4 January was last week.
+    /// on 4 January was last week. An airline hands out passes days ahead, not
+    /// months, so an old one from a drawer belongs to the past.
     static func date(dayOfYear: Int, near now: Date, calendar: Calendar) -> Date? {
         let year = calendar.component(.year, from: now)
         return [year - 1, year, year + 1]
@@ -89,6 +90,7 @@ enum BoardingPassParser {
                 else { return nil }
                 return date
             }
+            .filter { $0.timeIntervalSince(now) < 60 * 86_400 }
             .min { abs($0.timeIntervalSince(now)) < abs($1.timeIntervalSince(now)) }
     }
 

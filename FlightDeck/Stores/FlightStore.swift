@@ -139,6 +139,8 @@ final class FlightStore: ObservableObject {
     func update(_ flight: Flight) {
         guard let idx = flights.firstIndex(where: { $0.id == flight.id }) else { return }
         flights[idx] = flight
+        // Its day may be the thing that changed.
+        sort()
         save()
     }
 
@@ -221,6 +223,9 @@ final class FlightStore: ObservableObject {
         BackgroundRefresh.schedule(for: flights)
         await NotificationService.shared.refreshAuthorization()
         await refreshActive()
+        // Saving starts this without waiting. Cut off halfway, it would leave
+        // the phone with its alerts cleared and not put back.
+        await NotificationService.shared.sync(flights: flights, preferences: settings.notifications)
         SnapshotPublisher.publish(flights)
         await LiveActivityController.shared.sync(flights)
         BackgroundRefresh.schedule(for: flights)

@@ -40,7 +40,7 @@ iOS. The commits after that change only the text colour on empty screens, tests,
 
 ## Tests
 
-There were none before. Now 168 unit tests and three walk-throughs, run on GitHub's machines on an iOS 26.2
+There were none before. Now 188 unit tests and three walk-throughs, run on GitHub's machines on an iOS 26.2
 simulator. The walk-throughs start from a fresh install: add a real flight by number, remove it, undo, remove it
 again; look up a number that isn't in the timetable; buy Plus through the screens. The purchase tests cover
 buying, reopening, restoring and a refund, against a local test store and not Apple's.
@@ -60,6 +60,37 @@ departure that hadn't happened. `testTaxiingAtTheOriginIsNotADeparture` now chec
 Two reviewers who didn't write the code found 55 problems. The worst: false departures and landings when one
 flight number flies several legs in a day, times from one flight given to another when importing an email, and
 store text that promised more than the app does. All were fixed; the code fixes have tests where they can.
+
+A third review on 2026-12-22 covered the update from today's version, live tracking and alerts, imports, widgets,
+the Plus purchase, and what a person without a data key is told. It found no crash and no lost data in a normal
+update. The real bugs it did find are fixed, each with a test where one is possible:
+
+- **Wrong times.** Arrivals in Arizona, Hawaii and Puerto Rico were an hour off in winter, because the records
+  hold October's clock times (about 8% of the timetable). The flight's length is kept now, not the clock time.
+- **Wrong flight.** The number's next leg could be saved as a late arrival, or shown on the map as your aircraft.
+  With a data key, last night's flight could replace tonight's.
+- **Wrong alerts.** Long flights west were announced as half an hour early just after takeoff. An aircraft
+  waiting on the ground was announced with a departure time nobody had given, then never again. "Should be
+  landing" came after a landing the app had already seen. Alerts due within 30 seconds were dropped, and a
+  background refresh could be cut off with the alerts cleared.
+- **Things nobody saw.** A flight typed into an older version, and never seen landing, no longer says it landed.
+  A landing without a known time now ends the widget and Live Activity, a flight moved to another day leaves the
+  Lock Screen, and backup flights that have already left drop off the list.
+- **Delays that never happened.** A log with real times but no schedule, or a wait at the gate, no longer counts
+  as a late arrival.
+- **Imports.** An old boarding pass was read as next year's flight. A corrected flight number kept the old
+  aircraft's name. Export and import lost the partner airline and the "usual times" mark.
+- **Honest words.** Forecast figures say "flights like this", because they mix a flight's own record with
+  similar ones. Weather and FAA delays count only on the day. A date the flight doesn't fly on is pointed out.
+
+One test was changed on purpose. `testTaxiingAtTheOriginIsNotADeparture` expected 20 minutes of delay for an
+aircraft taxiing 20 minutes after departure time. A departure time is when it leaves the gate, so that flight
+left about on time. The test now expects none, and 25 minutes after 40.
+
+One walk-through failed once, because it was run at 10:52 pm: it adds today's DL 482, which leaves at 7:35 am, and
+by then the page rightly says "Landing not confirmed". It now adds a flight that leaves at 11:30 pm.
+
+Left alone: a flight that takes off and returns to the same airport still reads "In the air" for a while.
 
 ## Not checked
 

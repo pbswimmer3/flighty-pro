@@ -205,7 +205,7 @@ enum ItineraryParser {
         "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
         "EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT", "GMT", "UTC", "BST", "CET",
         "DEP", "ARR", "ETA", "ETD", "PNR", "TBA", "TBD", "BAG", "USD", "EUR", "GBP", "CAD", "AUD", "FLT", "VIA",
-        "INC", "LLC", "TAX", "FEE", "MRS", "REF", "SMS", "APP", "FAQ", "TSA", "PRE", "AIR",
+        "INC", "LLC", "TAX", "FEE", "MRS", "REF", "SMS", "APP", "FAQ", "TSA", "PRE", "AIR", "USA",
     ]
 
     private static func airports(in text: String) -> [Spot<String>] {

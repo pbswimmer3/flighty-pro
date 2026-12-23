@@ -15,7 +15,7 @@
 ## Common questions
 
 **My flight isn't found.**
-The timetable covers flights within the US that ran in the past year. Import other flights or enter them yourself; tracking on the day works the same way.
+The timetable covers flights within the US that ran in the past year on Alaska, Allegiant, American, Delta, Frontier, JetBlue, Southwest and United, including their regional partners. Import other flights or enter them yourself; tracking on the day works the same way.
 
 **Does it know about gate changes and cancellations?**
 No. Those come from your airline, so keep its app handy. Flight Dash follows the signal the aircraft broadcasts: takeoff, position and landing.

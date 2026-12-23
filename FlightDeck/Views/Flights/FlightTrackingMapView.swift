@@ -900,7 +900,8 @@ struct FlightTrackingMapView: View {
         if phase.isAirborne { return "No ADS-B contact yet — \(showing)" }
         let wanted = (phase.isComplete ? flight.destinationIATA : flight.originIATA).uppercased()
         if parked.iata != wanted { return "Can't place \(wanted) on the map — \(showing) instead" }
-        return phase.isComplete ? "Arrived — \(showing)" : "Not airborne yet — \(showing)"
+        if phase.isComplete { return "\(flight.landingIsKnown ? "Arrived" : "Was due to land") — \(showing)" }
+        return "Not airborne yet — \(showing)"
     }
 
     private var sourceLabel: String {

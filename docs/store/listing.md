@@ -71,7 +71,7 @@ Count: **159 / 170 characters**
 Add your flight and it's ready. No account, no setup, no subscription, and your flights stay on this iPhone.
 
 ADD A FLIGHT YOUR WAY
-• Search flights within the US by number. The timetable is built in.
+• Search flights within the US by number, on the larger airlines. The timetable is built in.
 • Scan a boarding pass, or use a photo, a Wallet pass, your calendar, a confirmation email or a PDF.
 • Or type it in, for any airline anywhere. You check everything before it's added.
 
@@ -119,7 +119,7 @@ Flight Dash is an independent app. It is not affiliated with, endorsed by or spo
 Terms of use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 ```
 
-Count: **3177 / 4000 characters**
+Count: **3207 / 4000 characters**
 
 ## Keywords
 
@@ -151,11 +151,11 @@ Paste into TestFlight → (the app) → Test Information. Both texts are repeate
 ```text
 Flight Dash tracks the flights you take. Add one by number, or from a boarding pass, your calendar or a confirmation email. You get a countdown to the next step, a forecast of when you'll land, and a live map of the real aircraft around yours. After landing, the flight moves to your logbook.
 
-There is no account and nothing to set up. Flights within the US are found in a timetable built into the app. For other flights, import them or type them in.
+There is no account and nothing to set up. Flights within the US on the larger airlines are found in a timetable built into the app. For other flights, import them or type them in.
 
 New in this build: search with no key, imports, widgets, Live Activity, the Odds tab, light appearance, editing, and logbook import and export. If you added an AeroDataBox key before, it still works: Settings, Your data key.
 
-Flight Dash Plus is one optional purchase. In TestFlight, purchases are free and don't carry over to the App Store version.
+Flight Dash Plus is one optional purchase. It may not be for sale in this build yet; everything else works without it. Once it is, buying it in TestFlight costs nothing.
 
 What the app can't see: gate changes and cancellations. Keep your airline's app handy for those.
 
@@ -164,24 +164,26 @@ Positions on maps are estimates. Flight Dash is not an air-traffic-control tool.
 Feedback: take a screenshot in the app and choose Send Beta Feedback, or use the TestFlight app. Your feedback goes to the developer's issue tracker.
 ```
 
-Count: **1133 / 4000 characters**
+Count: **1202 / 4000 characters**
 
 ### What to Test (4000)
 ```text
 1. Your flights and logbook from the last build should all still be there. Tell us first if anything is missing.
-2. Tap + and search for a US flight you know, such as one you took recently. Check the route and usual times.
-3. Scan or photograph a boarding pass, or tap Find in Calendar. Check what it read before you add it.
-4. On a travel day: open the flight, start the Live Activity, and see whether takeoff, position and landing match.
+2. Tap + and search for a US flight you know, such as one you took recently. Check the route and usual times. Flights to or from Arizona, Hawaii and Puerto Rico are worth a try: their arrival times were an hour off before.
+3. Scan or photograph a boarding pass, or tap Find in Calendar. Check what it read, the year included, before you add it.
+4. On a travel day: open the flight, start the Live Activity, and see whether takeoff, position and landing match. Tell us about any alert that was wrong, early or missing.
 5. Add the Flight Dash widget to the Home Screen or Lock Screen.
 6. Odds tab: compare flights on a route, and check a connection.
 7. Logbook: use the menu to export a CSV, then import it again. Nothing should appear twice.
 8. Settings: send a test alert, then tap it.
 9. Try light and dark appearance, Larger Text, and VoiceOver on the flights list.
 
-Please report any blank screen, any time in the wrong time zone, and anything that says a flight is on time when it wasn't.
+Plus may not be for sale yet, so after three route comparisons you can't open more.
+
+Please report any blank screen, any time in the wrong time zone, and anything that says a flight left, landed or was on time when it wasn't.
 ```
 
-Count: **914 / 4000 characters**
+Count: **1207 / 4000 characters**
 
 TestFlight fields that are not text blocks:
 
@@ -209,9 +211,11 @@ Answer every question with the lowest option. Match the exact labels in App Stor
 | Capabilities | Unrestricted Web Access | No. The only links open Safari for support, the privacy policy, the terms and the data credits, and iOS Settings; there is no web view |
 | Capabilities | User-Generated Content | No |
 | Capabilities | Social Media | No |
+| Capabilities | Social Media Disabled for Users Under 13 | Not applicable, no social media |
 | Capabilities | Messaging and Chat | No |
+| Capabilities | Shared Location | No. The app never asks for the phone's location |
 | Capabilities | Advertising | No |
-| Mature Themes | Profanity or Crude Humor; Horror/Fear Themes; Alcohol, Tobacco, or Drug Use or References | None |
+| Mature Themes | Profanity or Crude Humor; Horror/Fear Themes; Alcohol, Tobacco, or Drug Use or References; Dating and Relationships | None |
 | Medical or Wellness | Medical or Treatment Information; Health or Wellness Topics | None |
 | Sexuality or Nudity | all questions | None |
 | Violence | all questions | None |
@@ -255,10 +259,11 @@ Built by `python scripts/make_store_cards.py` from raw captures in `docs/store/r
 | --- | --- | --- | --- |
 | 6.9-inch | `docs/store/screenshots/6.9/` | 1320 × 2868 | iPhone 6.9" display |
 | 6.5-inch | `docs/store/screenshots/6.5/` | 1284 × 2778 | iPhone 6.5" display |
+| 6.3-inch | `docs/store/screenshots/6.3/` | 1206 × 2622 | iPhone 6.3" display ("Dynamic Island, medium") |
 | Share image | `docs/store/share-image.png` | 1200 × 630 | not uploaded; link previews |
 | Contact sheet | `docs/store/contact-sheet.png` | reduced | not uploaded |
 
-Upload all nine, in order. Cards 7 and 8 show live data from the day they were captured, and card 2 the sample flight among live aircraft. Card 4 shows real US government records, and card 3 is the empty Add screen. Cards 1, 5, 6 and 9 show the made-up sample trip and history. No iPad set: the app is iPhone only (`TARGETED_DEVICE_FAMILY = 1`).
+Upload all nine, in order, to each size App Store Connect asks for. Cards 7 and 8 show live data from the day they were captured, and card 2 the sample flight among live aircraft. Card 4 shows real US government records, and card 3 is the empty Add screen. Cards 1, 5, 6 and 9 show the made-up sample trip and history. No iPad set: the app is iPhone only (`TARGETED_DEVICE_FAMILY = 1`).
 
 ## App icon
 

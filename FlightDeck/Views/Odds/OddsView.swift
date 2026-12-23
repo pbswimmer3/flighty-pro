@@ -125,6 +125,7 @@ struct RouteComparison: Hashable {
 struct RouteComparisonView: View {
     let comparison: RouteComparison
     @State private var byTime = false
+    private let today = FlightDraft.phoneCalendar.dateComponents([.year, .month, .day], from: .now)
 
     private var entries: [RouteComparison.Entry] {
         byTime ? comparison.entries.sorted { $0.flight.departureMinutes < $1.flight.departureMinutes } : comparison.entries
@@ -157,7 +158,7 @@ struct RouteComparisonView: View {
         return HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(flight.airlineCode) \(flight.number)").scaledFont(17, weight: .semibold)
-                Text("\(clock(flight.departureMinutes)) to \(clock(flight.arrivalMinutes))")
+                Text("\(clock(flight.departureMinutes)) to \(clock(flight.arrivalClock(on: today).minutesAfterMidnight))")
                     .scaledFont(14).monospacedDigit().foregroundStyle(Theme.textSecondary)
                 Text("\(Int(flight.record.total).formatted()) flights, \(flight.record.chanceCancelled == 0 ? "none" : share(flight.record.chanceCancelled, places: 1)) cancelled")
                     .scaledFont(13).foregroundStyle(Theme.textSecondary)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build App Store screenshot cards, share image and contact sheet.
 
-    python scripts/make_store_cards.py [--raw docs/store/raw] [--set 6.9|6.5|all]
+    python scripts/make_store_cards.py [--raw docs/store/raw] [--set 6.9|6.5|6.3|all]
                                        [--only SCENE] [--check] [--icon PATH]
 
 Deterministic: same raws in, same pixels out. Spec: docs/store/store-review.md s4.
@@ -15,7 +15,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 BRAND = "Flight Dash"
-BUILT = "2026-12-21"  # fixed so output is deterministic
+BUILT = "2026-12-22"  # fixed so output is deterministic
 ROOT = Path(__file__).resolve().parent.parent
 STORE = ROOT / "docs" / "store"
 FONT_PATH = Path(__file__).resolve().parent / "fonts" / "Manrope[wght].ttf"
@@ -23,7 +23,8 @@ FALLBACK_BOLD = Path(r"C:\Windows\Fonts\segoeuib.ttf")
 FALLBACK_MED = Path(r"C:\Windows\Fonts\seguisb.ttf")
 
 W, H = 1320, 2868
-W65, H65 = 1284, 2778
+# The other sizes are the same card, scaled.
+SETS = {"6.9": (W, H), "6.5": (1284, 2778), "6.3": (1206, 2622)}
 BG_TOP, BG_BOT = (0x0B, 0x0B, 0x0F), (0x15, 0x1A, 0x33)
 ACCENTS = {
     "blue": (0x4D, 0x8F, 0xFF), "green": (0x33, 0xD6, 0x80), "orange": (0xFF, 0x9E, 0x26),
@@ -254,13 +255,13 @@ def check(items):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw", default=str(STORE / "raw"))
-    ap.add_argument("--set", default="all", choices=["6.9", "6.5", "all"])
+    ap.add_argument("--set", default="all", choices=[*SETS, "all"])
     ap.add_argument("--only")
     ap.add_argument("--check", action="store_true", help="(always run at the end of a build)")
     ap.add_argument("--icon")
     a = ap.parse_args()
     raw_dir, fallback = Path(a.raw), STORE / "raw-before"
-    out = {"6.9": STORE / "screenshots" / "6.9", "6.5": STORE / "screenshots" / "6.5"}
+    out = {name: STORE / "screenshots" / name for name in SETS}
     for d in out.values():
         d.mkdir(parents=True, exist_ok=True)
     if not a.only:  # cards that were renamed or dropped
@@ -278,14 +279,11 @@ def main():
             print(f"WARNING: scene '{scene}' has no raw; skipping card {name}", file=sys.stderr)
             continue
         card = build_card(Image.open(p), accent, hl, sub, foot)
-        if a.set in ("6.9", "all"):
-            f = out["6.9"] / f"{name}.png"
-            card.save(f, optimize=True)
-            made.append((f, (W, H)))
-        if a.set in ("6.5", "all"):
-            f = out["6.5"] / f"{name}.png"
-            card.resize((W65, H65), Image.LANCZOS).save(f, optimize=True)
-            made.append((f, (W65, H65)))
+        for label, size in SETS.items():
+            if a.set in (label, "all"):
+                f = out[label] / f"{name}.png"
+                (card if size == card.size else card.resize(size, Image.LANCZOS)).save(f, optimize=True)
+                made.append((f, size))
     if not a.only:
         share = STORE / "share-image.png"
         build_share(raw_dir, fallback, a.icon).save(share, optimize=True)

@@ -231,8 +231,8 @@ enum ArrivalForecaster {
                 factors.append(.init(
                     icon: "chart.bar.fill",
                     label: recordLabel(record, flight: flight),
-                    detail: "\(percent(record.profile.chanceOnTime)) arrived within 15 minutes of schedule. "
-                        + "Half arrived \(lateness(Int(historicalMedian))) or better.",
+                    detail: "About \(percent(record.profile.chanceOnTime)) of flights like this arrive within 15 minutes of schedule. "
+                        + "Half arrive \(lateness(Int(historicalMedian))) or better.",
                     minutes: Int(historicalMedian.rounded()),
                     raisesRisk: record.profile.chanceOnTime < 1 - baselineDelayRate))
             } else if let sample, sample.count >= 3 {
@@ -455,13 +455,16 @@ enum ArrivalForecaster {
         switch record.basis {
         case .flight(let count): return "\(count.formatted()) past \(flight.displayNumber) flights"
         case .route(let count): return "\(count.formatted()) past \(flight.originIATA) to \(flight.destinationIATA) flights"
-        case .airport(let count): return "\(count.formatted()) past flights from \(flight.originIATA)"
-        case .national: return "US flights overall"
+        case .airport(let count): return "\(count.formatted()) past domestic flights from \(flight.originIATA)"
+        case .national: return "US domestic flights overall"
         }
     }
 
     private static func basisText(_ record: Record, flight: Flight, stage: ArrivalForecast.Stage) -> String {
-        let base = "\(recordLabel(record, flight: flight)), US government records, \(OnTimeHistory.shared.coverage)"
+        // Every level is mixed with the broader ones (`OnTimeHistory.profile`),
+        // so the figures are never one flight's own record.
+        let others = if case .national = record.basis { "" } else { " and others like them" }
+        let base = "\(recordLabel(record, flight: flight))\(others), US government records, \(OnTimeHistory.shared.coverage)"
         return stage == .inFlight ? "\(base), plus the live estimate." : "\(base)."
     }
 

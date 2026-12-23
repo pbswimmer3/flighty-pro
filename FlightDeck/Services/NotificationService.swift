@@ -89,7 +89,7 @@ final class NotificationService: ObservableObject {
     /// Idempotent by construction: everything this app scheduled is cleared and
     /// re-derived, so a flight that moved by an hour doesn't leave a stale
     /// boarding alert behind. Cheap enough to call on every store mutation.
-    func sync(flights: [Flight], preferences: NotificationPreferences, now: Date = .now) async {
+    func sync(flights: [Flight], preferences: NotificationPreferences) async {
         // One at a time, and only the newest list counts. Overlapping passes
         // could leave behind an alert for a flight that was just deleted.
         latestSync += 1
@@ -97,14 +97,15 @@ final class NotificationService: ObservableObject {
         let task = Task {
             await previous?.value
             guard mine == latestSync else { return }
-            await rebuild(flights: flights, preferences: preferences, now: now)
+            await rebuild(flights: flights, preferences: preferences)
         }
         syncing = task
         await task.value
     }
 
-    private func rebuild(flights: [Flight], preferences: NotificationPreferences, now: Date) async {
+    private func rebuild(flights: [Flight], preferences: NotificationPreferences) async {
         let pending = await center.pendingNotificationRequests()
+        let now = Date.now
         let ours = pending.map(\.identifier).filter { $0.hasPrefix(Self.prefix) }
         if !ours.isEmpty { center.removePendingNotificationRequests(withIdentifiers: ours) }
 
@@ -148,7 +149,9 @@ final class NotificationService: ObservableObject {
 
         func add(_ alert: FlightAlert, at date: Date, title: String, body: String) {
             guard preferences.allows(alert),
-                  date > now.addingTimeInterval(30),
+                  // The copy iOS held was just cleared, so one due in a few
+                  // seconds has to go back too.
+                  date > now,
                   date < horizon else { return }
             let content = UNMutableNotificationContent()
             content.title = title
@@ -185,14 +188,17 @@ final class NotificationService: ObservableObject {
             title: "\(number) is due to depart",
             body: "From \(flight.originIATA), landing \(arrivesLocal) at \(flight.destinationIATA).")
 
-        add(.landingSoon, at: flight.bestArrival.addingTimeInterval(-3600),
-            title: "\(number) should land in about an hour",
-            body: "Arriving \(arrivesLocal) at \(flight.destinationIATA).")
+        // Seen on the ground already, it has nothing left to announce but bags.
+        if !flight.phase.isComplete {
+            add(.landingSoon, at: flight.bestArrival.addingTimeInterval(-3600),
+                title: "\(number) should land in about an hour",
+                body: "Arriving \(arrivesLocal) at \(flight.destinationIATA).")
 
-        add(.landing, at: flight.bestArrival,
-            title: "\(number) should be landing",
-            body: "Due \(arrivesLocal) at \(flight.destinationIATA)."
-                + (flight.arrivalGate.map { " Gate \($0)." } ?? ""))
+            add(.landing, at: flight.bestArrival,
+                title: "\(number) should be landing",
+                body: "Due \(arrivesLocal) at \(flight.destinationIATA)."
+                    + (flight.arrivalGate.map { " Gate \($0)." } ?? ""))
+        }
 
         add(.bags, at: flight.bagsExpectedAt,
             title: flight.baggageClaim.map { "Bags at claim \($0)" } ?? "Bags should be out",

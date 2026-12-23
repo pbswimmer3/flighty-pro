@@ -89,7 +89,7 @@ struct MyFlightsView: View {
                     .foregroundStyle(Theme.green)
             }
         } description: {
-            Text("All \(store.pastFlights.count) of your flights have landed. Add the next one whenever you're ready.").foregroundStyle(Theme.textSecondary)
+            Text("All of your flights are in the past. Add the next one whenever you're ready.").foregroundStyle(Theme.textSecondary)
         } actions: {
             addFlightButton
         }

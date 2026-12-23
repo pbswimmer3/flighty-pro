@@ -143,7 +143,7 @@ struct PastFlightRow: View {
             VStack(alignment: .trailing, spacing: 4) {
                 if flight.phase == .cancelled {
                     StatusPill(text: "Cancelled", color: Theme.red)
-                } else if delayMinutes >= Flight.delayThresholdMinutes {
+                } else if flight.hasObservedArrival, delayMinutes >= Flight.delayThresholdMinutes {
                     StatusPill(text: "+\(delayMinutes) min", color: Theme.orange)
                 } else if flight.hasObservedArrival {
                     // Not for a flight nobody watched land: its arrival is

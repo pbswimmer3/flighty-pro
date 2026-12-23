@@ -232,7 +232,7 @@ patchy away from major hubs.
 
 ## App Store
 
-Everything needed to list Flight Dash on TestFlight (outside testers) or the App Store: nine 6.9-inch screenshot cards (a 6.5-inch set is in `docs/store/screenshots/6.5/`), listing copy, review notes and privacy answers. The cards are rendered from real simulator captures.
+Everything needed to list Flight Dash on TestFlight (outside testers) or the App Store: nine 6.9-inch screenshot cards (6.3-inch and 6.5-inch sets are next to it in `docs/store/screenshots/`), listing copy, review notes and privacy answers. The cards are rendered from real simulator captures.
 
 <div align="center">
 <img src="docs/store/screenshots/6.9/01-your-flight-live.png" width="18%" alt="your flight live">

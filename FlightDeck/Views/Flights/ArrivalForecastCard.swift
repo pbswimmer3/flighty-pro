@@ -83,7 +83,7 @@ struct ArrivalForecastCard: View {
                 .accessibilityHidden(true)
 
                 if let onTime = forecast.historicalOnTimeRate, forecast.sampleSize > 0 {
-                    Text("Historically \(Fmt.percent(onTime)) on time")
+                    Text("Flights like this: \(Fmt.percent(onTime)) on time")
                         .scaledFont(11, weight: .medium)
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -126,7 +126,7 @@ struct ArrivalForecastCard: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(forecast.basis)
             if forecast.stage == .beforeDeparture, let rate = forecast.cancellationRate {
-                Text("Cancelled on that record: \(rate == 0 ? "never" : rate.formatted(.percent.precision(.fractionLength(1)))).")
+                Text("About \(rate.formatted(.percent.precision(.fractionLength(1)))) of flights like this are cancelled.")
             }
         }
         .scaledFont(11, weight: .medium)

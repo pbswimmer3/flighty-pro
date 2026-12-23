@@ -155,6 +155,16 @@ final class OnTimeHistory: @unchecked Sendable {
         return "\(first) to \(last)"
     }
 
+    /// "Alaska, American, … and United": the airlines in the newest month. The
+    /// smallest ones don't report, so a flight of theirs is never found.
+    static let airlineNames: String = shared
+        .rows("SELECT DISTINCT airline FROM flight WHERE last_seen = (SELECT max(last_seen) FROM flight)") { text($0, 0) }
+        .map { code in
+            let name = AirlineDirectory.airline(iata: code)?.name ?? code
+            return name.replacingOccurrences(of: " (Air Lines|Airlines|Airways|Air)$", with: "", options: .regularExpression)
+        }
+        .sorted().formatted(.list(type: .and))
+
     // MARK: - Odds
 
     /// The best estimate of how a flight will go. Each level of history is

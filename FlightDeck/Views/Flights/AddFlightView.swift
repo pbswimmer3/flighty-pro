@@ -100,7 +100,7 @@ struct AddFlightView: View {
             if let message {
                 Text(message).foregroundStyle(Theme.textPrimary)
             } else if !settings.hasScheduleService {
-                Text("Finds flights within the US in the built-in timetable. For any other flight, import it or enter it below.").foregroundStyle(Theme.textSecondary)
+                Text("Finds flights within the US on \(OnTimeHistory.airlineNames). For any other flight, import it or enter it below.").foregroundStyle(Theme.textSecondary)
             }
         }
     }
@@ -113,7 +113,9 @@ struct AddFlightView: View {
         } header: {
             Text(results.count == 1 ? "Found" : "Which leg?").foregroundStyle(Theme.textSecondary)
         } footer: {
-            if results.contains(where: { $0.source == .timetable }) {
+            if let note = results.lazy.compactMap({ OnDeviceProvider.weekdayNote(for: $0) }).first {
+                Text(note).foregroundStyle(Theme.textPrimary)
+            } else if results.contains(where: { $0.source == .timetable }) {
                 Text("Usual times, from US government records for \(OnTimeHistory.shared.coverage). You can check them against your ticket next.").foregroundStyle(Theme.textSecondary)
             }
         }
@@ -195,7 +197,8 @@ struct AddFlightView: View {
             return
         }
         form = FormRequest(draft: FlightDraft(editing: flight),
-                           hint: "These are the usual times for \(flight.displayNumber). Check them against your ticket.")
+                           hint: OnDeviceProvider.weekdayNote(for: flight)
+                               ?? "These are the usual times for \(flight.displayNumber). Check them against your ticket.")
     }
 
     private func reset() {

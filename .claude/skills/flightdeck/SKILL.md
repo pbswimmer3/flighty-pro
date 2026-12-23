@@ -104,7 +104,18 @@ place those sentences are written, so don't print `FlightStage.label` directly.
 treats movement on the ground as a departure (an arriving aircraft looks the
 same), and accepts a landing only from an aircraft it saw flying or already
 matched to this flight. A landing nobody saw gets no `actualArrival`, or the
-logbook would record a delay that never happened.
+logbook would record a delay that never happened. Climbing away from the
+destination after the flight was due is the *next* leg. A map that shows an
+aircraft as "yours" asks `LiveStatusEstimator.isAircraft(of:_:at:)` first
+(`AircraftTracker.isThisFlight`).
+
+**The timetable's arrival clock is from the last month flown.** Never show
+`UsualFlight.arrivalMinutes` for a date: use `arrivalClock(on:)`, which keeps the
+time in the air. Arizona, Hawaii and Puerto Rico don't change their clocks, so
+the recorded pair is an hour out for half the year.
+
+**Weather and FAA programs count only on the day** (`Flight.isShapedByConditions`).
+Delay minutes are zero when the schedule itself is a guess (`timesAreGuessed`).
 Gates, terminals and cancellations are not in any source above, so nothing may
 claim them. `docs/live-service.md` is the design for a paid feed.
 

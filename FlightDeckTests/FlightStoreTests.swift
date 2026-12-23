@@ -50,6 +50,16 @@ final class FlightStoreTests: XCTestCase {
         XCTAssertEqual(store.flights.count, 1)
     }
 
+    func testAFlightMovedToAnotherDayMovesInTheList() throws {
+        let store = store()
+        store.add([try flight(), try flight("456", daysAhead: 40)])
+        var moved = try XCTUnwrap(store.flights.first)
+        moved.scheduledDeparture += 20 * 86_400
+        moved.scheduledArrival += 20 * 86_400
+        store.update(moved)
+        XCTAssertEqual(store.flights.map(\.flightNumber), ["456", "123"])
+    }
+
     func testImportSkipsFlightsAlreadyThere() throws {
         let store = store()
         XCTAssertEqual(store.add([try flight(), try flight("456")]), 2)

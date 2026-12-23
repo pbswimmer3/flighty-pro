@@ -232,10 +232,14 @@ struct AeroDataBoxProvider: FlightDataProvider {
         // for a guess.
         let results = try await search(designator, on: day,
                                        projectIfBeyondWindow: flight.isScheduleProjected)
-        // Match on route since a designator can fly multiple segments per day.
-        guard var updated = results.first(where: {
-            $0.originIATA == flight.originIATA && $0.destinationIATA == flight.destinationIATA
-        }) else { throw FlightDataError.notFound }
+        // Match on route since a designator can fly multiple segments per day,
+        // and on time since the answer covers departures *or arrivals* that
+        // day: last night's red-eye is in it next to tonight's.
+        func gap(_ found: Flight) -> TimeInterval { abs(found.scheduledDeparture.timeIntervalSince(flight.scheduledDeparture)) }
+        guard var updated = results
+            .filter({ $0.originIATA == flight.originIATA && $0.destinationIATA == flight.destinationIATA })
+            .min(by: { gap($0) < gap($1) })
+        else { throw FlightDataError.notFound }
         updated.id = flight.id   // preserve identity in the store
         // User-entered: no provider knows these, and a refresh would wipe them.
         updated.seat = flight.seat

@@ -17,7 +17,7 @@ enum FlightDataError: LocalizedError, Equatable {
     /// flight number didn't turn up this week either, so there was no
     /// timetable to project from.
     case dateOutOfRange
-    /// The bundled timetable covers US domestic flights only.
+    /// The bundled timetable covers the larger US airlines' domestic flights.
     case notInTimetable
 
     var errorDescription: String? {
@@ -38,7 +38,7 @@ enum FlightDataError: LocalizedError, Equatable {
         case .dateOutOfRange:
             return "The live feed doesn't have that date yet, and this flight number didn't turn up in this week's schedule to copy from. Check the number, or add it manually below."
         case .notInTimetable:
-            return "That number isn't in the built-in timetable, which covers flights within the US. Enter the times from your ticket and Flight Dash will follow it on the day."
+            return "That number isn't in the built-in timetable, which covers flights within the US on \(OnTimeHistory.airlineNames). Enter the times from your ticket and Flight Dash will follow it on the day."
         }
     }
 

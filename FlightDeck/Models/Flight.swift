@@ -151,10 +151,19 @@ struct Flight: Identifiable, Codable, Hashable {
     /// Whether anything ever told us how this flight actually ran. A flight
     /// typed in by hand and never seen on ADS-B has scheduled times only, and
     /// "arrived exactly on schedule" would be a guess dressed up as a record.
+    ///
+    /// Nor does an estimate made while it sat at the gate count, or a real
+    /// landing in a log that never said when it was due.
     var hasObservedArrival: Bool {
-        phase == .cancelled || phase == .diverted
-            || actualArrival != nil || estimatedArrival != nil
-            || isLiveData
+        if phase == .cancelled || phase == .diverted { return true }
+        guard timesAreGuessed != true else { return false }
+        return actualArrival != nil || (estimatedArrival != nil && departureIsKnown) || isLiveData
+    }
+
+    /// Whether today's weather and airport delays say anything about this
+    /// flight. They mean nothing for next month's, or for one that is over.
+    func isShapedByConditions(at now: Date = .now) -> Bool {
+        now >= bestDeparture.addingTimeInterval(-12 * 3600) && now < bestArrival
     }
 
     /// Whether anything beyond the timetable is known about this flight. Until
@@ -173,11 +182,14 @@ struct Flight: Identifiable, Codable, Hashable {
     var bestDeparture: Date { actualDeparture ?? estimatedDeparture ?? scheduledDeparture }
     var bestArrival: Date { actualArrival ?? estimatedArrival ?? scheduledArrival }
 
+    /// Against a guessed schedule there is no such thing as late.
     var departureDelayMinutes: Int {
-        Int(bestDeparture.timeIntervalSince(scheduledDeparture) / 60)
+        guard timesAreGuessed != true else { return 0 }
+        return Int(bestDeparture.timeIntervalSince(scheduledDeparture) / 60)
     }
     var arrivalDelayMinutes: Int {
-        Int(bestArrival.timeIntervalSince(scheduledArrival) / 60)
+        guard timesAreGuessed != true else { return 0 }
+        return Int(bestArrival.timeIntervalSince(scheduledArrival) / 60)
     }
 
     var isDelayed: Bool {

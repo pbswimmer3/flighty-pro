@@ -40,6 +40,11 @@ enum LiveStatusEstimator {
         /// Seen flying this recently, an aircraft found at its gate has only
         /// just got there.
         static let watchedGap: TimeInterval = 15 * 60
+        /// Moving on the ground at the destination this long after it was due,
+        /// it may as well be leaving again under the same number.
+        static let taxiInWindow: TimeInterval = 20 * 60
+        /// Below this its speed says little about how long the rest will take.
+        static let cruiseFeet = 25_000
     }
 
     /// Real tracks are longer than great circles.
@@ -79,7 +84,8 @@ enum LiveStatusEstimator {
         guard !flight.phase.isComplete,
               flown + remaining <= direct * Limits.detourRatio + Limits.detourSlackMiles,
               isHeadingToDestination(report, flown: flown, remaining: remaining, from: origin.coordinate, to: destination.coordinate),
-              hasBeenSeen(flight) || isOnItsWay(report, flown: flown, remaining: remaining, direct: direct, from: origin.coordinate)
+              hasBeenSeen(flight) || isOnItsWay(report, flown: flown, remaining: remaining, direct: direct, from: origin.coordinate),
+              !isLeavingAgain(report, flight: flight, flown: flown, remaining: remaining, now: now)
         else { return nil }
 
         let cruise = cruiseSpeed(forMiles: direct)
@@ -101,6 +107,13 @@ enum LiveStatusEstimator {
         // Scheduled arrival is a gate time, so the estimate has to be one too.
         updated.estimatedArrival = now.addingTimeInterval(
             timeToLand(miles: remaining, speedMPH: speed(of: report, cruise: cruise)) + Flight.taxiInAllowance)
+        // Nobody has felt the wind yet. A typical speed makes a long flight
+        // west look half an hour early, so until it is at cruise the airline's
+        // own flying time is the least it can take.
+        if flown < remaining, (report.altitudeFeet ?? .max) < Limits.cruiseFeet, let estimate = updated.estimatedArrival {
+            let planned = flight.scheduledArrival.timeIntervalSince(flight.scheduledDeparture)
+            updated.estimatedArrival = max(estimate, updated.bestDeparture.addingTimeInterval(planned))
+        }
         return updated
     }
 
@@ -125,15 +138,14 @@ enum LiveStatusEstimator {
             else { return nil }
             flight.phase = .landed
             guard flight.actualArrival == nil else { return flight }
-            if !report.isStationary {
-                flight.actualArrival = now.addingTimeInterval(Flight.taxiInAllowance)
-            } else if wasWatched {
-                flight.actualArrival = now
+            let isDue = now < flight.bestArrival.addingTimeInterval(Limits.taxiInWindow)
+            if wasWatched || (!report.isStationary && isDue) {
+                flight.actualArrival = report.isStationary ? now : now.addingTimeInterval(Flight.taxiInAllowance)
             } else if flight.bestArrival > now {
                 // Here before it was due.
                 flight.estimatedArrival = now
             }
-            // Otherwise it has been parked for who knows how long. Calling
+            // Otherwise it has been there for who knows how long. Calling
             // that "now" would write a delay that never happened into the
             // logbook, so the last estimate stands, if there was one.
             return flight
@@ -145,8 +157,9 @@ enum LiveStatusEstimator {
         //
         // Moving is not leaving: the same number often arrives here first, and
         // an aircraft taxiing in looks exactly like one taxiing out. Only the
-        // climb settles it.
-        let soonest = report.isStationary ? now.addingTimeInterval(10 * 60) : now
+        // climb settles it. If it is taxiing out it left the gate a while ago,
+        // which on most days was on time.
+        let soonest = now.addingTimeInterval(report.isStationary ? 10 * 60 : -Flight.taxiOutAllowance)
         guard !hasBeenSeen(flight), soonest > flight.bestDeparture.addingTimeInterval(5 * 60) else { return flight }
         let slip = soonest.timeIntervalSince(flight.bestDeparture)
         flight.estimatedArrival = flight.bestArrival.addingTimeInterval(slip)
@@ -188,6 +201,24 @@ enum LiveStatusEstimator {
         return true
     }
 
+    /// Climbing away from the destination after it was due there: it landed
+    /// unseen, and this is the number's next leg.
+    private static func isLeavingAgain(_ report: TrafficReport, flight: Flight, flown: Double, remaining: Double, now: Date) -> Bool {
+        remaining <= Limits.terminalMiles && flown > remaining && now > flight.bestArrival
+            && (report.verticalRateFPM ?? 0) >= Limits.climbingFPM
+    }
+
+    /// Whether the aircraft using this flight's callsign is this flight, so
+    /// that a map may call it that. `apply` is the judge of anything it can
+    /// still learn from; the rest is what it has already learned.
+    static func isAircraft(of flight: Flight, _ report: TrafficReport, at now: Date = .now) -> Bool {
+        // Without both airports there is nothing to judge by.
+        guard flight.originAirport != nil, flight.destinationAirport != nil else { return true }
+        if flight.phase.isComplete { return report.onGround }
+        if flight.phase == .diverted || (flight.phase == .enRoute && now < flight.bestArrival) { return true }
+        return apply(report, to: flight, at: now) != nil
+    }
+
     /// Degrees between two directions, 0 to 180.
     private static func turn(from a: Double, to b: Double) -> Double {
         abs((a - b + 540).truncatingRemainder(dividingBy: 360) - 180)
@@ -210,7 +241,7 @@ enum LiveStatusEstimator {
     /// Ground speed carries the wind, so it beats a typical figure once the
     /// aircraft is at cruise. During the climb it would only say "slow".
     private static func speed(of report: TrafficReport, cruise: Double) -> Double {
-        guard let knots = report.groundSpeedKts, (report.altitudeFeet ?? 0) >= 25_000 else { return cruise }
+        guard let knots = report.groundSpeedKts, (report.altitudeFeet ?? 0) >= Limits.cruiseFeet else { return cruise }
         return min(max(knots * milesPerNauticalMile, cruise * 0.7), 720)
     }
 

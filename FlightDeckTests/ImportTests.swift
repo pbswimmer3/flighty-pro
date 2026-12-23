@@ -111,6 +111,12 @@ final class ImportTests: XCTestCase {
         }
     }
 
+    /// USA is an airport code too: Concord, North Carolina.
+    func testACountryIsNotAnAirport() {
+        let text = "Flight UA 123, Dec 28, 2026. San Francisco, USA SFO 8:15 AM to New York, USA JFK 4:45 PM"
+        XCTAssertEqual(legs(text), ["UA123 SFOJFK 2026-12-28 8:15 16:45"])
+    }
+
     // MARK: - Pasted text with more than one flight
 
     /// The parts that go wrong when a detail is handed to the wrong flight.

@@ -47,5 +47,7 @@ final class BoardingPassParserTests: XCTestCase {
         XCTAssertEqual(resolve(360, day(2027, 1, 4)), day(2026, 12, 26))
         XCTAssertEqual(resolve(226, day(2026, 8, 14)), day(2026, 8, 14))
         XCTAssertEqual(resolve(366, day(2028, 12, 30)), day(2028, 12, 31))
+        // An old pass scanned at Christmas is last spring's, not next spring's.
+        XCTAssertEqual(resolve(121, day(2026, 12, 22)), day(2026, 5, 1))
     }
 }

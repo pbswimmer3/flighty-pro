@@ -26,6 +26,7 @@ enum FlightLogCSV {
         "Date", "Flight", "Airline", "From", "To",
         "Scheduled Departure", "Scheduled Arrival", "Actual Departure", "Actual Arrival",
         "Status", "Departure Terminal", "Departure Gate", "Seat", "Aircraft", "Registration", "Note",
+        "Operated By", "Usual Times",
     ]
 
     static func export(_ flights: [Flight]) -> String {
@@ -45,6 +46,7 @@ enum FlightLogCSV {
                     flight.actualArrival.map { stamp($0, in: to) } ?? "",
                     status, flight.departureTerminal ?? "", flight.departureGate ?? "", flight.seat ?? "",
                     flight.aircraftModel ?? "", flight.registration ?? "", flight.note ?? "",
+                    flight.operatedBy ?? "", hasTimes && flight.hasUsualTimes ? "Yes" : "",
                 ]
             }
         return ([headings] + rows).map { $0.map(quoted).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n"
@@ -67,6 +69,7 @@ enum FlightLogCSV {
     private enum Column: CaseIterable {
         case date, flight, airline, from, to, departure, arrival, actualDeparture, actualArrival
         case duration, cancelled, status, terminal, gate, seat, aircraft, registration, note
+        case divertedTo, operatedBy, usualTimes
 
         /// Headings that mean this, letters and digits only, best first.
         var names: [String] {
@@ -89,6 +92,9 @@ enum FlightLogCSV {
             case .aircraft: ["aircraft", "aircrafttypename", "aircrafttype", "plane"]
             case .registration: ["registration", "tailnumber", "tail"]
             case .note: ["note", "notes", "comment"]
+            case .divertedTo: ["divertedto"]
+            case .operatedBy: ["operatedby"]
+            case .usualTimes: ["usualtimes"]
             }
         }
     }
@@ -121,15 +127,18 @@ enum FlightLogCSV {
               let number = designator(flight: cell(.flight), airline: cell(.airline)) else { return nil }
         let origin = FlightDraft.calendar(at: from), destination = FlightDraft.calendar(at: to)
         let day = cell(.date)
+        // Leaving and landing on the stroke of midnight is how some logs write
+        // "no times".
+        let hasClocks = ![cell(.departure), cell(.arrival)].allSatisfy { $0.wholeMatch(of: /0?0:00(:00)?/) != nil }
 
-        var leaves = date(cell(.departure), day: day, calendar: origin)
-        var lands = date(cell(.arrival), day: day, calendar: destination)
+        var leaves = hasClocks ? date(cell(.departure), day: day, calendar: origin) : nil
+        var lands = hasClocks ? date(cell(.arrival), day: day, calendar: destination) : nil
         let length = duration(cell(.duration))
         if lands == nil, let leaves, let length { lands = leaves.addingTimeInterval(length) }
         // An arrival given as a bare clock time is the next time the clock
         // there reads that.
         // The date line can make that two days, or none.
-        if let start = leaves, let end = lands, (1...8).contains(cell(.arrival).count) {
+        if let start = leaves, let end = lands, isClock(cell(.arrival)) {
             lands = next(end, after: start, calendar: destination)
         }
 
@@ -137,22 +146,29 @@ enum FlightLogCSV {
         if leaves == nil || lands == nil {
             // Old logs often hold only a day. That's worth keeping for a flight
             // already taken, marked as a guess. For one still to come it would
-            // be a wrong time to leave for the airport.
-            guard let start = leaves ?? date("12:00", day: day, calendar: origin), start < now.addingTimeInterval(-24 * 3600),
+            // be a wrong time to leave for the airport. When the log says when
+            // it really left and landed, that is where it goes.
+            guard let start = leaves ?? date(cell(.actualDeparture), day: day, calendar: origin)
+                    ?? date("12:00", day: day, calendar: origin), start < now.addingTimeInterval(-24 * 3600),
                   let flying = length ?? typicalDuration(from: from, to: to) else { return nil }
+            var landed = date(cell(.actualArrival), day: day, calendar: destination)
+            if let bare = landed, isClock(cell(.actualArrival)) { landed = next(bare, after: start, calendar: destination) }
             leaves = start
-            lands = start.addingTimeInterval(flying)
+            lands = landed.flatMap { $0 > start && $0.timeIntervalSince(start) < 24 * 3600 ? $0 : nil } ?? start.addingTimeInterval(flying)
             isGuessed = true
         }
         guard let leaves, let lands, lands > leaves, lands.timeIntervalSince(leaves) < 24 * 3600 else { return nil }
 
         let airline = AirlineDirectory.airline(iata: number.airlineCode)
+        let operatedBy = AirlineDirectory.airline(iata: cell(.operatedBy))?.iata
         var flight = Flight(
             airlineName: airline?.name ?? number.airlineCode, airlineCode: number.airlineCode, flightNumber: number.number,
-            callSign: AirlineDirectory.callsign(airlineCode: number.airlineCode, number: number.number),
+            callSign: AirlineDirectory.callsign(airlineCode: operatedBy ?? number.airlineCode, number: number.number),
             originIATA: from, destinationIATA: to, scheduledDeparture: leaves, scheduledArrival: lands)
         flight.source = .importedLog
         flight.timesAreGuessed = isGuessed ? true : nil
+        flight.operatedBy = operatedBy
+        flight.timesAreUsual = cell(.usualTimes).lowercased() == "yes" ? true : nil
         flight.actualDeparture = actual(cell(.actualDeparture), day: day, scheduled: leaves, calendar: origin)
         flight.actualArrival = actual(cell(.actualArrival), day: day, scheduled: lands, calendar: destination)
         flight.departureTerminal = value(cell(.terminal))
@@ -164,7 +180,7 @@ enum FlightLogCSV {
         let status = cell(.status).lowercased()
         if status.hasPrefix("cancel") || ["true", "yes", "1"].contains(cell(.cancelled).lowercased()) {
             flight.phase = .cancelled
-        } else if status.hasPrefix("divert") {
+        } else if status.hasPrefix("divert") || !cell(.divertedTo).isEmpty {
             flight.phase = .diverted
         } else if flight.actualArrival != nil {
             flight.phase = .arrived
@@ -173,6 +189,9 @@ enum FlightLogCSV {
     }
 
     private static func value(_ text: String) -> String? { text.isEmpty ? nil : text }
+
+    /// "8:05" or "08:05:00": a time with no date.
+    private static func isClock(_ text: String) -> Bool { (1...8).contains(text.count) }
 
     /// "LAX", or a name with codes in brackets: "Los Angeles (LAX/KLAX)".
     private static func airport(_ text: String) -> String? {
@@ -229,7 +248,7 @@ enum FlightLogCSV {
     /// schedule: a 23:50 departure that left at 00:05 left the next day.
     private static func actual(_ text: String, day: String, scheduled: Date, calendar: Calendar) -> Date? {
         guard let found = date(text, day: day, calendar: calendar) else { return nil }
-        return text.count <= 8 ? next(found, after: scheduled.addingTimeInterval(-12 * 3600), calendar: calendar) : found
+        return isClock(text) ? next(found, after: scheduled.addingTimeInterval(-12 * 3600), calendar: calendar) : found
     }
 
     private static func make(_ year: Substring, _ month: Substring, _ day: Substring, _ hour: Substring, _ minute: Substring,

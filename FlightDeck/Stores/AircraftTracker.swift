@@ -26,6 +26,9 @@ final class AircraftTracker: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var callSign: String?
     private var baseInterval: TimeInterval = 15
+    /// Airlines fly several legs a day under one callsign. Says whether a
+    /// report is the leg being followed; the others count as no answer.
+    var isThisFlight: @MainActor (TrafficReport) -> Bool = { _ in true }
     /// Screens currently showing this aircraft.
     private var viewers: Set<String> = []
     /// Last time a fix arrived through `ingest(_:)` rather than our own poll.
@@ -77,11 +80,16 @@ final class AircraftTracker: ObservableObject {
     /// tracking map's radius search, which already contains it.
     func ingest(_ report: TrafficReport) {
         apply(report)
-        lastFedAt = lastUpdate
+        lastFedAt = .now
     }
 
     private func apply(_ report: TrafficReport) {
         let now = Date.now
+        guard isThisFlight(report) else {
+            isSearching = false
+            pruneStale(at: now)
+            return
+        }
         if var existing = track, existing.report.hex == report.hex {
             existing.ingest(report, at: now)
             track = existing

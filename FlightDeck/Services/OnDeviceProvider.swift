@@ -29,12 +29,22 @@ struct OnDeviceProvider: FlightDataProvider {
         return flights
     }
 
+    /// Said next to a search result on a day this leg isn't known to fly. The
+    /// timetable may have changed, so the flight is still offered.
+    static func weekdayNote(for flight: Flight, history: OnTimeHistory = .shared) -> String? {
+        let legs = history.flights(airline: flight.airlineCode, number: flight.flightNumber)
+            .filter { $0.origin == flight.originIATA && $0.destination == flight.destinationIATA }
+        let weekday = flight.departureWeekday
+        guard flight.source == .timetable, !legs.isEmpty, !legs.contains(where: { $0.weekdays.contains(weekday) }) else { return nil }
+        return "In the records, \(flight.displayNumber) doesn't fly on a \(Calendar.current.weekdaySymbols[weekday - 1]). Check the date on your ticket."
+    }
+
     static func flight(_ usual: UsualFlight, on day: DateComponents) -> Flight? {
         FlightDraft(airlineCode: usual.airlineCode, flightNumber: usual.number,
                     originIATA: usual.origin, destinationIATA: usual.destination,
                     day: DateComponents(year: day.year, month: day.month, day: day.day),
                     departure: .init(minutesAfterMidnight: usual.departureMinutes),
-                    arrival: .init(minutesAfterMidnight: usual.arrivalMinutes),
+                    arrival: usual.arrivalClock(on: day),
                     operatedBy: usual.operatedBy, source: .timetable).flight()
     }
 

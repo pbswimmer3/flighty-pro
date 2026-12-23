@@ -1,10 +1,12 @@
 # Flight Dash: submit checklist
 
+**Use [SUBMIT.md](../overhaul/SUBMIT.md) instead.** It has the same steps with every answer to paste, on one page.
+
 What is left before Flight Dash goes to App Review. Paste text comes from [listing.md](listing.md) and
 [review-notes.md](review-notes.md); `python3 scripts/check_listing.py` checks every field against Apple's limits.
 
 The steps that come first (widget App ID, signing, agreements, creating the Plus product) are in
-[HUMAN_ACTIONS.md](../overhaul/HUMAN_ACTIONS.md), steps 1 to 7. Finish those before starting here.
+[HUMAN_ACTIONS.md](../overhaul/HUMAN_ACTIONS.md), steps 1 to 8. Finish those before starting here.
 
 ## In App Store Connect, about 35 minutes
 

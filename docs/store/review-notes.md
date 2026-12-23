@@ -34,10 +34,10 @@ Aircraft positions are estimates. The app says it is not an air-traffic-control 
 THIRD-PARTY CONTENT
 All sources are credited in Settings > Acknowledgements. Airlines appear as text and two-letter monograms, no logos. Not affiliated with any airline or data provider.
 
-Contact: entered in App Store Connect (kept out of this public repo)
+Contact details are in the App Review Information section.
 ```
 
-Count: **2787 / 4000 bytes**
+Count: **2766 / 4000 bytes**
 
 ## 2. App Review contact
 
@@ -58,11 +58,11 @@ Paste into TestFlight → Test Information. Same text as `listing.md`.
 ```text
 Flight Dash tracks the flights you take. Add one by number, or from a boarding pass, your calendar or a confirmation email. You get a countdown to the next step, a forecast of when you'll land, and a live map of the real aircraft around yours. After landing, the flight moves to your logbook.
 
-There is no account and nothing to set up. Flights within the US are found in a timetable built into the app. For other flights, import them or type them in.
+There is no account and nothing to set up. Flights within the US on the larger airlines are found in a timetable built into the app. For other flights, import them or type them in.
 
 New in this build: search with no key, imports, widgets, Live Activity, the Odds tab, light appearance, editing, and logbook import and export. If you added an AeroDataBox key before, it still works: Settings, Your data key.
 
-Flight Dash Plus is one optional purchase. In TestFlight, purchases are free and don't carry over to the App Store version.
+Flight Dash Plus is one optional purchase. It may not be for sale in this build yet; everything else works without it. Once it is, buying it in TestFlight costs nothing.
 
 What the app can't see: gate changes and cancellations. Keep your airline's app handy for those.
 
@@ -75,16 +75,18 @@ Feedback: take a screenshot in the app and choose Send Beta Feedback, or use the
 
 ```text
 1. Your flights and logbook from the last build should all still be there. Tell us first if anything is missing.
-2. Tap + and search for a US flight you know, such as one you took recently. Check the route and usual times.
-3. Scan or photograph a boarding pass, or tap Find in Calendar. Check what it read before you add it.
-4. On a travel day: open the flight, start the Live Activity, and see whether takeoff, position and landing match.
+2. Tap + and search for a US flight you know, such as one you took recently. Check the route and usual times. Flights to or from Arizona, Hawaii and Puerto Rico are worth a try: their arrival times were an hour off before.
+3. Scan or photograph a boarding pass, or tap Find in Calendar. Check what it read, the year included, before you add it.
+4. On a travel day: open the flight, start the Live Activity, and see whether takeoff, position and landing match. Tell us about any alert that was wrong, early or missing.
 5. Add the Flight Dash widget to the Home Screen or Lock Screen.
 6. Odds tab: compare flights on a route, and check a connection.
 7. Logbook: use the menu to export a CSV, then import it again. Nothing should appear twice.
 8. Settings: send a test alert, then tap it.
 9. Try light and dark appearance, Larger Text, and VoiceOver on the flights list.
 
-Please report any blank screen, any time in the wrong time zone, and anything that says a flight is on time when it wasn't.
+Plus may not be for sale yet, so after three route comparisons you can't open more.
+
+Please report any blank screen, any time in the wrong time zone, and anything that says a flight left, landed or was on time when it wasn't.
 ```
 
 | TestFlight field | Value |

@@ -87,6 +87,42 @@ final class FlightDraftTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(edited.applied(to: flight)).hasUsualTimes)
     }
 
+    func testOneTimeOnThePassMovesTheOther() {
+        let usual = UsualFlight(airlineCode: "UA", number: "123", operatedBy: nil, origin: "SFO", destination: "JFK",
+                                departureMinutes: 495, arrivalMinutes: 1005, weekdays: [2], lastSeen: .init(year: 2026, month: 10), record: .init())
+        var leaves = draft("SFO", "JFK", 28, (9, 0), (0, 0))
+        leaves.arrival = nil
+        XCTAssertTrue(leaves.fillGaps(from: [usual]))
+        XCTAssertEqual(leaves.arrival, .init(hour: 17, minute: 30))
+        var lands = draft("SFO", "JFK", 28, (0, 0), (17, 0))
+        lands.departure = nil
+        XCTAssertTrue(lands.fillGaps(from: [usual]))
+        XCTAssertEqual(lands.departure, .init(hour: 8, minute: 30))
+    }
+
+    func testAnotherNumberIsAnotherAircraft() throws {
+        var offered = draft("SFO", "JFK", 28, (8, 15), (16, 45))
+        offered.operatedBy = "OO"; offered.callSign = "SKW123"; offered.source = .timetable
+        var typed = offered
+        typed.seat = "12A"
+        XCTAssertEqual(typed.corrected(from: offered), typed)
+        typed.flightNumber = "456"
+        let flight = try XCTUnwrap(typed.corrected(from: offered).flight())
+        XCTAssertEqual(flight.callSign, "UAL456")
+        XCTAssertNil(flight.operatedBy)
+        XCTAssertFalse(flight.hasUsualTimes)
+    }
+
+    func testCorrectingTheTimeOfACancelledFlightKeepsItCancelled() throws {
+        var flight = try XCTUnwrap(draft("SFO", "JFK", 28, (8, 15), (16, 45)).flight())
+        flight.phase = .cancelled
+        var edited = FlightDraft(editing: flight)
+        edited.departure = .init(hour: 9, minute: 0)
+        XCTAssertEqual(edited.applied(to: flight)?.phase, .cancelled)
+        edited.day?.day = 29
+        XCTAssertEqual(edited.applied(to: flight)?.phase, .scheduled)
+    }
+
     func testLeadingZerosAreDroppedBecauseTheAircraftDoes() throws {
         var printed = draft("SFO", "JFK", 28, (8, 15), (16, 45))
         printed.flightNumber = "0482"

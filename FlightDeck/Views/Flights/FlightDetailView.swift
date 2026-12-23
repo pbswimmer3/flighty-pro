@@ -87,6 +87,11 @@ struct FlightDetailView: View {
         }
         // This page already follows the aircraft every few seconds, so let what
         // it sees move the times too.
+        .onAppear {
+            tracker.isThisFlight = { [store, flightID] report in
+                store.flights.first { $0.id == flightID }.map { LiveStatusEstimator.isAircraft(of: $0, report) } ?? true
+            }
+        }
         .onChange(of: tracker.lastUpdate) {
             if let report = tracker.track?.report { store.ingest(report, for: flightID) }
         }
@@ -210,10 +215,10 @@ struct FlightDetailView: View {
         if flight.isSample {
             notice(icon: "wand.and.stars", color: Theme.sample, title: "Sample flight",
                    text: "Everything on this page is made up except the weather, the airport status and the other aircraft on the map.")
-        } else if flight.timesAreGuessed == true {
+        } else if flight.timesAreGuessed == true, flight.actualDeparture == nil || flight.actualArrival == nil {
             VStack(alignment: .leading, spacing: 10) {
                 notice(icon: "questionmark.circle", color: Theme.orange, title: "Times are a guess",
-                       text: "The file you imported gave a day but no times. Noon and a typical flight time stand in for them.")
+                       text: "The file you imported left out a time. Noon or a typical flight time stands in for what was missing.")
                 Button("Add the real times") { isEditing = true }
                     .scaledFont(14, weight: .semibold)
                     .buttonStyle(TextButtonStyle())
@@ -360,13 +365,13 @@ struct FlightDetailView: View {
         let now = Date.now
         let next = flight.nextMilestone(at: now)
         return flight.milestones.map { milestone in
-            let iata = milestone.kind == .landing || milestone.kind == .bags
-                ? flight.destinationIATA
-                : flight.originIATA
+            let isAtDestination = milestone.kind == .landing || milestone.kind == .bags
+            // A tick says it happened. The clock alone can't.
+            let isKnown = isAtDestination ? flight.landingIsKnown : milestone.kind != .departure || flight.departureIsKnown
             return TimelineEntry(
                 title: title(for: milestone, flight: flight),
-                time: Fmt.time(milestone.date, airportIATA: iata) + dayMarker(for: milestone, flight: flight),
-                done: now >= milestone.date,
+                time: Fmt.time(milestone.date, airportIATA: isAtDestination ? flight.destinationIATA : flight.originIATA) + dayMarker(for: milestone, flight: flight),
+                done: isKnown && now >= milestone.date,
                 highlight: milestone.kind == next?.kind,
                 isEstimated: milestone.isEstimated)
         }
@@ -573,7 +578,7 @@ struct FlightDetailView: View {
     private func weatherCards(_ flight: Flight) -> some View {
         if originMetar != nil || destinationMetar != nil {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Weather", systemImage: "cloud.sun.fill")
+                SectionHeader(title: "Weather now", systemImage: "cloud.sun.fill")
                 if let metar = originMetar {
                     weatherRow(iata: flight.originIATA, metar: metar)
                 }
@@ -656,12 +661,13 @@ struct FlightDetailView: View {
     }
 
     private func rebuildForecast(_ flight: Flight) {
+        let isToday = flight.isShapedByConditions()
         let context = ForecastContext(
             inboundDelayMinutes: flight.inbound?.delayMinutes ?? 0,
-            originEvents: originEvents,
-            destinationEvents: destinationEvents,
-            originIsIFR: isLowVisibility(originMetar),
-            destinationIsIFR: isLowVisibility(destinationMetar))
+            originEvents: isToday ? originEvents : [],
+            destinationEvents: isToday ? destinationEvents : [],
+            originIsIFR: isToday && isLowVisibility(originMetar),
+            destinationIsIFR: isToday && isLowVisibility(destinationMetar))
 
         forecast = ArrivalForecaster.forecast(for: flight,
                                               history: history.window(),

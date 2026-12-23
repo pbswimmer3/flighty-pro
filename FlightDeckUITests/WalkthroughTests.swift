@@ -19,6 +19,10 @@ final class WalkthroughTests: XCTestCase {
     }
 
     /// Welcome, search by number with no key, check, add, open, remove, undo.
+    ///
+    /// AS 900 leaves Honolulu at 11:30 pm, so today's is still to come at any
+    /// hour. A morning flight has landed by the evening, and its page then says
+    /// "Landing not confirmed" instead.
     func testAFreshInstallCanAddARealFlight() {
         app.launchArguments = ["-hasSeenWelcome", "NO"]
         app.launch()
@@ -30,9 +34,9 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(number.waitForExistence(timeout: 10))
         picture("02 add")
         number.tap()
-        number.typeText("DL482")
+        number.typeText("AS900")
         app.buttons["Find Flight"].tap()
-        let found = app.buttons.containing(NSPredicate(format: "label CONTAINS 'LAX to MCO'")).firstMatch
+        let found = app.buttons.containing(NSPredicate(format: "label CONTAINS 'HNL to SEA'")).firstMatch
         XCTAssertTrue(found.waitForExistence(timeout: 10))
         picture("03 found")
         found.tap()
@@ -41,7 +45,7 @@ final class WalkthroughTests: XCTestCase {
         picture("04 check")
         add.tap()
 
-        let card = app.buttons.containing(NSPredicate(format: "label CONTAINS 'DL 482'")).firstMatch
+        let card = app.buttons.containing(NSPredicate(format: "label CONTAINS 'AS 900'")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         picture("05 list")
         card.tap()

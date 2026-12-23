@@ -78,7 +78,7 @@ struct ImportReviewView: View {
                 Text("\(draft.originIATA.isEmpty ? "?" : draft.originIATA) to \(draft.destinationIATA.isEmpty ? "?" : draft.destinationIATA)")
                     .scaledFont(15)
                 if let flight {
-                    Text("\(Fmt.dayAndDate(flight.scheduledDeparture, tz: flight.originAirport?.timeZone)), \(Fmt.time(flight.scheduledDeparture, airportIATA: flight.originIATA)) to \(Fmt.time(flight.scheduledArrival, airportIATA: flight.destinationIATA))")
+                    Text("\(day(of: flight)), \(Fmt.time(flight.scheduledDeparture, airportIATA: flight.originIATA)) to \(Fmt.time(flight.scheduledArrival, airportIATA: flight.destinationIATA))")
                         .scaledFont(14)
                         .monospacedDigit()
                         .foregroundStyle(Theme.textSecondary)
@@ -93,6 +93,14 @@ struct ImportReviewView: View {
         }
         .disabled(flight.map(store.contains(sameLegAs:)) ?? true)
         Button(flight == nil ? "Fill In What's Missing" : "Change Details") { editing = row.wrappedValue }
+    }
+
+    /// With the year when it isn't this one: an old pass doesn't print one, so
+    /// it is the app's reading that needs checking.
+    private func day(of flight: Flight) -> String {
+        let isThisYear = flight.departureYear == FlightDraft.phoneCalendar.component(.year, from: .now)
+        let zone = flight.originAirport?.timeZone
+        return isThisYear ? Fmt.dayAndDate(flight.scheduledDeparture, tz: zone) : Fmt.fullDate(flight.scheduledDeparture, tz: zone)
     }
 
     private func note(for row: Row, flight: Flight?) -> String? {

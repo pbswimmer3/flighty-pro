@@ -39,6 +39,45 @@ final class OnDeviceTests: XCTestCase {
         } catch { XCTAssertEqual(error as? FlightDataError, .notInTimetable) }
     }
 
+    /// The records are from October. Arizona and Hawaii don't change their
+    /// clocks, so there the arrival clock differs in winter; the time in the
+    /// air doesn't.
+    func testClockChangesDoNotStretchAFlight() throws {
+        func leg(_ from: String, _ to: String, _ leaves: Int, _ lands: Int) -> UsualFlight {
+            UsualFlight(airlineCode: "AA", number: "1541", operatedBy: nil, origin: from, destination: to,
+                        departureMinutes: leaves, arrivalMinutes: lands, weekdays: [1, 2, 3, 4, 5, 6, 7],
+                        lastSeen: .init(year: 2026, month: 10), record: .init())
+        }
+        for (leg, minutes) in [(leg("LAS", "PHX", 1006, 1084), 78.0), (leg("PHX", "LAX", 600, 685), 85),
+                               (leg("LAX", "HNL", 540, 718), 358), (leg("SFO", "JFK", 495, 1005), 330)] {
+            for day in [DateComponents(year: 2026, month: 10, day: 20), DateComponents(year: 2026, month: 12, day: 23)] {
+                let flight = try XCTUnwrap(OnDeviceProvider.flight(leg, on: day))
+                XCTAssertEqual(flight.duration / 60, minutes, "\(leg.id) \(day)")
+                XCTAssertEqual(FlightDraft(editing: flight).departure, .init(minutesAfterMidnight: leg.departureMinutes))
+            }
+        }
+    }
+
+    func testADayItDoesNotFlyIsSaid() async throws {
+        let history = OnTimeHistory.shared
+        // Any current leg that takes a weekday off will do.
+        let leg = try XCTUnwrap(history.flights(from: "LAX", to: "SFO").first {
+            history.flights(airline: $0.airlineCode, number: $0.number).count == 1 && $0.weekdays.count < 7
+        })
+        // Monday 28 December 2026 and the six days after it.
+        for offset in 0..<7 {
+            let day = try XCTUnwrap(FlightDraft.phoneCalendar.date(from: DateComponents(year: 2026, month: 12, day: 28 + offset, hour: 12)))
+            let found = try await OnDeviceProvider().searchFlights(number: leg.airlineCode + leg.number, date: day)
+            let flies = leg.weekdays.contains((1 + offset) % 7 + 1)
+            XCTAssertEqual(OnDeviceProvider.weekdayNote(for: try XCTUnwrap(found.first)) == nil, flies, "day \(offset)")
+        }
+    }
+
+    func testTheTimetableNamesItsAirlines() {
+        XCTAssertTrue(OnTimeHistory.airlineNames.contains("Delta"))
+        XCTAssertFalse(OnTimeHistory.airlineNames.contains("Air"))
+    }
+
     // MARK: - Airlines and callsigns
 
     func testAirlineCodes() {

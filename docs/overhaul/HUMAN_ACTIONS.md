@@ -1,11 +1,12 @@
 # What only the owner can do
 
 Ordered. Steps 1 to 3 come **before** merging, because a merge to `main` uploads a TestFlight build.
-Times are for a person doing it by hand.
+Times are for a person doing it by hand. Everything to paste for the App Store is on one page: [SUBMIT.md](SUBMIT.md).
 
 ## Before merging
 
-**1. Register the widget's App ID (5 min).** The build now contains a widget, and signing fails without it.
+**1. Register the widget's App ID (5 min).** Probably done: a build with the widget was uploaded from the Mac on
+2026-12-22. The build now contains a widget, and signing fails without it.
 Apple Developer → Certificates, Identifiers & Profiles → Identifiers → + → App IDs → App.
 - Description: `Flight Dash Widgets`
 - Bundle ID (Explicit): `com.personal.flightdeck.widgets`
@@ -45,21 +46,26 @@ Attach it to version 1.0 before submitting: a first purchase has to go in with a
 ## To publish
 
 **7. Update the public support and privacy pages (10 min).** They live in the companion pages repo. Paste the
-new text from `docs/store/support.md` and `docs/privacy-policy.md`. Do this before submitting.
+new text from `docs/store/support.md` and `docs/privacy-policy.md`. Do this before submitting: on 2026-12-22 the
+pages online still said that the app never asks for the camera, which is no longer true.
 
-**8. Fill in the store page and submit (35 min).** Follow `docs/store/submit-checklist.md`.
+**8. Say whether you are a trader in the EU (10 min).** App Store Connect → Business → Compliance. A trader's
+address, phone and email are shown on the EU product page. Apple takes apps without an answer off the EU App
+Store. The other way out is to leave the EU countries out of Availability.
+
+**9. Fill in the store page and submit (35 min).** Follow [SUBMIT.md](SUBMIT.md) from top to bottom.
 
 ## Worth doing, not blocking
 
-**9. Ask adsb.lol about use in a paid app (5 min).** Their licence allows it with credit, which the app gives.
+**10. Ask adsb.lol about use in a paid app (5 min).** Their licence allows it with credit, which the app gives.
 They plan to require keys one day, so it is worth being known to them. To `info@adsb.lol`:
 
 > I make Flight Dash, an iPhone flight tracker with one optional purchase. The app asks your API for the
 > position of the user's own flight and nearby aircraft, directly from the phone, with ODbL credit in the app.
 > Is that fine with you, and how should I prepare for API keys?
 
-**10. Decide about live gates and cancellations (15 min to read).** `docs/live-service.md` has the design and
+**11. Decide about live gates and cancellations (15 min to read).** `docs/live-service.md` has the design and
 the cost: $19 a month plus about $0.025 per typical user. Needs an AeroDataBox account and hosting.
 
-**11. Trademark check (15 min, or a lawyer).** Searches found no flight app or US mark called "Flight Dash",
+**12. Trademark check (15 min, or a lawyer).** Searches found no flight app or US mark called "Flight Dash",
 but that is not legal clearance.

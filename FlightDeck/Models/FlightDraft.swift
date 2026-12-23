@@ -14,6 +14,7 @@ struct FlightDraft: Equatable {
             let wrapped = ((minutes % 1440) + 1440) % 1440
             self.init(hour: wrapped / 60, minute: wrapped % 60)
         }
+        var minutesAfterMidnight: Int { hour * 60 + minute }
     }
 
     var airlineCode = ""
@@ -122,6 +123,26 @@ extension FlightDraft {
                   timesAreUsual: flight.timesAreUsual == true)
     }
 
+    /// This draft after someone went over `offered`. What was known about the
+    /// flight that was offered doesn't carry over to a different one.
+    func corrected(from offered: FlightDraft) -> FlightDraft {
+        var draft = self
+        let isOtherNumber = airlineCode != offered.airlineCode || flightNumber != offered.flightNumber
+        if isOtherNumber {
+            // Or the app would go looking for the wrong aircraft.
+            draft.callSign = nil
+            draft.operatedBy = nil
+            draft.airlineName = nil
+        }
+        // Times someone corrected are theirs, no longer the usual ones.
+        if isOtherNumber || originIATA != offered.originIATA || destinationIATA != offered.destinationIATA
+            || departure != offered.departure || arrival != offered.arrival {
+            draft.timesAreUsual = false
+            if draft.source == .timetable { draft.source = .manual }
+        }
+        return draft
+    }
+
     /// Carry this draft's details onto an existing flight. Anything already
     /// observed about a flight whose schedule just changed no longer applies.
     func applied(to flight: Flight) -> Flight? {
@@ -150,7 +171,10 @@ extension FlightDraft {
             updated.actualDeparture = nil
             updated.estimatedArrival = nil
             updated.actualArrival = nil
-            updated.phase = .scheduled
+            // Correcting the time of a flight that was cancelled doesn't bring
+            // it back. On another day it is another flight.
+            let isSameDay = Self.calendar(at: flight.originIATA).isDate(fresh.scheduledDeparture, inSameDayAs: flight.scheduledDeparture)
+            if !(sameFlight && isSameDay && (flight.phase == .cancelled || flight.phase == .diverted)) { updated.phase = .scheduled }
             updated.projectedFrom = nil
             updated.timesAreGuessed = nil
             updated.timesAreUsual = nil
@@ -187,11 +211,38 @@ extension FlightDraft {
         if destinationIATA.isEmpty { destinationIATA = match.destination }
         if operatedBy == nil { operatedBy = match.operatedBy }
         let missingTimes = departure == nil || arrival == nil
-        if departure == nil { departure = Clock(minutesAfterMidnight: match.departureMinutes) }
-        if arrival == nil { arrival = Clock(minutesAfterMidnight: match.arrivalMinutes) }
+        // One time given and one missing: the given one says how far this day
+        // is from the usual, and the flight takes as long as it always does.
+        let usualDeparture = match.departureMinutes, usualArrival = match.arrivalClock(on: day).minutesAfterMidnight
+        let shift = departure.map { $0.minutesAfterMidnight - usualDeparture }
+            ?? arrival.map { $0.minutesAfterMidnight - usualArrival } ?? 0
+        if departure == nil { departure = Clock(minutesAfterMidnight: usualDeparture + shift) }
+        if arrival == nil { arrival = Clock(minutesAfterMidnight: usualArrival + shift) }
         if missingTimes { timesAreUsual = true }
         return missingTimes
     }
 }
 
 typealias UsualFlight = OnTimeHistory.UsualFlight
+
+extension UsualFlight {
+    /// What the clock at the destination reads when this flight lands on `day`.
+    ///
+    /// The records hold both clock times as they were in the last month flown.
+    /// Where only one end changes its clocks (Arizona, Hawaii, Puerto Rico)
+    /// the pair is an hour out for the other half of the year. The departure
+    /// and the time it takes are what carry over, as in `ScheduleProjection`.
+    func arrivalClock(on day: DateComponents?) -> FlightDraft.Clock {
+        let recorded = FlightDraft.Clock(minutesAfterMidnight: arrivalMinutes)
+        // Clocks change in the first half of a month, so by the 15th they have.
+        var leg = FlightDraft(originIATA: origin, destinationIATA: destination,
+                              day: DateComponents(year: lastSeen.year, month: lastSeen.month, day: 15),
+                              departure: .init(minutesAfterMidnight: departureMinutes), arrival: recorded)
+        guard let day, let left = leg.departureDate, let landed = leg.arrivalDate else { return recorded }
+        leg.day = DateComponents(year: day.year, month: day.month, day: day.day)
+        guard let leaves = leg.departureDate else { return recorded }
+        let parts = FlightDraft.calendar(at: destination)
+            .dateComponents([.hour, .minute], from: leaves.addingTimeInterval(landed.timeIntervalSince(left)))
+        return .init(hour: parts.hour ?? recorded.hour, minute: parts.minute ?? recorded.minute)
+    }
+}

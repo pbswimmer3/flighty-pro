@@ -18,7 +18,7 @@ struct AddFlightView: View {
     @State private var message: String?
     @State private var route: FlightRouteService.Route?
     @State private var form: FormRequest?
-    @State private var imported: ImportedFlights?
+    @StateObject private var importing = FlightImport()
     @State private var didAdd = false
 
     private struct FormRequest: Identifiable {
@@ -35,7 +35,7 @@ struct AddFlightView: View {
                 Group {
                     searchSection
                     if !results.isEmpty { resultsSection }
-                    ImportSection { imported = $0 }
+                    ImportSection(work: importing)
                     manualSection
                     if store.flights.isEmpty { sampleSection }
                 }
@@ -56,9 +56,10 @@ struct AddFlightView: View {
             .sheet(item: $form, onDismiss: closeIfAdded) { request in
                 FlightFormView(draft: request.draft, hint: request.hint, onAdded: { didAdd = true })
             }
-            .sheet(item: $imported, onDismiss: closeIfAdded) { found in
+            .sheet(item: $importing.found, onDismiss: closeIfAdded) { found in
                 ImportReviewView(drafts: found.drafts, onAdded: { didAdd = true })
             }
+            .importPages(importing)
             // Results belong to the number and day they were searched for.
             .onChange(of: flightNumber) { reset() }
             .onChange(of: date) { reset() }

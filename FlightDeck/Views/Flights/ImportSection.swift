@@ -10,79 +10,19 @@ struct ImportedFlights: Identifiable {
     var drafts: [FlightDraft]
 }
 
-/// The ways to bring in a flight without typing it. Nothing is added from
-/// here: every path ends on the review screen.
-struct ImportSection: View {
-    let onFound: (ImportedFlights) -> Void
+/// What the ways to bring in a flight are doing, and which of their pages is open.
+@MainActor
+final class FlightImport: ObservableObject {
+    @Published var photo: PhotosPickerItem?
+    @Published var isScanning = false
+    @Published var isPickingFile = false
+    @Published var isPasting = false
+    @Published private(set) var isWorking = false
+    @Published private(set) var problem: String?
+    /// Nothing is added from here: every path ends on the review screen.
+    @Published var found: ImportedFlights?
 
-    @State private var photo: PhotosPickerItem?
-    @State private var isScanning = false
-    @State private var isPickingFile = false
-    @State private var isPasting = false
-    @State private var isWorking = false
-    @State private var problem: String?
-
-    private static let fileTypes: [UTType] = [
-        UTType("com.apple.pkpass"), UTType("com.apple.ical.ics"), .pdf, .plainText,
-    ].compactMap { $0 }
-
-    var body: some View {
-        Section {
-            if DataScannerViewController.isSupported {
-                Button { isScanning = true } label: { Label("Scan Boarding Pass", systemImage: "barcode.viewfinder") }
-            }
-            PhotosPicker(selection: $photo, matching: .images) {
-                Label("Photo or Screenshot", systemImage: "photo")
-            }
-            Button { Task { await run { try await FlightImporter.draftsFromCalendar() } } } label: {
-                Label("Find in Calendar", systemImage: "calendar")
-            }
-            Button { isPasting = true } label: { Label("Paste Confirmation", systemImage: "doc.on.clipboard") }
-            Button { isPickingFile = true } label: { Label("Open a File", systemImage: "folder") }
-        } header: {
-            Text("Bring it in").foregroundStyle(Theme.textSecondary)
-        } footer: {
-            if isWorking {
-                Text("Reading…").foregroundStyle(Theme.textSecondary)
-            } else if let problem {
-                Text(problem).foregroundStyle(Theme.textPrimary)
-            } else {
-                Text("Read on this iPhone only. Your name and confirmation code aren't kept.").foregroundStyle(Theme.textSecondary)
-            }
-        }
-        .disabled(isWorking)
-        .onChange(of: photo) { _, item in
-            guard let item else { return }
-            photo = nil
-            Task {
-                await run {
-                    guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data)
-                    else { throw FlightImporter.Problem.unreadableFile }
-                    return try await FlightImporter.drafts(fromImage: image)
-                }
-            }
-        }
-        .fileImporter(isPresented: $isPickingFile, allowedContentTypes: Self.fileTypes) { result in
-            Task { await run { try FlightImporter.drafts(fromFile: result.get()) } }
-        }
-        .sheet(isPresented: $isScanning) {
-            BoardingPassScanner { payload in
-                let drafts = FlightImporter.drafts(fromBarcode: payload)
-                guard !drafts.isEmpty else { return false }
-                isScanning = false
-                finish(drafts)
-                return true
-            }
-        }
-        .sheet(isPresented: $isPasting) {
-            PasteView { text in
-                isPasting = false
-                Task { await run { try FlightImporter.drafts(fromText: text, source: .pastedText) } }
-            }
-        }
-    }
-
-    private func run(_ work: () async throws -> [FlightDraft]) async {
+    func run(_ work: () async throws -> [FlightDraft]) async {
         problem = nil
         isWorking = true
         defer { isWorking = false }
@@ -93,11 +33,92 @@ struct ImportSection: View {
     }
 
     /// A sheet can't open while another is still closing.
-    private func finish(_ drafts: [FlightDraft]) {
-        Task { @MainActor in
+    func finish(_ drafts: [FlightDraft]) {
+        Task {
             try? await Task.sleep(for: .milliseconds(500))
-            onFound(ImportedFlights(drafts: drafts))
+            found = ImportedFlights(drafts: drafts)
         }
+    }
+}
+
+/// The ways to bring in a flight without typing it. The pages they open are in
+/// `importPages`.
+struct ImportSection: View {
+    @ObservedObject var work: FlightImport
+
+    var body: some View {
+        Section {
+            if DataScannerViewController.isSupported {
+                Button { work.isScanning = true } label: { Label("Scan Boarding Pass", systemImage: "barcode.viewfinder") }
+            }
+            PhotosPicker(selection: $work.photo, matching: .images) {
+                Label("Photo or Screenshot", systemImage: "photo")
+            }
+            Button { Task { await work.run { try await FlightImporter.draftsFromCalendar() } } } label: {
+                Label("Find in Calendar", systemImage: "calendar")
+            }
+            Button { work.isPasting = true } label: { Label("Paste Confirmation", systemImage: "doc.on.clipboard") }
+            Button { work.isPickingFile = true } label: { Label("Open a File", systemImage: "folder") }
+        } header: {
+            Text("Bring it in").foregroundStyle(Theme.textSecondary)
+        } footer: {
+            if work.isWorking {
+                Text("Reading…").foregroundStyle(Theme.textSecondary)
+            } else if let problem = work.problem {
+                Text(problem).foregroundStyle(Theme.textPrimary)
+            } else {
+                Text("Read on this iPhone only. Your name and confirmation code aren't kept.").foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .disabled(work.isWorking)
+    }
+}
+
+extension View {
+    /// The pages `ImportSection` opens. They belong on the whole screen: what is
+    /// set on a section goes to each of its rows, and with one page asked for
+    /// by several rows iOS closed it again, and the screen under it as well.
+    func importPages(_ work: FlightImport) -> some View { modifier(ImportPages(work: work)) }
+}
+
+private struct ImportPages: ViewModifier {
+    @ObservedObject var work: FlightImport
+
+    private static let fileTypes: [UTType] = [
+        UTType("com.apple.pkpass"), UTType("com.apple.ical.ics"), .pdf, .plainText,
+    ].compactMap { $0 }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: work.photo) { _, item in
+                guard let item else { return }
+                work.photo = nil
+                Task {
+                    await work.run {
+                        guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data)
+                        else { throw FlightImporter.Problem.unreadableFile }
+                        return try await FlightImporter.drafts(fromImage: image)
+                    }
+                }
+            }
+            .fileImporter(isPresented: $work.isPickingFile, allowedContentTypes: Self.fileTypes) { result in
+                Task { await work.run { try FlightImporter.drafts(fromFile: result.get()) } }
+            }
+            .sheet(isPresented: $work.isScanning) {
+                BoardingPassScanner { payload in
+                    let drafts = FlightImporter.drafts(fromBarcode: payload)
+                    guard !drafts.isEmpty else { return false }
+                    work.isScanning = false
+                    work.finish(drafts)
+                    return true
+                }
+            }
+            .sheet(isPresented: $work.isPasting) {
+                PasteView { text in
+                    work.isPasting = false
+                    Task { await work.run { try FlightImporter.drafts(fromText: text, source: .pastedText) } }
+                }
+            }
     }
 }
 

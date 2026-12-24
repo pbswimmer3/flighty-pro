@@ -132,7 +132,7 @@ final class LiveTests: XCTestCase {
             return
         }
         XCTAssertNotNil(LiveService.address(from: address), "not a secure address")
-        XCTAssertEqual(declared.map(Set.init), ["NSPrivacyCollectedDataTypeDeviceID", "NSPrivacyCollectedDataTypePurchaseHistory", "NSPrivacyCollectedDataTypeOtherDataTypes"])
+        XCTAssertEqual(Set(try XCTUnwrap(declared)), ["NSPrivacyCollectedDataTypeDeviceID", "NSPrivacyCollectedDataTypePurchaseHistory", "NSPrivacyCollectedDataTypeOtherDataTypes"])
     }
 
     func testOnlyASecureAddressCounts() {

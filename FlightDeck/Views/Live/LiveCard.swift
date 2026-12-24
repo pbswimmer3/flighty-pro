@@ -165,7 +165,7 @@ struct LiveCard: View {
     private var afterStopping: String {
         switch live.follows[flight.id]?.kind {
         case .free: " A free live flight that has begun stays used. You can follow this same flight again without using another."
-        case .paid where plans.plan.isActive: " It still counts as one of your live flights for \(Self.month(of: flight)). You can follow this same flight again without it counting twice."
+        case .paid where plans.plan.isActive: " A live flight that has begun still counts for \(Self.month(of: flight)). You can follow this same flight again without it counting twice."
         default: ""
         }
     }

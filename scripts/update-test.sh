@@ -30,6 +30,24 @@ keep() { # what the app has written, for comparing
 xcrun simctl uninstall "$SIM_UDID" $BID
 run older old testAFirstStartWithoutLaunchArguments; keep before
 run newer updated testALaterStartHasEverything; keep after
+# Everything the older app had written has to be there still, word for word.
+python3 -I - "$out/data-before" "$out/data-after" <<'EOF' || { echo "FAILED: data"; failed=1; }
+import json, plistlib, sys
+def saved(folder):
+    with open(folder + "/Application Support/flights.json") as file: flights = {one["id"]: one for one in json.load(file)}
+    with open(folder + "/Preferences/com.personal.flightdeck.plist", "rb") as file: settings = plistlib.load(file)
+    for key, value in settings.items():
+        if isinstance(value, bytes):
+            try: settings[key] = json.loads(value)
+            except ValueError: pass
+    return {**{f"flight {one['airlineCode']} {one['flightNumber']} {key}": value for one in flights.values() for key, value in one.items()},
+            **{f"setting {key}": value for key, value in settings.items()}}
+before, after = map(saved, sys.argv[1:])
+lost = [f"{key}: {value!r} became {after.get(key)!r}" for key, value in before.items() if after.get(key) != value and not key.endswith(" lastUpdated")]
+flights = {key.rsplit(" ", 1)[0] for key in before if key.startswith("flight ")}
+print(f"data: {len(flights)} flights and {sum(key.startswith('setting ') for key in before)} settings before, {len(lost)} differences after", *lost, sep="\n  ")
+sys.exit(bool(lost) or len(flights) != 3)
+EOF
 xcrun simctl uninstall "$SIM_UDID" $BID
 run newer new testAFirstStartWithoutLaunchArguments
 run newer again testALaterStartHasEverything

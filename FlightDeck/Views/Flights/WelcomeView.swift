@@ -4,6 +4,7 @@ import SwiftUI
 /// button that goes straight to adding a flight.
 struct WelcomeView: View {
     var onAdd: () -> Void = {}
+    @EnvironmentObject private var live: LiveStore
 
     var body: some View {
         ScrollView {

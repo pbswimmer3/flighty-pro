@@ -79,6 +79,32 @@ final class WalkthroughTests: XCTestCase {
         remove.tap()
     }
 
+    /// The test alert from Settings, tapped on the Home Screen.
+    func testTappingAnAlertOpensTheApp() {
+        app.launchArguments = ["-hasSeenWelcome", "YES"]
+        app.launch()
+        app.tabBars.buttons["Settings"].tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let turnOn = app.buttons["Turn On Flight Alerts"], send = app.buttons["Send a Test Alert"]
+        if turnOn.waitForExistence(timeout: 5) {
+            turnOn.tap()
+            let allow = springboard.buttons["Allow"]
+            if allow.waitForExistence(timeout: 10) { allow.tap() }
+        }
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        for _ in 0..<8 where !send.isHittable { app.swipeUp(velocity: .slow) }
+        send.tap()
+        XCUIDevice.shared.press(.home)
+        let banner = springboard.descendants(matching: .any)["NotificationShortLookView"].firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 20))
+        banner.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+        // The app used to end right here.
+        sleep(4)
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(app.tabBars.buttons["Flights"].exists)
+    }
+
     func testANumberThatIsNotInTheTimetableSaysSo() {
         app.launchArguments = ["-FDScreenshot", "add"]
         app.launch()

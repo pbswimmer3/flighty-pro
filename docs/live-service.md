@@ -1,61 +1,63 @@
-# Live service: the hosted option, not switched on
+# Live service
 
-The app works without this. A hosted relay would add what a phone can't find out by itself: gates, delays
-announced by the airline, cancellations, and flights outside the US.
+What a phone can't find out by itself: gates, delays announced by the airline, cancellations, belts, and flights
+outside the US. It is built, runs on a Mac, and is **not switched on**. No build has its address, and without one
+the app does what build 10 does.
 
-## What the app already does
+- The server is in [server/](../server/README.md): how it works, its limits, how to try it.
+- What the owner has to set up, in which order, and what it costs: [OWNER.md](overhaul/live/OWNER.md).
+- Drafts of the texts that have to change: [overhaul/live/](overhaul/live/).
 
-`LiveService` in `SettingsStore.swift` reads `FDLiveServiceURL` from Info.plist. Without that value, which is
-how the app ships, nothing changes. With it, flight lookups go through `AeroDataBoxProvider` to the relay
-instead of to RapidAPI. None of this has been tried against a real relay.
+## Who answers what
 
-## What the relay must do
-
-| Request from the app | Answer |
+| Flight | Who is asked |
 |---|---|
-| `GET <base>/flights/number/<number>/<yyyy-MM-dd>` with the same query the app sends AeroDataBox | AeroDataBox's JSON, unchanged |
-| `Authorization: Bearer <token>` | The buyer's App Store transaction, signed by Apple (a JWS) |
+| Someone has their own AeroDataBox key switched on | AeroDataBox, as always. The service is never asked |
+| Followed live | The service. If it is down, slow (8 seconds), full, or doesn't know the flight: the phone, as today |
+| Every other flight | The phone, as today |
+| A search by number | The phone's own timetable first. The service only for a number that isn't in it |
 
-1. Check the token's signature against Apple's root certificate, the bundle id `com.personal.flightdeck` and
-   the product id. Refuse anything else, so it is never an open feed.
-2. Add the AeroDataBox key, which lives only on the relay, and pass the request on.
-3. Keep answers for a few minutes. AeroDataBox allows at most seven days.
-4. Limit each buyer to a daily number of lookups.
-5. Log no flight numbers next to anything that identifies a person.
+Nothing is sent to the service before someone searches for such a number or taps Follow Live. Positions and FAA status still come
+straight from their free sources to the phone. adsb.lol limits requests per address, so one server asking for everyone would run
+dry first.
 
-## What the app still needs first
+## The price
 
-Setting `FDLiveServiceURL` today would make things worse, not better. In this order:
+Two live flights are free per iPhone. After that, Flight Dash Live is one subscription for all flights, $19.99 a year, separate from
+Plus. It exists only in the local StoreKit file.
 
-| # | Change | Where | Why |
-|---|---|---|---|
-| 1 | Use the relay only when there is a token, and fall back to `OnDeviceProvider` when it fails or doesn't know the flight | `SettingsStore.scheduleService`, `provider(for:)`, `searchProvider` | With the address set, everyone counts as having the service. Someone without Plus has no token, so every search would end in "No flight found", even for US flights the app finds today |
-| 2 | Let `hasScheduleService` mean "this person can use it", not "the build has an address" | `SettingsStore`, read by Settings, Add Flight and `FlightStore` | Settings would promise gate and cancellation alerts to people who can't get them, and their flights would only follow the plane while the flight's own page is open |
-| 3 | Separate error texts for the relay: not allowed, daily limit reached, relay down | `AeroDataBoxProvider.fetch`, `FlightDataError` | A 401 or 403 now says "AeroDataBox didn't accept your key. Check it in Settings", and those people have no key |
-| 4 | Ask less often | `FlightStore.refreshActive`, `isActive` | With the app open, every flight is asked about every 90 seconds from 6 hours before departure to 2 hours after landing: 40 requests an hour per flight |
-| 5 | Switch off the past-dates scan for the relay, or let the relay answer it in one request | `FlightDetailView.backfillHistory`, `DelayHistoryBackfill` | Opening a flight outside the US sends 15 requests, one per past date |
-| 6 | Keep `operatedBy` and a known `callSign` when an answer has none | `AeroDataBoxProvider.refresh` | The answer replaces the whole flight; only the id, seat and note are kept. Position lookups need the operator's name |
-| 7 | A small "Live data" line in Settings: working, not reachable, or limit reached | `SettingsView` | Otherwise a dead relay looks like an app that finds nothing |
-| 8 | Put the address in `Config/FlightDeck-Info.plist` (https only) | Info.plist | This is the switch |
+**The free count is kept with DeviceCheck, not App Attest.** It has to survive a reinstall, and Apple says that App Attest keys don't.
+DeviceCheck keeps two bits per iPhone at Apple, which is just enough to count to two, and it tells us nothing else about the phone.
+The bits are shared by all apps of one developer, so no other app of this account may use them.
 
-Tests to add: no token falls back to the phone's own data; relay down falls back; 401, 404 and 429 each give
-the right text; a saved seat, note and operator survive an answer.
+**When a subscription ends**, a flight that has begun its live updates or leaves within 48 hours is seen through to landing. Later
+ones go back to the phone's own tracking. Nothing is deleted. After a refund, live updates stop at once.
 
-### Testers have nothing to prove a purchase with
+## The 8 changes the app needed
 
-The token is an App Store transaction, and the Plus product doesn't exist yet, so no TestFlight tester has one.
-Purchases made in TestFlight are also marked `Sandbox`, which the relay must accept for test builds only.
-Two ways to let testers in:
+| # | Change | Where it is now |
+|---|---|---|
+| 1 | Use the service only for someone who can, and fall back to the phone | `LiveProvider`, `LiveSearchProvider`, `SettingsStore.provider(for:)` |
+| 2 | "Has a schedule service" means this person has one | `SettingsStore.hasScheduleService`, `isKeptUpToDate` |
+| 3 | An own text for each thing that can go wrong | `LiveError`, `LiveCard.explain` |
+| 4 | Ask less often | `LiveStore.isDue`: about every 5 minutes in the last 3 hours, every hour more than a day ahead, instead of every 90 seconds |
+| 5 | No scan of past dates through the service | `FlightDetailView.backfillHistory`: own key only |
+| 6 | Seat, note, operator and call sign survive an answer | `Flight.keepingOwnDetails(of:)`, for every source |
+| 7 | A "Live data" line in Settings | `LiveSettingsSection` |
+| 8 | The address in `Config/FlightDeck-Info.plist`, https only | `LiveService.address`. Not set: this is the switch |
 
-- **App Attest** (recommended): Apple confirms that the request comes from this app on a real iPhone. It needs the
-  App Attest capability on the App ID, which the owner switches on, and one extra request the first time.
-- **No proof, hard limits**: a daily cap per address and one for everybody, so the worst case is a known amount of
-  money. Quick, but only for a short test. This repo is public, so a shared password in the app would not be secret.
+For testing, a debug build takes the address from a launch argument: `-FDLiveService http://127.0.0.1:8787`.
 
-### The answer the app can read
+## Alerts with the app closed
 
-Whatever source is chosen, the relay should answer in this shape. Then the source can change without an app update.
-`200` with a list (or `{"flights": [...]}`), `404` for no such flight.
+FlightByte tells the server about a change, the server works out what is worth saying, and Apple's push service brings it. The rules
+are in `server/src/changes.js` and, for when the app itself notices, in `FlightChange.swift`. `server/test/change-cases.json` holds
+both to the same words. A phone that gets alerts from the server doesn't also announce the same change itself.
+
+## The answer the app can read
+
+This is the contract between app and server. Whatever source is behind it, the server answers in this shape, so the source can change
+without an app update. `200` with a list (or `{"flights": [...]}`), `404` for no such flight.
 
 | Field | Needed? | Format |
 |---|---|---|
@@ -66,39 +68,26 @@ Whatever source is chosen, the relay should answer in this shape. Then the sourc
 | `status` | for the stage | `Boarding`, `GateClosed`, `Departed`, `EnRoute`, `Approaching`, `Arrived`, `Canceled`, `Diverted`; anything else counts as scheduled |
 | `departure.terminal`, `.gate`, `arrival.terminal`, `.gate`, `.baggageBelt` | for gates and bags | text |
 | `callSign`, `aircraft.model`, `aircraft.reg`, `airline.name`, `airline.iata` | nice to have | text |
+| `live` | no; missing means `true` | `false` when these are only planned times, as for a flight nobody follows |
+| `operatedBy` | no | the airline that flies it, if another one sells it |
+| `credit` | no | a source that has to be named next to the data, such as `Avinor` |
 
 The date in the request is the departure airport's local day. The app checks origin and destination itself,
 because one number can fly several legs a day.
 
-### What the relay needs
+## "Where's my plane": tried, and left out
 
-- One small web service with a cache shared by all users: 2 to 5 minutes for a flight within 6 hours of departure
-  or in the air, an hour or more otherwise. The cache is what keeps 40 requests an hour from becoming 40 paid lookups.
-- The data source's key as a secret on the host, never in this repo.
-- Limits per person per day and one for everybody, plus a switch that turns all paid lookups off.
-- No push at first. Alerts while the app is closed would need Apple push keys, stored push tokens and the data
-  source's own alerts: a second project.
+The idea: from the tail number of a flight, show where that aircraft is now, on its way to pick you up.
 
-### What only the owner can do
+On 2026-12-23 the free position feed (adsb.lol) was asked about the 20 aircraft from the saved test flights. One request was
+turned away for coming too soon. Of the other 19 it knew 7, 6 in the air and 1 on the ground. For the remaining 12 it answered with
+nothing, and that can mean parked with the radio off, over an ocean, or simply out of reach of its volunteers. The app couldn't tell
+which. FlightByte's answers don't say either where an aircraft comes from.
 
-Choose the source and pay for it, choose the host, switch on App Attest, and approve the new privacy text.
-These say today that there is no server or that flights stay on the phone, and must change with it:
-`docs/privacy-policy.md`, `docs/store/review-notes.md`, the App Privacy answers, `PrivacyInfo.xcprivacy`, and two
-texts in `SettingsView.swift`.
+A line that is empty two times out of three, just before departure, is worse than none. A paid position feed would fix it. The
+"Track this flight" map is unaffected: it follows the flight by its call sign, once it is flying.
 
-## Cost
+## Not tried for real
 
-AeroDataBox Starter, bought directly, is $19 a month for 40,000 units, or about 1,500 followed flights.
-
-| | Flights a month | Cost a month |
-|---|---|---|
-| Typical user | 2 | about $0.025 |
-| Heavy user | 8 | about $0.10 |
-| Fixed | | $19, plus hosting (a free Cloudflare Workers tier is likely enough at first) |
-
-## Before turning it on
-
-- Ask AeroDataBox to confirm the relay design in writing.
-- Try it on 20 real flights, including regional and non-US ones. Its coverage has not been measured.
-- Change the privacy policy and App Privacy answers: flight numbers would pass through a server.
-- Sell it separately from Plus. A one-time price can't pay a monthly bill.
+Everything was tested with made-up flights and messages on a Mac. Not yet tried: a real follow and FlightByte's real messages, Apple's
+DeviceCheck and push services, and the server on Cloudflare. OWNER.md has a trial for these before anything is released.

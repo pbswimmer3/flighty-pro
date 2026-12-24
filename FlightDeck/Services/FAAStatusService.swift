@@ -34,6 +34,8 @@ actor FAAStatusService {
         do {
             var request = URLRequest(url: url)
             request.setValue("application/xml", forHTTPHeaderField: "Accept")
+            // The page says "checking" until this ends.
+            request.timeoutInterval = 15
             let (data, response) = try await URLSession.shared.data(for: request)
             // An error page parses as "no delays anywhere".
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }

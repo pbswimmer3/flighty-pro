@@ -38,7 +38,7 @@ struct LiveSettingsSection: View {
                     Task { result = await live.forgetMe() ? "Deleted." : "The live service can't be reached. Nothing was deleted; try again later." }
                 }
             } message: {
-                Text("Live updates stop for every flight. Your flights stay in the app. Free live flights already used stay used, and a subscription goes on until you cancel it with Apple.")
+                Text("Live updates stop for every flight. Your flights stay in the app. Free live flights already used stay used, and a subscription goes on until you cancel it with Apple. Flights you add later are followed again if you have one.")
             }
         }
     }

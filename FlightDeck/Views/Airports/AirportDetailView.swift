@@ -166,7 +166,7 @@ struct AirportDetailView: View {
                         .padding(.top, 2)
                 }
             } else {
-                Text(loaded ? "No weather report for \(airport.iata) right now." : "Loading weather…")
+                Text(loaded ? "No weather report for \(airport.iata) right now. Pull down to try again." : "Loading weather…")
                     .scaledFont(13, weight: .medium)
                     .foregroundStyle(Theme.textSecondary)
             }

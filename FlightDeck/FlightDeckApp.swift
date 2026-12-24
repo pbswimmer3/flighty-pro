@@ -13,6 +13,9 @@ struct FlightDeckApp: App {
     @StateObject private var router = AppRouter()
 
     init() {
+        #if DEBUG
+        BadNetwork.start()
+        #endif
         FreshInstall.clearLeftovers()
         let settings = SettingsStore()
         let history = DelayHistoryStore()

@@ -80,6 +80,9 @@ struct LiveClient {
         setup.timeoutIntervalForResource = 30
         setup.httpShouldSetCookies = false
         setup.urlCache = nil
+        #if DEBUG
+        BadNetwork.spoil(setup)
+        #endif
         return URLSession(configuration: setup)
     }()
 

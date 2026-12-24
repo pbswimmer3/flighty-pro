@@ -525,9 +525,35 @@ final class LiveTests: XCTestCase {
         _ = try? await live.follow(try flight())
         XCTAssertEqual(server.follows.count, 1)
         await live.refresh(flights: [])
-        await live.refresh(flights: [])
         XCTAssertTrue(server.follows.isEmpty)
         XCTAssertFalse(live.isInUse)
+    }
+
+    /// The app gave up waiting before the service was done.
+    func testAFollowTheServiceIsStillWorkingOnIsTakenUpLater() async throws {
+        server.losesAnswers = true
+        let live = live()
+        let flight = try flight()
+        _ = try? await live.follow(flight)
+        let started = server.follows
+        server.follows = []
+        clock += 30
+        await live.refresh(flights: [flight])
+        XCTAssertFalse(live.isFollowing(flight))
+        server.follows = started
+        clock += 30
+        await live.refresh(flights: [flight])
+        XCTAssertTrue(live.isFollowing(flight))
+
+        // And one that never started isn't asked about for ever.
+        await live.stop(flight.id)
+        _ = try? await live.follow(flight)
+        server.follows = []
+        clock += 300
+        await live.refresh(flights: [flight])
+        let asked = server.asked.count
+        await live.refresh(flights: [flight])
+        XCTAssertEqual(server.asked.count, asked)
     }
 
     func testAfterItEndsNothingNewIsFollowedAndTheFlightsStay() async throws {
@@ -568,6 +594,26 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(server.asked.last?.path, "/v1/me")
         XCTAssertFalse(live.isInUse)
         XCTAssertNil(SharedKeychain.string(for: .livePass))
+    }
+
+    /// It would all be back at the next start.
+    func testAfterDeletingASubscriptionSendsNothingByItself() async throws {
+        server.hasPaid = true
+        let live = live()
+        let first = try flight(), second = try flight(hoursAhead: 40)
+        await live.use(proof("1"), isActive: true)
+        await live.refresh(flights: [first])
+        XCTAssertEqual(live.follows.count, 1)
+        let deleted = await live.forgetMe()
+        XCTAssertTrue(deleted)
+
+        let asked = server.asked.count, next = self.live()
+        await next.use(proof("1"), isActive: true)
+        await next.refresh(flights: [first])
+        XCTAssertEqual(server.asked.count, asked)
+        // A new flight is a new wish.
+        await next.refresh(flights: [first, second])
+        XCTAssertEqual(Array(next.follows.keys), [second.id])
     }
 
     // MARK: Search

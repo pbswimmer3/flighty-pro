@@ -62,9 +62,11 @@ final class LiveStore: ObservableObject {
     private let now: () -> Date
     /// Follows to end once the service can be reached.
     private var stops: [String]
-    /// Flights asked for without hearing back. The service may have started
-    /// them, and a free one may be counted.
-    private var unsure: Set<UUID>
+    /// Flights asked for without hearing back, and when. The service may have
+    /// started them, and a free one may be counted.
+    private var unsure: [UUID: Date]
+    /// How long the service may still be working on one of those.
+    private static let settling: TimeInterval = 120
     private var askedAt: [UUID: Date] = [:]
     private var heardAt: [UUID: Date] = [:]
     private var isRefreshing = false
@@ -85,7 +87,7 @@ final class LiveStore: ObservableObject {
         stops = defaults.stringArray(forKey: Keys.stops) ?? []
         freeLeft = defaults.object(forKey: Keys.freeLeft) as? Int
         declined = Set((defaults.stringArray(forKey: Keys.declined) ?? []).compactMap(UUID.init))
-        unsure = Set((defaults.stringArray(forKey: Keys.unsure) ?? []).compactMap(UUID.init))
+        unsure = defaults.data(forKey: Keys.unsure).flatMap { try? JSONDecoder().decode([UUID: Date].self, from: $0) } ?? [:]
     }
 
     private enum Keys {
@@ -120,7 +122,7 @@ final class LiveStore: ObservableObject {
             flight: flight.id.uuidString, departure: flight.scheduledDeparture, arrival: flight.scheduledArrival, device: device)
         do {
             let made = try await askToFollow(request)
-            unsure.remove(flight.id)
+            unsure[flight.id] = nil
             follows[flight.id] = LiveFollow(id: made.id, kind: made.kind, state: made.state, leg: Self.leg(of: flight))
             save()
             await readStatus()
@@ -132,7 +134,7 @@ final class LiveStore: ObservableObject {
             return first
         } catch {
             if case LiveError.trialUsed = error { freeLeft = 0 }
-            if case LiveError.unavailable = error { unsure.insert(flight.id) } else { unsure.remove(flight.id) }
+            unsure[flight.id] = if case LiveError.unavailable = error { now() } else { nil }
             save()
             throw error
         }
@@ -169,6 +171,7 @@ final class LiveStore: ObservableObject {
     }
 
     private func sendStops() async {
+        guard !stops.isEmpty else { return }
         for id in stops {
             do { try await ask { try await $0.stop(id, pass: $1) } } catch { return }
             stops.removeAll { $0 == id }
@@ -179,7 +182,7 @@ final class LiveStore: ObservableObject {
     /// Brings both sides in line. Called when the app opens, and does nothing
     /// for someone who has never used it.
     func refresh(flights: [Flight], removed: Flight? = nil) async {
-        guard isAvailable, isInUse || isSubscribed || !stops.isEmpty || !unsure.isEmpty else { return }
+        guard isAvailable, isInUse || !stops.isEmpty || !unsure.isEmpty || !waiting(in: flights).isEmpty else { return }
         guard !isRefreshing else { next = (flights, removed); return }
         isRefreshing = true
         await bringInLine(flights, removed)
@@ -202,17 +205,22 @@ final class LiveStore: ObservableObject {
         await showPurchase()
         await sendStops()
         await readStatus(settling: flights)
+        await sendStops()
         await followAll(flights)
     }
 
     /// A subscription covers every flight ahead, soonest first.
-    private func followAll(_ flights: [Flight]) async {
-        guard isSubscribed, isReachable, !isFull else { return }
-        let waiting = flights
+    private func waiting(in flights: [Flight]) -> [Flight] {
+        guard isSubscribed else { return [] }
+        return flights
             .filter { canFollow($0) && follows[$0.id] == nil && !declined.contains($0.id) }
             .filter { now().timeIntervalSince(failedAt[$0.id] ?? .distantPast) > 6 * 3600 }
             .sorted { $0.scheduledDeparture < $1.scheduledDeparture }
-        for flight in waiting.prefix(Self.mostFollows - follows.count) {
+    }
+
+    private func followAll(_ flights: [Flight]) async {
+        guard isReachable, !isFull else { return }
+        for flight in waiting(in: flights).prefix(max(0, Self.mostFollows - follows.count)) {
             do { try await follow(flight) }
             catch LiveError.notFound, LiveError.outOfReach { failedAt[flight.id] = now() }
             // Anything else would be the answer for the next one too.
@@ -224,7 +232,9 @@ final class LiveStore: ObservableObject {
     func use(_ purchase: LivePlanStore.Proof?, isActive: Bool) async {
         self.purchase = purchase
         isSubscribed = isActive
-        guard await showPurchase() else { return }
+        // Someone the service knows nothing about is left alone until there is
+        // a flight to follow. That is also anyone who had their data deleted.
+        guard isInUse || freeLeft != nil, await showPurchase() else { return }
         await readStatus()
     }
 
@@ -262,18 +272,19 @@ final class LiveStore: ObservableObject {
         save()
     }
 
-    /// The answer never came, but the service had started: take it up, or end
+    /// The answer never came, but the service follows it: take it up, or end
     /// it if the flight is gone by now.
     private func settle(_ flights: [Flight], with status: LiveClient.Status) {
-        for id in unsure where follows[id] == nil {
-            guard let found = status.follows.first(where: { UUID(uuidString: $0.flight) == id }) else { continue }
+        for found in status.follows where !stops.contains(found.id) && !follows.values.contains(where: { $0.id == found.id }) {
+            guard let id = UUID(uuidString: found.flight), follows[id] == nil else { continue }
             if let flight = flights.first(where: { $0.id == id }) {
                 follows[id] = LiveFollow(id: found.id, kind: found.kind, state: found.state, leg: Self.leg(of: flight))
             } else {
                 stops.append(found.id)
             }
+            unsure[id] = nil
         }
-        unsure = []
+        unsure = unsure.filter { now().timeIntervalSince($0.value) < Self.settling }
     }
 
     /// Deletes what the service holds about this phone.
@@ -282,9 +293,11 @@ final class LiveStore: ObservableObject {
         if SharedKeychain.string(for: .livePass) != nil {
             do { try await ask { try await $0.forget(pass: $1) } } catch { return false }
         }
+        // A subscription would otherwise send them all again at the next start.
+        declined.formUnion(follows.keys)
         follows.keys.forEach(end)
         stops = []
-        unsure = []
+        unsure = [:]
         freeLeft = nil
         sendsAlerts = false
         alertSetup = nil
@@ -422,7 +435,7 @@ final class LiveStore: ObservableObject {
         defaults.set(stops, forKey: Keys.stops)
         defaults.set(freeLeft, forKey: Keys.freeLeft)
         defaults.set(declined.map(\.uuidString), forKey: Keys.declined)
-        defaults.set(unsure.map(\.uuidString), forKey: Keys.unsure)
+        defaults.set(try? JSONEncoder().encode(unsure), forKey: Keys.unsure)
     }
 
     private static func day(of flight: Flight) -> String {

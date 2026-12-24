@@ -21,7 +21,7 @@ jobs:
         include:
           - { name: Unit tests, scheme: FlightDeck }
           # Launch time only means something in a Release build, so it is measured apart from these.
-          - { name: Walk-through, scheme: FlightDeckUI, only: "-only-testing:FlightDeckUITests/WalkthroughTests" }
+          - { name: Walk-through, scheme: FlightDeckUI, only: "-only-testing:FlightDeckUITests/WalkthroughTests -only-testing:FlightDeckUITests/FullListTests" }
           - { name: Accessibility, scheme: FlightDeckUI, only: "-only-testing:FlightDeckUITests/AccessibilityTests" }
     env:
       FLAGS: >-

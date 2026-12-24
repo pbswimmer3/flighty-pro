@@ -40,7 +40,7 @@ iOS. The commits after that change only the text colour on empty screens, tests,
 
 ## Tests
 
-There were none before. Now 188 unit tests and three walk-throughs, run on GitHub's machines on an iOS 26.2
+There were none before. Now 192 unit tests, five walk-throughs and two tests with full lists, run on GitHub's machines on an iOS 26.2
 simulator. The walk-throughs start from a fresh install: add a real flight by number, remove it, undo, remove it
 again; look up a number that isn't in the timetable; buy Plus through the screens. The purchase tests cover
 buying, reopening, restoring and a refund, against a local test store and not Apple's.
@@ -89,6 +89,10 @@ left about on time. The test now expects none, and 25 minutes after 40.
 
 One walk-through failed once, because it was run at 10:52 pm: it adds today's DL 482, which leaves at 7:35 am, and
 by then the page rightly says "Landing not confirmed". It now adds a flight that leaves at 11:30 pm.
+
+Found last, while testing the update from build 10: My Flights could stop answering for good after a flight was
+removed. The samples point to its lazy list, which now lays out all its rows at once. See STATUS.md for what is
+still open.
 
 Left alone: a flight that takes off and returns to the same airport still reads "In the air" for a while.
 

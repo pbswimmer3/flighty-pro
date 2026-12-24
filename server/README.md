@@ -60,10 +60,12 @@ node deploy.js           what it can do: try, up, check, paid on, paid off
   later.
 - **What the limits don't stop**: DeviceCheck says that an iPhone is real, not
   which one it is. Someone with a changed app could ask for pass after pass and
-  use up the day's lookups for everyone. It can't cost more than the limits.
+  use up the day's lookups for everyone, or keep the counting of free flights
+  busy. It can't cost more than the limits.
 - **What is kept**: a random number per copy of the app, the flights it
   follows, where to send alerts, and for a subscription the end of each payment.
-  A flight is deleted two days after it lands. `src/log.js` can only write a fixed list of words and numbers, so a
+  A flight is deleted two days after it lands. `src/log.js` can only write a
+  fixed list of words and numbers, so a
   flight number or a person can't end up in a log.
 
 A free Worker gets 10 ms of computing per request. The heaviest step, checking a

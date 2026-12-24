@@ -12,7 +12,7 @@ import { money } from "./usage.js";
 // The two halves are two runs, each with its own allowance (wrangler.toml).
 export const RUNS = {
   "*/5 * * * *": [endExpired, findWaiting, beginFollows],
-  "2-59/5 * * * *": [checkQuiet, (ctx) => ctx.deliver(), forget],
+  "2,7,12,17,22,27,32,37,42,47,52,57 * * * *": [checkQuiet, (ctx) => ctx.deliver(), forget],
 };
 
 /** Queries that one flight can take, and what the parts after it need. */

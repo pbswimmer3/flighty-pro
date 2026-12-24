@@ -12,7 +12,10 @@ struct MyFlightsView: View {
     var body: some View {
         NavigationStack(path: $router.flightsPath) {
             ScrollView {
-                LazyVStack(spacing: 14) {
+                // Not lazy on purpose. As a lazy stack the app stopped answering
+                // here, laying the rows out again and again; see FullListTests.
+                // The list is short: flights still to come and three flown.
+                VStack(spacing: 14) {
                     if store.flights.isEmpty {
                         emptyState
                     } else {

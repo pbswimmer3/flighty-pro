@@ -217,6 +217,7 @@ final class LiveWalkthroughTests: XCTestCase {
         scroll(to: used)
         XCTAssertTrue(used.label.contains("are for flights leaving from"))
         XCTAssertFalse(app.buttons["Follow Live"].exists)
+        app.swipeUp(velocity: .slow)
         picture("live 10b month used")
         back()
 
@@ -225,7 +226,7 @@ final class LiveWalkthroughTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         sleep(1)
         app.activate()
-        sleep(1)   // nobody taps while the app is still sliding in
+        sleep(1)   // iOS takes a tap during its opening animation for a drag
         card("KE 54").tap()
         let ended = text("Your subscription has ended")
         for _ in 0..<12 where !ended.exists { app.swipeUp(velocity: .slow) }

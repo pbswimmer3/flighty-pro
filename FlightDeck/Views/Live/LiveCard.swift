@@ -124,7 +124,7 @@ struct LiveCard: View {
         let next = calendar.dateInterval(of: .month, for: flight.scheduledDeparture)?.end ?? flight.scheduledDeparture
         var day = Date.FormatStyle.dateTime.month(.wide).day()
         day.timeZone = calendar.timeZone
-        return "The \(limit) live flights your subscription includes for \(month(of: flight)) are used. For flights leaving from \(next.formatted(day)), it starts again. This one stays in your list with its usual times and the aircraft's own signal."
+        return "The \(limit) live flights your subscription includes for \(month(of: flight)) are used. The next \(limit) are for flights leaving from \(next.formatted(day)). This one stays in your list with its usual times and the aircraft's own signal."
     }
 
     private static func month(of flight: Flight) -> String {

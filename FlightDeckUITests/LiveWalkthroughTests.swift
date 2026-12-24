@@ -206,7 +206,7 @@ final class LiveWalkthroughTests: XCTestCase {
         card("JL 791").tap()
         let used = text("your subscription includes for")
         scroll(to: used)
-        XCTAssertTrue(used.label.contains("it starts again"))
+        XCTAssertTrue(used.label.contains("are for flights leaving from"))
         XCTAssertFalse(app.buttons["Follow Live"].exists)
         picture("live 10b month used")
         back()

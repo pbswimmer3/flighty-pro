@@ -41,6 +41,10 @@ enum LiveError: Error, Equatable {
     case notFound, outOfReach
     /// This person has asked for a lot today.
     case limit
+    /// The subscription's flights for the month this one leaves in are used.
+    case monthLimit
+    /// As many at one time as the service keeps for one person.
+    case tooMany
     /// Everyone together has.
     case budgetUsed
     /// Down, slow, switched off, or no connection.
@@ -53,6 +57,8 @@ enum LiveError: Error, Equatable {
         case (402, _): .trialUsed
         case (404, "out_of_reach"): .outOfReach
         case (404, "not_found"): .notFound
+        case (429, "month_limit"): .monthLimit
+        case (429, "too_many"): .tooMany
         case (429, _): .limit
         case (503, "budget_used"): .budgetUsed
         default: .unavailable
@@ -90,10 +96,14 @@ struct LiveClient {
 
     struct Status: Decodable {
         struct Free: Decodable { var limit: Int; var left: Int }
-        struct Subscription: Decodable { var active: Bool }
+        /// `months`: live flights so far, by the month they leave in ("2027-01").
+        struct Subscription: Decodable { var active: Bool; var months: [String: Int]? }
+        /// What a subscription includes.
+        struct Plan: Decodable { var flightsPerMonth: Int }
         struct Follow: Decodable { var id: String; var flight: String; var kind: LiveFollow.Kind; var state: LiveFollow.State }
         var service: String
         var free: Free
+        var plan: Plan?
         var subscription: Subscription?
         var follows: [Follow]
     }

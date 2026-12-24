@@ -34,6 +34,10 @@ final class LiveStore: ObservableObject {
     /// The service answers but takes on nothing new: switched off, or the
     /// month's budget is used.
     @Published private(set) var isFull = false
+    /// Live flights a subscription includes, counted in the month they leave.
+    @Published private(set) var flightsPerMonth: Int
+    /// How many of them are used, by month ("2027-01").
+    @Published private(set) var usedInMonth: [String: Int]
     /// A source that asks to be named next to its data, by flight.
     @Published private(set) var credits: [UUID: String] = [:]
 
@@ -76,6 +80,8 @@ final class LiveStore: ObservableObject {
     static let freeFlights = 2
     /// The service keeps this many per person.
     static let mostFollows = 20
+    /// Until the service has said it. `FLIGHTS_PER_BUYER` in server/wrangler.toml.
+    static let usualFlightsPerMonth = 10
 
     init(client: LiveClient? = LiveService.address.map { LiveClient(address: $0) }, defaults: UserDefaults = .standard,
          proof: @escaping () async -> String? = LiveService.deviceProof, now: @escaping () -> Date = { .now }) {
@@ -86,12 +92,15 @@ final class LiveStore: ObservableObject {
         follows = defaults.data(forKey: Keys.follows).flatMap { try? JSONDecoder().decode([UUID: LiveFollow].self, from: $0) } ?? [:]
         stops = defaults.stringArray(forKey: Keys.stops) ?? []
         freeLeft = defaults.object(forKey: Keys.freeLeft) as? Int
+        flightsPerMonth = defaults.object(forKey: Keys.flightsPerMonth) as? Int ?? Self.usualFlightsPerMonth
+        usedInMonth = defaults.dictionary(forKey: Keys.usedInMonth) as? [String: Int] ?? [:]
         declined = Set((defaults.stringArray(forKey: Keys.declined) ?? []).compactMap(UUID.init))
         unsure = defaults.data(forKey: Keys.unsure).flatMap { try? JSONDecoder().decode([UUID: Date].self, from: $0) } ?? [:]
     }
 
     private enum Keys {
         static let follows = "liveFollows", stops = "liveStops", freeLeft = "liveFreeLeft", declined = "liveDeclined", unsure = "liveUnsure", shown = "liveShownPurchase", alerts = "liveAlerts"
+        static let flightsPerMonth = "liveFlightsPerMonth", usedInMonth = "liveUsedInMonth"
     }
 
     var isAvailable: Bool { client != nil }
@@ -104,6 +113,15 @@ final class LiveStore: ObservableObject {
         isAvailable && !flight.isSample && flight.timesAreGuessed != true && flight.phase != .cancelled && !flight.phase.isComplete
             && now() < flight.bestArrival && flight.scheduledDeparture < now().addingTimeInterval(360 * 86_400)
     }
+
+    /// Whether the subscription has no live flight left for the month this one
+    /// leaves in. One that is followed goes on, and one that was stopped may
+    /// be counted already: the service knows.
+    func isMonthUsed(for flight: Flight) -> Bool {
+        isSubscribed && follows[flight.id] == nil && !declined.contains(flight.id) && used(inMonthOf: flight) >= flightsPerMonth
+    }
+    func used(inMonthOf flight: Flight) -> Int { usedInMonth[Self.month(of: flight)] ?? 0 }
+    var usedThisMonth: Int { usedInMonth[String(Self.day(of: now(), in: Calendar(identifier: .gregorian)).prefix(7))] ?? 0 }
 
     // MARK: - Following
 
@@ -134,6 +152,7 @@ final class LiveStore: ObservableObject {
             return first
         } catch {
             if case LiveError.trialUsed = error { freeLeft = 0 }
+            if case LiveError.monthLimit = error { usedInMonth[Self.month(of: flight)] = max(used(inMonthOf: flight), flightsPerMonth) }
             unsure[flight.id] = if case LiveError.unavailable = error { now() } else { nil }
             save()
             throw error
@@ -213,15 +232,17 @@ final class LiveStore: ObservableObject {
     private func waiting(in flights: [Flight]) -> [Flight] {
         guard isSubscribed else { return [] }
         return flights
-            .filter { canFollow($0) && follows[$0.id] == nil && !declined.contains($0.id) }
+            .filter { canFollow($0) && follows[$0.id] == nil && !declined.contains($0.id) && !isMonthUsed(for: $0) }
             .filter { now().timeIntervalSince(failedAt[$0.id] ?? .distantPast) > 6 * 3600 }
             .sorted { $0.scheduledDeparture < $1.scheduledDeparture }
     }
 
     private func followAll(_ flights: [Flight]) async {
         guard isReachable, !isFull else { return }
-        for flight in waiting(in: flights).prefix(max(0, Self.mostFollows - follows.count)) {
+        for flight in waiting(in: flights).prefix(max(0, Self.mostFollows - follows.count)) where !isMonthUsed(for: flight) {
             do { try await follow(flight) }
+            // The next month may still have room.
+            catch LiveError.monthLimit { continue }
             catch LiveError.notFound, LiveError.outOfReach { failedAt[flight.id] = now() }
             // Anything else would be the answer for the next one too.
             catch { failedAt[flight.id] = now(); return }
@@ -262,6 +283,8 @@ final class LiveStore: ObservableObject {
         guard let status = try? await ask({ try await $0.status(pass: $1) }) else { return }
         freeLeft = status.free.left
         isFull = status.service != "working"
+        if let plan = status.plan { flightsPerMonth = plan.flightsPerMonth }
+        usedInMonth = status.subscription?.months ?? [:]
         let known = Dictionary(status.follows.map { ($0.id, $0) }) { $1 }
         for (id, follow) in follows {
             // Ended over there: landed two days ago, or no longer paid for.
@@ -299,6 +322,7 @@ final class LiveStore: ObservableObject {
         stops = []
         unsure = [:]
         freeLeft = nil
+        usedInMonth = [:]
         sendsAlerts = false
         alertSetup = nil
         save()
@@ -434,14 +458,20 @@ final class LiveStore: ObservableObject {
         defaults.set(try? JSONEncoder().encode(follows), forKey: Keys.follows)
         defaults.set(stops, forKey: Keys.stops)
         defaults.set(freeLeft, forKey: Keys.freeLeft)
+        defaults.set(flightsPerMonth, forKey: Keys.flightsPerMonth)
+        defaults.set(usedInMonth, forKey: Keys.usedInMonth)
         defaults.set(declined.map(\.uuidString), forKey: Keys.declined)
         defaults.set(try? JSONEncoder().encode(unsure), forKey: Keys.unsure)
     }
 
-    private static func day(of flight: Flight) -> String {
-        let day = flight.originCalendar.dateComponents([.year, .month, .day], from: flight.scheduledDeparture)
+    private static func day(of flight: Flight) -> String { day(of: flight.scheduledDeparture, in: flight.originCalendar) }
+
+    private static func day(of date: Date, in calendar: Calendar) -> String {
+        let day = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
     }
+
+    private static func month(of flight: Flight) -> String { String(day(of: flight).prefix(7)) }
 
     private static func leg(of flight: Flight) -> String {
         "\(flight.airlineCode)\(flight.flightNumber) \(day(of: flight))@\(flight.originIATA)>\(flight.destinationIATA)"

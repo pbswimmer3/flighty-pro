@@ -11,7 +11,7 @@ answer. Our service keeps followed flights until two days after landing, so it c
 | Data type in Apple's list | Collected | Linked to the user | Tracking | Purposes to tick |
 | --- | --- | --- | --- | --- |
 | Identifiers → **Device ID** (the address for alerts, and the random number for this copy of the app) | Yes | **Yes** | No | App Functionality |
-| Purchases → **Purchase History** (that Live is running, and until when) | Yes | **Yes** | No | App Functionality |
+| Purchases → **Purchase History** (that Live is running, until when, a refund, and how many live flights a month it was used for) | Yes | **Yes** | No | App Functionality |
 | Usage Data → **Product Interaction** | No | | | |
 | **Other Data** (flight numbers and dates followed or looked up) | Yes | **Yes** | No | App Functionality |
 
@@ -56,7 +56,7 @@ server address has them. What it writes:
 
 | Fact | Where it is true |
 | --- | --- |
-| What the server stores | `server/migrations/0001_live.sql`, twelve small tables, each with a comment |
+| What the server stores | `server/migrations/0001_live.sql`, fourteen small tables, each with a comment |
 | When it is deleted | `forget` in `server/src/timer.js`; "Delete My Live Data" is `forgetPerson` in `server/src/app.js` |
 | No flight number in a log next to a person | `server/src/log.js` can only write a fixed list of fields; tested in `server/test/server.test.js` |
 | Cloudflare's own request logs are off | `[observability]` in `server/wrangler.toml` |

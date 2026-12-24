@@ -18,7 +18,7 @@ struct LivePlanView: View {
                     Text("Know before the board does").scaledFont(28, weight: .bold)
                     row("door.left.hand.open", "Gates and belts", "Your gate when it's posted, and again if it moves. The baggage belt when you land.")
                     row("clock.badge.exclamationmark", "Delays and cancellations", "The new time, or that it isn't going, as soon as the airline's data says so.")
-                    row("airplane", "Every flight you add", "Followed without a tap, in the US and abroad, up to \(LiveStore.mostFollows) at a time and 10 new ones a day.")
+                    row("airplane", "Up to \(live.flightsPerMonth) flights a month", "Flights you add are followed without a tap, in the US and abroad, until \(live.flightsPerMonth) that leave in the same month are. More than that stay in your list with their usual times and the aircraft's own signal.")
                     Text("Airlines and airports publish this data, and now and then it is late or wrong. The screens at the airport come first.")
                         .scaledFont(14).foregroundStyle(Theme.textSecondary)
 
@@ -58,6 +58,7 @@ struct LivePlanView: View {
         case .active(let until, let renews):
             Label(renews ? "You have Live. It renews on \(day(until))." : "You have Live until \(day(until)). It won't renew.", systemImage: "checkmark.circle.fill")
                 .scaledFont(17, weight: .semibold).foregroundStyle(Theme.green)
+            Text("\(live.usedThisMonth) of \(live.flightsPerMonth) live flights used this month.").scaledFont(15)
             Button("Manage or Cancel") { managesPlan = true }.buttonStyle(TextButtonStyle())
         case .ended(let date):
             Text("Your subscription ended on \(day(date)).").scaledFont(15, weight: .semibold)
@@ -86,7 +87,7 @@ struct LivePlanView: View {
             }
             .buttonStyle(.plain)
             .disabled(isBuying)
-            Text("\(product.displayPrice) each year, charged to your Apple Account, until you cancel. Cancel any time in your App Store subscriptions, at least a day before it renews.")
+            Text("\(product.displayPrice) each year for up to \(live.flightsPerMonth) live flights a month, charged to your Apple Account until you cancel. Cancel any time in your App Store subscriptions, at least a day before it renews.")
                 .scaledFont(14).foregroundStyle(Theme.textSecondary)
         } else if plans.isLoading {
             ProgressView("Checking the price")

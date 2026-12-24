@@ -23,8 +23,15 @@ dry first.
 
 ## The price
 
-Two live flights are free per iPhone. After that, Flight Dash Live is one subscription for all flights, $19.99 a year, separate from
-Plus. It exists only in the local StoreKit file.
+Two live flights are free per iPhone. After that, Flight Dash Live is one subscription, $19.99 a year, for up to 10 live flights a
+month, separate from Plus. It exists only in the local StoreKit file.
+
+**Why 10 a month.** Every new flight costs up to 10 cents, and all subscribers share what the server may spend. Without a limit, one of
+them could follow 10 a day, use up everybody's month in 10 days, and cost far more than they pay. A flight counts in the month
+it leaves, by the date on the ticket, once per subscription however many iPhones follow it. Its live updates begin two days before
+departure; one that is dropped before that gives its place back. Past the limit a flight stays in the list and
+is tracked by the phone, as without a subscription, and the app says from which date there are more. Changing the number:
+[GO_LIVE.md](overhaul/live/GO_LIVE.md#the-monthly-limit).
 
 **The free count is kept with DeviceCheck, not App Attest.** It has to survive a reinstall, and Apple says that App Attest keys don't.
 DeviceCheck keeps two bits per iPhone at Apple, which is just enough to count to two, and it tells us nothing else about the phone.
@@ -89,5 +96,6 @@ A line that is empty two times out of three, just before departure, is worse tha
 
 ## Not tried for real
 
-Everything was tested with made-up flights and messages on a Mac. Not yet tried: a real follow and FlightByte's real messages, Apple's
+Real lookups at FlightByte were read correctly on 2026-12-23. Everything else was tested with made-up flights and messages on a Mac.
+Not yet tried: a real follow and FlightByte's real messages, Apple's
 DeviceCheck and push services, and the server on Cloudflare. GO_LIVE.md has a trial for these before anything is released.

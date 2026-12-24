@@ -22,10 +22,11 @@ This happens only when you follow a flight live, or search for a flight number t
 
 | What | Why | Kept for |
 | --- | --- | --- |
-| The flight number, date and airports, and a random number the app gives that flight | To find the flight and tell you about changes | Until two days after it lands, also if you stop following it earlier, so that following it again doesn't use up another free flight. A number you only looked up: up to two days after |
+| The flight number, date and airports, and a random number the app gives that flight | To find the flight and tell you about changes | Until two days after it lands, also if you stop following it earlier, so that following it again isn't counted twice. A number you only looked up: up to two days after |
 | A random number for this copy of the app | So one person's flights and limits can be told from another's. It says nothing about who you are | Until you delete it, or 400 days without use |
 | A token from Apple that proves this is a real iPhone | To count your two free live flights, also after a reinstall. Apple keeps that count for this iPhone | The token isn't kept. A copy of the count, 0 to 2, is kept with the random number |
-| If you subscribe: Apple's signed receipt for the subscription | To check that it is running | Only its end date and a scrambled form of its number, up to 400 days after it ends |
+| If you subscribe: Apple's signed receipt for the subscription | To check that it is running | The receipt isn't kept. For each yearly payment we keep the end date, a refund if there was one, and scrambled forms of Apple's numbers for the subscription and the payment, up to 400 days after it ends |
+| If you subscribe: how many live flights you used in each month | A subscription covers a number of flights a month | Until about a day after that month is over |
 | How many flights you looked up and followed today | To keep one person from using up everybody's share | A few days |
 | If alerts are on: the address Apple gives this app for sending alerts, which kinds you want, and whether you use 24-hour time | To send alerts while the app is closed | Until you turn alerts off, stop following flights, or delete it |
 
@@ -35,7 +36,7 @@ Like any web service, ours sees your IP address while it answers. It is not writ
 
 Our service gets flight information from FlightByte and, for airports in Norway, from Avinor. They receive flight numbers and dates from our service, not from your iPhone, and nothing that tells them who asked.
 
-**To delete it:** Settings, Live updates, Delete My Live Data. It is gone from our service at once. One thing stays if you subscribed: the subscription's end date with the scrambled number, so that a refunded purchase can't be used again. It isn't tied to your flights or your iPhone. Deleting the app alone doesn't do this, but flights are still removed two days after they land.
+**To delete it:** Settings, Live updates, Delete My Live Data. It is gone from our service at once. If you subscribed, two things stay for the times given above: the payments' end dates with the scrambled numbers, so that a refunded purchase can't be used again, and how many live flights the subscription has used in a month. Neither says which flights they were or which iPhone it was. If you use the subscription on another iPhone too, delete it there as well. Deleting the app alone doesn't do this, but flights are still removed two days after they land.
 
 ## Who else the app talks to
 

@@ -92,6 +92,8 @@ final class LiveWalkthroughTests: XCTestCase {
     func testLiveFromTheFirstFreeFlightToTheEndOfASubscription() throws {
         try tell("free-used")
         try tell("down", ["down": false])
+        // Ten flights would be a long walk.
+        try tell("flights-per-buyer", ["limit": 1])
         store = try SKTestSession(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Config/FlightDash.storekit"))
         store.resetToDefaultState()
@@ -186,6 +188,9 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(buy.waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["Restore Purchase"].exists)
         XCTAssertTrue(text("Nothing is deleted").exists)
+        let promise = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Up to 1 flights a month'")).firstMatch
+        XCTAssertTrue(promise.exists, "the limit isn't said where it is sold")
+        XCTAssertTrue(text("up to 1 live flights a month, charged").exists, "nor next to the price")
         picture("live 08 subscription")
         buy.tap()
         XCTAssertTrue(text("You have Live").waitForExistence(timeout: 20))
@@ -194,6 +199,16 @@ final class LiveWalkthroughTests: XCTestCase {
         // The third flight follows without another tap.
         XCTAssertTrue(app.buttons["Stop Live Updates"].waitForExistence(timeout: 20))
         picture("live 10 followed by itself")
+        back()
+
+        // That was the month's last one. The next stays in the list, and says why.
+        addFlight("OZ231", shows: "HNL to ICN")
+        card("OZ 231").tap()
+        let used = text("your subscription includes for")
+        scroll(to: used)
+        XCTAssertTrue(used.label.contains("it starts again"))
+        XCTAssertFalse(app.buttons["Follow Live"].exists)
+        picture("live 10b month used")
         back()
 
         // 8. It ends: the flights that are about to leave are seen through.
@@ -208,7 +223,7 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["Stop Live Updates"].exists)
         picture("live 11 ended")
         back()
-        for number in ["JL 73", "NH 183", "KE 54"] { XCTAssertTrue(card(number).exists, "\(number) is gone") }
+        for number in ["JL 73", "NH 183", "KE 54", "OZ 231"] { XCTAssertTrue(card(number).exists, "\(number) is gone") }
 
         // 9. Settings, and deleting what the service holds.
         app.tabBars.buttons["Settings"].tap()
@@ -222,6 +237,7 @@ final class LiveWalkthroughTests: XCTestCase {
         yes.tap()
         XCTAssertTrue(text("Deleted.").waitForExistence(timeout: 15))
         XCTAssertEqual((try tell("state")["follows"] as? [Any])?.count, 0, "the server still follows something")
+        try tell("flights-per-buyer", ["limit": 10])
         store.clearTransactions()
         removeEverything()
     }

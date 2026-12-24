@@ -21,6 +21,10 @@ final class LiveTests: XCTestCase {
         var refusesPassOnce = false
         var freeLeft = 2
         var follows: [(id: String, flight: String)] = []
+        /// A subscription's live flights in one month, and those used so far.
+        var perMonth = 10
+        var months: [String: Int] = [:]
+        var counted: Set<String> = []
         /// What the service makes of the purchase it was shown.
         var hasPaid = false
         /// A purchase it is shown counts.
@@ -47,7 +51,8 @@ final class LiveTests: XCTestCase {
             if refusesPassOnce { refusesPassOnce = false; return try answer(401, ["error": ["code": "no_pass"]]) }
             if url.path() == "/v1/status" {
                 if let work = meanwhile { meanwhile = nil; await work() }
-                return try answer(200, ["service": "working", "free": ["limit": 2, "left": freeLeft], "subscription": NSNull(),
+                return try answer(200, ["service": "working", "free": ["limit": 2, "left": freeLeft], "plan": ["flightsPerMonth": perMonth],
+                                        "subscription": hasPaid ? ["active": true, "until": "2030-01-01T00:00:00Z", "months": months] : NSNull(),
                                         "follows": follows.map { ["id": $0.id, "flight": $0.flight, "kind": "free", "state": "live"] }])
             }
             if request.httpMethod == "DELETE" {
@@ -57,6 +62,15 @@ final class LiveTests: XCTestCase {
             if let refusal { return try answer(refusal.status, ["error": ["code": refusal.code]]) }
             if url.path() == "/v1/follows" {
                 guard hasPaid || freeLeft > 0 else { return try answer(402, ["error": ["code": "trial_used"]]) }
+                let which = body["flight"] as? String ?? ""
+                if hasPaid, !counted.contains(which) {
+                    let month = String((body["day"] as? String ?? "").prefix(7))
+                    guard months[month, default: 0] < perMonth else {
+                        return try answer(429, ["error": ["code": "month_limit", "limit": perMonth, "month": month, "again": "a day"]])
+                    }
+                    months[month, default: 0] += 1
+                    counted.insert(which)
+                }
                 let id = "f\(follows.count + 1)"
                 follows.append((id, body["flight"] as? String ?? ""))
                 if !hasPaid { freeLeft -= 1 }
@@ -388,12 +402,13 @@ final class LiveTests: XCTestCase {
         let live = live()
         let flight = try flight()
         let cases: [(Int, String, LiveError)] = [(402, "trial_used", .trialUsed), (503, "budget_used", .budgetUsed), (503, "paused", .unavailable),
-                                                 (429, "daily_limit", .limit), (404, "not_found", .notFound), (401, "no_proof", .noProof)]
+                                                 (429, "daily_limit", .limit), (429, "too_many", .tooMany),
+                                                 (429, "month_limit", .monthLimit), (404, "not_found", .notFound), (401, "no_proof", .noProof)]
         for (status, code, expected) in cases {
             server.refusal = (status, code)
             do { try await live.follow(flight); XCTFail(code) } catch { XCTAssertEqual(error as? LiveError, expected) }
             XCTAssertFalse(live.isFollowing(flight))
-            XCTAssertFalse(LiveCard.explain(expected, flight: flight).isEmpty)
+            XCTAssertFalse(LiveCard.explain(expected, flight: flight, limit: 10).isEmpty)
         }
         XCTAssertEqual(live.freeLeft, 0, "both are used")
         XCTAssertEqual(LiveStore(client: nil, defaults: defaults).freeLeft, 0, "and still are after a relaunch")
@@ -455,6 +470,71 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(server.asked.filter { $0.path == "/v1/session" }.count, sessions)
         await live.use(proof("1 refunded"), isActive: false)
         XCTAssertEqual(server.asked.filter { $0.path == "/v1/session" }.count, sessions + 1)
+    }
+
+    /// What a subscription includes is counted in the month a flight leaves.
+    func testAFullMonthLeavesTheRestAsTheyAreAndTheNextMonthGoesOn() async throws {
+        let january = try XCTUnwrap(Calendar(identifier: .gregorian).date(from: DateComponents(timeZone: .gmt, year: 2027, month: 1, day: 15, hour: 10)))
+        clock = january.addingTimeInterval(-86_400)
+        func flight(day: Double) throws -> Flight {
+            var flight = try self.flight()
+            flight.scheduledDeparture = january.addingTimeInterval(day * 86_400)
+            flight.scheduledArrival = flight.scheduledDeparture.addingTimeInterval(8 * 3600)
+            return flight
+        }
+        server.hasPaid = true
+        server.freeLeft = 0
+        server.perMonth = 2
+        let flights = [try flight(day: 0), try flight(day: 1), try flight(day: 2), try flight(day: 3), try flight(day: 20)]
+        let live = live()
+        XCTAssertEqual(live.flightsPerMonth, 10, "what it says before the service has been asked")
+        await live.use(proof("1"), isActive: true)
+        await live.refresh(flights: flights)
+        XCTAssertEqual(Set(live.follows.keys), Set([flights[0], flights[1], flights[4]].map(\.id)), "two in January, and February's")
+        XCTAssertEqual([live.isMonthUsed(for: flights[0]), live.isMonthUsed(for: flights[2]), live.isMonthUsed(for: flights[3])], [false, true, true])
+        XCTAssertEqual([live.flightsPerMonth, live.used(inMonthOf: flights[2]), live.used(inMonthOf: flights[4]), live.usedThisMonth], [2, 2, 1, 2])
+
+        // Knowing that, it doesn't ask again at every opening, also after a relaunch.
+        func requests() -> Int { server.asked.filter { $0.path == "/v1/follows" }.count }
+        XCTAssertEqual(requests(), 3)
+        let again = self.live()
+        await again.use(proof("1"), isActive: true)
+        XCTAssertTrue(again.isMonthUsed(for: flights[2]))
+        await again.refresh(flights: flights)
+        XCTAssertEqual(requests(), 3)
+
+        let words = LiveCard.monthUsed(flights[2], limit: again.flightsPerMonth)
+        for part in ["2 live flights", "for January are used", "leaving from February 1", "stays in your list"] { XCTAssertTrue(words.contains(part), words) }
+
+        // One that was stopped may still be counted, so it can be followed again.
+        await again.stop(flights[0].id)
+        XCTAssertFalse(again.isMonthUsed(for: flights[0]))
+        await again.refresh(flights: flights)
+        XCTAssertFalse(again.isFollowing(flights[0]), "not by itself")
+        try await again.follow(flights[0])
+        XCTAssertEqual(again.used(inMonthOf: flights[0]), 2)
+
+        // The service allows more, or a place came back: the rest follow.
+        server.perMonth = 10
+        await again.refresh(flights: flights)
+        XCTAssertEqual(again.follows.count, 5)
+        // Without a subscription there is no month to fill.
+        await again.use(proof("1 ended"), isActive: false)
+        XCTAssertFalse(again.isMonthUsed(for: flights[2]))
+    }
+
+    /// The first it hears of a full month can be the refusal itself.
+    func testARefusalForTheMonthIsNotTriedForTheNextFlight() async throws {
+        let live = live()
+        server.hasPaid = true
+        await live.use(proof("1"), isActive: true)
+        try await live.follow(try flight())
+        server.refusal = (429, "month_limit")
+        let two = [try flight(), try flight()]
+        await live.refresh(flights: two)
+        let asked = server.asked.filter { $0.path == "/v1/follows" }.count
+        XCTAssertEqual(asked, 2)
+        XCTAssertTrue(two.allSatisfy { live.isMonthUsed(for: $0) })
     }
 
     func testAFlightAddedDuringARefreshIsFollowedToo() async throws {

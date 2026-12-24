@@ -32,7 +32,7 @@ YOUR FLIGHT, LIVE
 GATES, DELAYS AND BELTS (NEW)
 • Follow a flight live to see its gate, new times, a cancellation and the baggage belt.
 • Alerts for these arrive with the app closed.
-• Your first two live flights are free. After that, Flight Dash Live follows them all for one yearly price.
+• Your first two live flights are free. After that, Flight Dash Live covers up to 10 a month for one yearly price.
 
 HOW LATE WILL IT BE?
 • For US flights, a forecast built on a year of US government records. It shows what it is based on and every factor that moved it, such as FAA delay programs and poor visibility.
@@ -60,7 +60,7 @@ Plus adds two tools for flights within the US:
 Plus is a single purchase and works with Family Sharing. Past records are a guide, not a promise.
 
 FLIGHT DASH LIVE (OPTIONAL, YEARLY)
-• Live updates for every flight you add, up to 20 at a time and 10 new ones a day.
+• Up to 10 live flights a month, counted in the month they leave. More than that stay in your list with their usual times.
 • $19.99 a year in the US, charged to your Apple Account. It renews each year until you cancel in your App Store subscriptions, at least a day before.
 • When it ends, nothing is deleted, and flights in the air or leaving within two days stay live.
 Live and Plus are separate. Everything else is free.
@@ -77,18 +77,18 @@ Flight Dash is an independent app. It is not affiliated with, endorsed by or spo
 Terms of use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 ```
 
-Count: **3948 / 4000 characters**
+Count: **3995 / 4000 characters**
 
 ### What's New (4000)
 ```text
-Live updates. Follow a flight live and Flight Dash tells you about its gate, delays, a cancellation and the baggage belt, also with the app closed. Your first two flights are free. After that there is one yearly subscription for all your flights.
+Live updates. Follow a flight live and Flight Dash tells you about its gate, delays, a cancellation and the baggage belt, also with the app closed. Your first two flights are free. After that there is one yearly subscription for up to 10 live flights a month.
 
 Everything that was free stays free, and Flight Dash Plus is unchanged.
 
 You can now also search for flights outside the US by number.
 ```
 
-Count: **382 / 4000 characters**
+Count: **395 / 4000 characters**
 
 ## TestFlight
 

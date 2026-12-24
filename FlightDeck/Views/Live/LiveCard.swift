@@ -38,17 +38,26 @@ struct LiveCard: View {
             SectionHeader(title: "Live updates", systemImage: "dot.radiowaves.left.and.right")
             Text("The gate, delays, a cancellation and the baggage belt for this flight, as they change.")
                 .scaledFont(14).fixedSize(horizontal: false, vertical: true)
-            if let problem {
-                Text(problem).scaledFont(13, weight: .medium).foregroundStyle(Theme.orange).fixedSize(horizontal: false, vertical: true)
-            }
-            if needsPlan {
-                button("See Flight Dash Live") { showsPlan = true }
+            if live.isMonthUsed(for: flight) {
+                Text(Self.monthUsed(flight, limit: live.flightsPerMonth)).scaledFont(14, weight: .medium).fixedSize(horizontal: false, vertical: true)
             } else {
-                button(isWorking ? "One moment…" : "Follow Live") { Task { await start() } }.disabled(isWorking)
+                start
             }
-            Text(price).scaledFont(13).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var start: some View {
+        if let problem {
+            Text(problem).scaledFont(13, weight: .medium).foregroundStyle(Theme.orange).fixedSize(horizontal: false, vertical: true)
+        }
+        if needsPlan {
+            button("See Flight Dash Live") { showsPlan = true }
+        } else {
+            button(isWorking ? "One moment…" : "Follow Live") { Task { await follow() } }.disabled(isWorking)
+        }
+        Text(price).scaledFont(13).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
@@ -66,7 +75,9 @@ struct LiveCard: View {
 
     /// What a tap would cost, before the tap.
     private var price: String {
-        if plans.plan.isActive { return "Part of your subscription." }
+        if plans.plan.isActive {
+            return "Part of your subscription: \(live.used(inMonthOf: flight)) of \(live.flightsPerMonth) live flights used for \(Self.month(of: flight))."
+        }
         let left = switch live.freeLeft {
         case nil: "Your first \(LiveStore.freeFlights) live flights are free."
         case 0: "Your \(LiveStore.freeFlights) free live flights are used. Live is a yearly subscription."
@@ -77,7 +88,7 @@ struct LiveCard: View {
         return "Your subscription ended on \(date.formatted(date: .abbreviated, time: .omitted)). \(left)"
     }
 
-    private func start() async {
+    private func follow() async {
         isWorking = true
         defer { isWorking = false }
         problem = nil
@@ -87,21 +98,39 @@ struct LiveCard: View {
             let reason = error as? LiveError ?? .unavailable
             problem = reason == .trialUsed && plans.plan.isActive
                 ? "The live service couldn't confirm your subscription. Try again in a minute, or restore it in Settings."
-                : Self.explain(reason, flight: flight)
+                : Self.explain(reason, flight: flight, limit: live.flightsPerMonth)
             if let problem { AccessibilityNotification.Announcement(problem).post() }
         }
     }
 
     /// What went wrong, and that nothing was lost by it.
-    static func explain(_ error: LiveError, flight: Flight) -> String {
+    static func explain(_ error: LiveError, flight: Flight, limit: Int) -> String {
         switch error {
         case .trialUsed: "Your free live flights are used."
         case .notFound, .outOfReach: "The live service doesn't know \(flight.displayNumber) on this day and route. Check them against your ticket."
         case .limit: "That's the most live flights for today. Try again tomorrow."
+        case .monthLimit: monthUsed(flight, limit: limit)
+        case .tooMany: "\(LiveStore.mostFollows) flights are followed live already, the most at one time. When one has landed, this one can follow."
         case .noProof: "Apple couldn't confirm this iPhone just now, so live updates can't start. Try again in a while."
         case .budgetUsed: "Live updates are full for this month. Flight Dash goes on following the aircraft's own signal."
         case .noPass, .unavailable: "Live updates can't be started right now. Flight Dash goes on following the aircraft's own signal."
         }
+    }
+
+    /// The subscription's month is full: what that means for this flight, and
+    /// from when on there are more.
+    static func monthUsed(_ flight: Flight, limit: Int) -> String {
+        let calendar = flight.originCalendar
+        let next = calendar.dateInterval(of: .month, for: flight.scheduledDeparture)?.end ?? flight.scheduledDeparture
+        var day = Date.FormatStyle.dateTime.month(.wide).day()
+        day.timeZone = calendar.timeZone
+        return "The \(limit) live flights your subscription includes for \(month(of: flight)) are used. For flights leaving from \(next.formatted(day)), it starts again. This one stays in your list with its usual times and the aircraft's own signal."
+    }
+
+    private static func month(of flight: Flight) -> String {
+        var month = Date.FormatStyle.dateTime.month(.wide)
+        month.timeZone = flight.originCalendar.timeZone
+        return flight.scheduledDeparture.formatted(month)
     }
 
     // MARK: Followed

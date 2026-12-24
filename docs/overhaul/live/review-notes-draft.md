@@ -21,7 +21,7 @@ For a flight someone chooses to follow live, our own small service adds gates, d
 To see it: add a flight that leaves within two days, open it, tap Follow Live on the Live updates card. The first two flights are free, with no purchase. The third shows the subscription, which is also in Settings > Flight Dash Live. Sample flights are made up and can't be followed.
 
 PURCHASES
-Flight Dash Live (com.personal.flightdeck.live.yearly): auto-renewing, one year, no introductory offer. It follows every upcoming flight live. The screen shows price, period, limits, what happens when it ends, Restore Purchase, Manage or Cancel, privacy and terms. If the service is down or full, it says so and doesn't offer the purchase.
+Flight Dash Live (com.personal.flightdeck.live.yearly): auto-renewing, one year, no introductory offer. It covers up to 10 live flights a month; more stay in the list with the free data, and the app says when it starts again. The screen shows price, period, this limit, what happens when it ends, Restore Purchase, Manage or Cancel, privacy and terms. If the service is down or full, it says so and doesn't offer the purchase.
 Flight Dash Plus (com.personal.flightdeck.plus): non-consumable, unchanged. Settings > Flight Dash Plus, or compare a fourth route in Odds. It unlocks unlimited route comparisons and backup flights on US flights.
 
 DATA AND PRIVACY
@@ -37,7 +37,7 @@ Aircraft positions are estimates. The app says it is not an air-traffic-control 
 Sources are credited in Settings > Acknowledgements. No airline logos. Not affiliated with any airline or data provider.
 ```
 
-Count: **3520 / 4000 bytes**
+Count: **3607 / 4000 bytes**
 
 ## For the reviewer to be able to test it
 

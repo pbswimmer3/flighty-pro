@@ -16,7 +16,9 @@ struct LiveSettingsSection: View {
                 Button { showsPlan = true } label: { LabeledContent("Flight Dash Live") { Text(plan) } }
                 LabeledContent("Live data") { Text(state) }
                 LabeledContent("Flights followed live") { Text("\(live.follows.count)").monospacedDigit() }
-                if let left = live.freeLeft, !plans.plan.isActive {
+                if plans.plan.isActive {
+                    LabeledContent("Live flights this month") { Text("\(live.usedThisMonth) of \(live.flightsPerMonth)").monospacedDigit() }
+                } else if let left = live.freeLeft {
                     LabeledContent("Free live flights left") { Text("\(left)").monospacedDigit() }
                 }
                 if live.freeLeft != nil {
@@ -38,7 +40,7 @@ struct LiveSettingsSection: View {
                     Task { result = await live.forgetMe() ? "Deleted." : "The live service can't be reached. Nothing was deleted; try again later." }
                 }
             } message: {
-                Text("Live updates stop for every flight. Your flights stay in the app. Free live flights already used stay used, and a subscription goes on until you cancel it with Apple: flights you add from then on are followed again.")
+                Text("Live updates stop for every flight. Your flights stay in the app. Live flights already used stay counted, free ones and this month's. A subscription goes on until you cancel it with Apple: flights you add from then on are followed again.")
             }
         }
     }

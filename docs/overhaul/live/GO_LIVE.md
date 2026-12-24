@@ -72,8 +72,10 @@ Every line should say `ok`.
    node deploy.js paid on --plan free
    ```
 
-**To stop all spending, at any time:** `node deploy.js paid off`. Within a minute the app is back to what it does without the server, for
-everyone, without an update.
+**To stop all spending, at any time, from any folder or Mac:** `node deploy.js paid off`. It asks the server afterwards, and says "PAID CALLS
+ARE NOT SWITCHED OFF" if they aren't. Within a minute the app is back to what it does without the server, for everyone, without an update.
+Putting a new version online never switches them on. If the command itself can't get through: in Cloudflare's dashboard, D1 →
+`flightdash-live` → Console, run `UPDATE switches SET value = 'off' WHERE name = 'paid'`.
 
 Read FlightByte's terms once before you pay. They allow showing the data in a paid app and forbid passing it on as a feed. They don't
 say how long an answer may be kept; the server keeps a flight until two days after it lands.
@@ -95,6 +97,19 @@ app closed. Only this can prove what has never been tried for real:
 - Following a flight at FlightByte, and its messages. Built from its documentation, tested with made-up messages.
 - Apple's count of free flights, and Apple's push service. The check in step 3 proves that both take the key.
 - The server on Cloudflare instead of on a Mac.
+
+### To confirm on the first day
+
+Do these on FlightByte's free plan with the cap for extra flights at $0. Then the worst that can happen is that one of the month's 3 flights is
+used up. All of it together takes two flights.
+
+| What nobody knows yet | How to find out safely | If it's not as hoped |
+|---|---|---|
+| Is a repeated request charged twice? FlightByte's documentation says the same key returns the same follow, but not what that costs | After the flight above, look at the number of flights used on its Plan page. Let Claude send the same request once more with the same key, and look again. It has to say 1 both times | Tell Claude before step 7. The server already looks a flight up in FlightByte's list before it asks again, so this could only happen when that list is wrong |
+| Does a pack renew by itself? The price page calls it a one-time payment | Before you buy: the payment page must not mention a next payment. Afterwards: its billing page must not show one | Cancel there. The server never buys anything |
+| Are the prices still the ones below? | Compare the price page with the last paragraph of this page, on the day you buy | A plan with fewer flights: lower its numbers under `PLANS` in `server/deploy.js`, then `paid on` again |
+| Does the off switch work out there? | `node deploy.js paid off`, then try to follow a flight: the app has to say that it can't be started right now. Then `paid on --plan free` | Switch it off in Cloudflare's dashboard, as in step 4, and tell Claude |
+| Do free flights stay used after the app is deleted? | Follow two flights, delete the app, install it again, try a third. The app has to offer the subscription | Don't let testers in. Each new install could cost 20 cents |
 
 ## 6. The subscription (15 min)
 
@@ -127,8 +142,13 @@ Buy the $20 pack on FlightByte's Plan page, then:
 node deploy.js paid on --plan pack
 ```
 
-This allows 100 flights a month for everyone together. When a month is full, nobody is charged and nothing breaks: new flights are
-turned away, free flights aren't used up, the subscription isn't offered, and followed flights go on.
+This allows 100 flights a month for everyone together, so **a pack lasts about two months at full use**, and up to 12 with less.
+
+**When everyone's month is used up**, nothing is charged and nothing breaks. Flights that are already live go on. New ones aren't followed live,
+**also not for people who have subscribed**: the app says that live updates are full for this month and goes on with the free data. Free flights
+aren't used up by trying, and the subscription isn't for sale while it lasts. It ends when the next month begins, or at once when you
+buy a larger plan and switch to it. `node deploy.js check` shows how many of the month's flights are used; look when it has been a busy week.
+Ten subscribers who use all their 10 flights fill a month of 100.
 
 | When | What to do | Command |
 |---|---|---|
@@ -156,11 +176,24 @@ same month, which is the most it can be; 5 in 100 subscribe; a subscriber takes 
 
 - **The free tries are nearly all of it, once per person:** 10 cents a flight from a pack, 2 to 3 cents on Starter or Growth. That is at most 20
   cents for each person who joins.
-- Income is $19.99 less Apple's 15%, spread over 12 months: $1.42 a month per subscriber.
-- For 1,000 people joining in one month, extra flights have to be allowed at FlightByte: $3 as the cap, and `FOLLOWS_PER_MONTH` in
-  `deploy.js` raised to match. Without that, the last 100 flights wait for the next month.
+- Income is $19.99 less Apple's 15%, spread over 12 months: $1.42 a month per subscriber. With Apple's normal 30% it is $1.17.
+- For 1,000 people joining in one month, extra flights have to be allowed at FlightByte: $3 as the cap, and `follows` for `growth` under `PLANS`
+  in `server/deploy.js` raised from 1,900 to 2,100. Without that, the last 200 flights wait for the next month.
+- If every subscriber used all 10 flights every month: $0.50 a month with 10 people, $5 with 100, $19 with 1,000. Still less than they bring in.
 - Cloudflare stays at $0. Its free plan takes 100,000 requests and 100,000 database writes a day; 1,000 people make a few thousand. If it is ever
   too small, the paid plan is $5 a month.
+
+### The monthly limit
+
+A subscription covers **10 live flights a month**, counted in the month they leave. Later ones stay in the list with the free data, and the app
+says from which date there are more.
+
+- **The most one subscriber can cost:** 10 flights a month, $1 at a pack's 10 cents a flight. A subscription year touches 13 calendar months, so
+  130 flights, $13, against the $16.99 it brings in ($13.99 with Apple's normal 30%).
+- **Without the limit** one subscriber could follow 10 a day: everyone's 100 would be gone in 10 days.
+- **To change it**, decide it together with the price, before the subscription is on sale. Set `FLIGHTS_PER_BUYER` in `server/wrangler.toml`, run
+  `node --test test/texts.test.js` in `server`, change every place it names, then `node deploy.js up`. The app shows the server's number
+  within one opening, without an update. After people have bought it, only raise it: they paid for 10.
 
 Prices read on 2026-12-23. Free: 3 flights a month. Packs: 200 flights $20, 600 for $55, 2,000 for $180, good for 12 months. Hobby $9 with 100
 flights, Starter $19 with 1,000, Growth $49 with 2,000; extra flights 8, 5 and 3 cents.

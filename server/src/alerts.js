@@ -43,16 +43,17 @@ const CLAIM = 12;
 
 /** Sends what is waiting. What fails is tried again by the timer, for half an hour. */
 export async function deliver(ctx) {
+  const begun = ctx.now();
   while (ctx.queriesLeft() >= 2 && ctx.fetchesLeft() > 0) {
     const now = ctx.now();
     // Claimed before they are sent: twice is worse than a rare miss. One that
-    // failed just now waits for the next run.
+    // fails in this run waits for the next.
     const { results } = await ctx.db.prepare(
       `UPDATE outbox SET sent_at = ?, tries = tries + 1 WHERE id IN (
          SELECT o.id FROM outbox o JOIN installs i ON i.id = o.install
          WHERE o.sent_at IS NULL AND o.tries < 5 AND o.created_at > ? AND o.tried_at < ? AND i.push_token IS NOT NULL ORDER BY o.created_at LIMIT ?)
        RETURNING id, message, (SELECT push_token FROM installs WHERE id = install) AS token, (SELECT push_env FROM installs WHERE id = install) AS env`)
-      .bind(now, now - TOO_OLD, now, Math.min(ctx.fetchesLeft(), CLAIM)).all();
+      .bind(now, now - TOO_OLD, begun, Math.min(ctx.fetchesLeft(), CLAIM)).all();
     if (!results.length) return;
     const failed = [], gone = [];
     for (let i = 0; i < results.length; i += AT_ONCE) {

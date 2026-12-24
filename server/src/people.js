@@ -161,7 +161,10 @@ export async function takeFree(ctx, who, leg, device) {
       const isStillOurs = await ctx.db.prepare(`UPDATE installs SET free_unsure = ? WHERE id = ? AND ${HOLDS}`).bind(used + 1, who.id, "free flights", holder).run();
       if (!isStillOurs.meta.changes) throw new Refusal(503, "busy", { retryAfter: 5 });
       await ctx.deviceCheck.setUsed(device, used + 1).catch(async (error) => {
-        if (error.message === "not_a_device" || (await ctx.deviceCheck.used(device)) <= used) throw error;
+        // A clear no: nothing was saved, and nothing is owed later.
+        if (error.message === "not_a_device") await counted(used).run();
+        else if ((await ctx.deviceCheck.used(device)) > used) return;
+        throw error;
       });
       await ctx.db.batch([counted(used + 1), taken]);
     } catch (error) {

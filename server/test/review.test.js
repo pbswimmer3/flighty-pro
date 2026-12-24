@@ -119,6 +119,17 @@ test("a free flight is only counted by whoever still holds the lock", async () =
   assert.equal(w.device.bits.get("phone"), 1);
 });
 
+test("a no from Apple while the count is written leaves nothing owed", async () => {
+  const w = world({ flights: some(4) });
+  const who = await w.join("phone"), again = await w.join("phone");
+  const { setUsed } = w.device;
+  w.device.setUsed = async () => { w.device.setUsed = setUsed; throw new DeviceCheckError("not_a_device"); };
+  assert.equal((await w.follow(who, w.source.flights[0])).body.error.code, "no_proof");
+  assert.equal((await w.follow(again, w.source.flights[1])).status, 200);
+  assert.equal((await w.follow(who, w.source.flights[0])).status, 200);
+  assert.equal((await w.follow(who, w.source.flights[2])).body.error.code, "trial_used");
+});
+
 // MARK: 3. Someone else's typo
 
 test("a wrong airport doesn't hide the flight from anyone else", async () => {
@@ -262,6 +273,36 @@ test("eight flights near departure stay under fifty database queries in every ru
   assert.equal((await ask(w, "SELECT COUNT(*) AS n FROM flights WHERE checked_at >= ?", begun))[0].n, 8);
   assert.deepEqual(failed(), []);
   assert.ok(w.mostQueries() > 5 && w.mostQueries() <= 50, `${w.mostQueries()} queries`);
+});
+
+test("a run with everything at once stays within it too, and the next ones get through the rest", async () => {
+  const far = some(12, { departs: NOW + 60 * HOUR }), waiting = Array.from({ length: 12 }, (_, i) => ba(700 + i, { departs: NOW + 20 * DAY }));
+  const ending = Array.from({ length: 10 }, (_, i) => ba(800 + i, { departs: NOW + 30 * DAY }));
+  const w = world({ flights: [...far, ...waiting], appleRoot: apple.root, env: { LOOKUPS_PER_MONTH: "900", LOOKUPS_PER_DAY: "900", FOLLOWS_PER_MONTH: "900" } });
+  for (const flight of far) await w.follow(await w.join(), flight);
+  for (const flight of waiting) await w.follow(await w.join(), flight, times(NOW + 20 * DAY));
+  const buyer = await w.join("buyer", { purchase: await buy() });
+  for (const flight of ending) assert.equal((await w.follow(buyer, flight, times(NOW + 30 * DAY))).status, 200);
+  await notice(w, { revocationDate: NOW, signedDate: LATER(60) });
+  // Everything is due in the same run, on the hour, with alerts that wait and an Apple that refuses them.
+  await w.ctx.db.prepare("UPDATE flights SET departs_at = ?, ends_at = ? WHERE designator LIKE 'BA7%'").bind(NOW + 50 * HOUR, NOW + 60 * HOUR).run();
+  w.source.flights = [...far, ...waiting.map((flight) => ({ ...flight, date: "2027-02-01" }))];
+  w.now = Math.ceil((NOW + 55 * HOUR) / HOUR) * HOUR;
+  for (let i = 0; i < 40; i++) {
+    await w.ctx.db.batch([w.ctx.db.prepare("INSERT INTO outbox (id, install, message, created_at) SELECT ?, id, '{}', ? FROM installs LIMIT 1").bind(`a${i}`, w.now)]);
+  }
+  await w.ctx.db.prepare("UPDATE installs SET push_token = 'ab'").run();
+  w.push.answer = "failed";
+  const { send } = w.push;
+  w.push.send = (...values) => { w.now += 20; return send.apply(w.push, values); };
+  await run(w);
+  w.push.send = send;
+  assert.equal(w.push.sent.length, 40, "each once, not again in the same run");
+  for (let i = 0; i < 15; i++) { w.now += 5 * MIN; await run(w); }
+  assert.deepEqual(await ask(w, "SELECT COUNT(*) AS n FROM follows WHERE kind = 'paid'").then(([row]) => row.n), 0);
+  assert.equal((await ask(w, "SELECT COUNT(*) AS n FROM flights WHERE designator LIKE 'BA2%' AND upstream_state = 'on' AND checked_at > ?", NOW + 54 * HOUR))[0].n, 12);
+  assert.deepEqual(w.lines.filter(([event]) => /_failed$|bug/.test(event)), []);
+  assert.ok(w.mostQueries() <= 50, `${w.mostQueries()} queries`);
 });
 
 test("leaving with twenty flights at once is one request within the same limit", async () => {

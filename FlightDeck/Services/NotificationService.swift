@@ -258,19 +258,27 @@ final class NotificationService: ObservableObject {
 /// Without a delegate, iOS suppresses notifications while the app is
 /// foregrounded — which is exactly when someone sitting on the flight page
 /// most wants to see the gate change.
+///
+/// With completion handlers, not `async`: iOS insists on the answer to a tap on
+/// the main thread, and an `async` version gives it on another one, which ends
+/// the app.
 private final class ForegroundPresenter: NSObject, UNUserNotificationCenterDelegate {
     var onTap: (@MainActor (UUID) -> Void)?
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                didReceive response: UNNotificationResponse) async {
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
         // Every alert is threaded by its flight.
-        guard let id = UUID(uuidString: response.notification.request.content.threadIdentifier) else { return }
-        await MainActor.run { onTap?(id) }
+        let id = UUID(uuidString: response.notification.request.content.threadIdentifier)
+        Task { @MainActor in
+            if let id { onTap?(id) }
+            completionHandler()
+        }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                willPresent notification: UNNotification) async
-    -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound, .list])
     }
 }

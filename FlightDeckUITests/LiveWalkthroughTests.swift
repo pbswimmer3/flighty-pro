@@ -241,6 +241,24 @@ final class LiveWalkthroughTests: XCTestCase {
         back()
         for number in ["JL 73", "NH 183", "KE 54", "JL 791"] { XCTAssertTrue(card(number).exists, "\(number) is gone") }
 
+        // Deleted ones are let go, or their alerts would go on coming. One can
+        // be taken back for a few seconds.
+        delete("NH 183")
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(card("NH 183").waitForExistence(timeout: 5))
+        XCTAssertTrue(try followed().contains("NH183"))
+        // The app is closed while it still could be.
+        delete("NH 183")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(try waitUntil(10) { try !followed().contains("NH183") }, "the service still follows a deleted flight")
+        app.activate()
+        sleep(1)
+        // The app stays open, and the seconds pass.
+        delete("JL 73")
+        XCTAssertTrue(app.buttons["Undo"].waitForNonExistence(timeout: 15))
+        XCTAssertTrue(try waitUntil(10) { try !followed().contains("JL73") }, "the service still follows a deleted flight")
+        XCTAssertEqual(try followed(), ["KE54"])
+
         // 9. Settings, and deleting what the service holds.
         app.tabBars.buttons["Settings"].tap()
         let forget = app.buttons["Delete My Live Data"]
@@ -269,27 +287,6 @@ final class LiveWalkthroughTests: XCTestCase {
         removeEverything()
     }
 
-    /// An address and a fresh start, with one flight followed live.
-    private func startFollowing(_ number: String, shows route: String, arguments: [String] = []) throws {
-        try tell("free-used")
-        try tell("down", ["down": false])
-        app.launchArguments = ["-hasSeenWelcome", "YES", "-FDLiveService", Self.server] + arguments
-        app.launch()
-        addFlight(number, shows: route)
-        allowAlerts()
-        follow(number)
-    }
-
-    private func follow(_ number: String) {
-        card("\(number.prefix(2)) \(number.dropFirst(2))").tap()
-        let follow = app.buttons["Follow Live"]
-        XCTAssertTrue(text("Live updates").waitForExistence(timeout: 10))
-        scroll(to: follow)
-        follow.tap()
-        XCTAssertTrue(app.buttons["Stop Live Updates"].waitForExistence(timeout: 15))
-        back()
-    }
-
     private func followed() throws -> [String] { try tell("state")["follows"] as? [String] ?? [] }
 
     private func waitUntil(_ seconds: Int, _ isTrue: () throws -> Bool) rethrows -> Bool {
@@ -304,39 +301,22 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
     }
 
-    /// Its alerts would go on coming for a flight that isn't in the list.
-    func testADeletedFlightIsLetGo() throws {
-        try startFollowing("JL73", shows: "HNL to HND")
-        XCTAssertEqual(try followed(), ["JL73"])
-
-        // It can be taken back.
-        delete("JL 73")
-        app.buttons["Undo"].tap()
-        XCTAssertTrue(card("JL 73").waitForExistence(timeout: 5))
-        XCTAssertEqual(try followed(), ["JL73"])
-
-        // The app is closed while it still could be.
-        delete("JL 73")
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(try waitUntil(10) { try followed().isEmpty }, "the service still follows a deleted flight")
-
-        // The app stays open, and the seconds pass.
-        app.activate()
-        addFlight("NH183", shows: "HNL to NRT")
-        follow("NH183")
-        XCTAssertEqual(try followed(), ["NH183"])
-        delete("NH 183")
-        XCTAssertTrue(app.buttons["Undo"].waitForNonExistence(timeout: 15))
-        XCTAssertTrue(try waitUntil(10) { try followed().isEmpty }, "the service still follows a deleted flight")
-        XCTAssertTrue(app.staticTexts["No flights yet"].waitForExistence(timeout: 5))
-    }
-
     /// Only a build with the switch on asks iOS to be started for an alert:
     /// `TEST_RUNNER_FD_SWITCHED_ON=1`. Uninstall it afterwards, because it goes
     /// on using the server on this Mac.
     func testAnAlertBringsTheClosedAppUpToDate() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["FD_SWITCHED_ON"] == "1", "this build doesn't ask to be started")
-        try startFollowing("JL73", shows: "HNL to HND", arguments: ["-FDKeepsLiveService", "YES"])
+        try tell("free-used")
+        app.launchArguments = ["-hasSeenWelcome", "YES", "-FDLiveService", Self.server, "-FDKeepsLiveService", "YES"]
+        app.launch()
+        addFlight("JL73", shows: "HNL to HND")
+        allowAlerts()
+        card("JL 73").tap()
+        let follow = app.buttons["Follow Live"]
+        XCTAssertTrue(text("Live updates").waitForExistence(timeout: 10))
+        scroll(to: follow)
+        follow.tap()
+        XCTAssertTrue(app.buttons["Stop Live Updates"].waitForExistence(timeout: 15))
         sleep(3)   // the phone tells the server where alerts go
         app.terminate()
         sleep(1)

@@ -300,6 +300,14 @@ final class FlightStore: ObservableObject {
 
     enum RefreshResult { case updated, nothingNew, unreachable }
 
+    /// Flights followed live, when someone is looking: the app was opened, or
+    /// an alert was tapped.
+    func refreshLive() async {
+        for flight in flights where settings.ownService == nil && settings.live?.isDue(flight, isAsked: true) == true {
+            _ = await refresh(flight)
+        }
+    }
+
     @discardableResult
     func refresh(_ flight: Flight) async -> RefreshResult {
         guard let asked = flights.first(where: { $0.id == flight.id }) else { return .nothingNew }

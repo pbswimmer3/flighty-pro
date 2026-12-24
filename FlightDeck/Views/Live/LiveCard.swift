@@ -134,6 +134,6 @@ struct LiveCard: View {
         }
         if follow.state == .waiting { return "On. Gates and delays start to come in two days before departure." }
         guard let heard = live.lastHeard(of: flight.id) else { return "On." }
-        return "On. Last checked \(Fmt.relative(heard))."
+        return "On. Last checked \(Date.now.timeIntervalSince(heard) < 60 ? "just now" : Fmt.relative(heard))."
     }
 }

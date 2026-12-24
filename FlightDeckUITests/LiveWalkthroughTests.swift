@@ -1,0 +1,255 @@
+import StoreKitTest
+import XCTest
+
+/// Live updates from end to end, against the server on this Mac. In `server/`:
+///
+///     npm start -- --push
+///
+/// Skipped when it isn't running. All flights are made up.
+final class LiveWalkthroughTests: XCTestCase {
+    private var app: XCUIApplication!
+    private var store: SKTestSession!
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    private static let server = "http://127.0.0.1:8787"
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+    }
+
+    /// Makes something happen at the server.
+    @discardableResult
+    private func tell(_ path: String, _ body: [String: Any] = [:]) throws -> [String: Any] {
+        var request = URLRequest(url: URL(string: "\(Self.server)/local/\(path)")!, timeoutInterval: 5)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let done = expectation(description: path)
+        var answer: [String: Any]?
+        URLSession.shared.dataTask(with: request) { data, _, _ in
+            answer = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            done.fulfill()
+        }.resume()
+        wait(for: [done], timeout: 10)
+        guard let answer else { throw XCTSkip("the local server isn't running") }
+        return answer
+    }
+
+    private func picture(_ name: String, of screen: XCUIApplication? = nil) {
+        let shot = XCTAttachment(screenshot: screen == nil ? app.screenshot() : XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    private func text(_ part: String) -> XCUIElement {
+        app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch
+    }
+
+    private func card(_ number: String) -> XCUIElement {
+        app.buttons.containing(NSPredicate(format: "label CONTAINS %@", number)).firstMatch
+    }
+
+    /// An alert on the Home Screen, found by its words.
+    private func alert(_ words: String, picturing name: String) -> XCUIElement {
+        let found = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", words)).firstMatch
+        let came = found.waitForExistence(timeout: 20)
+        picture(name, of: springboard)
+        XCTAssertTrue(came, "no alert came")
+        return found
+    }
+
+    private func scroll(to element: XCUIElement, line: UInt = #line) {
+        for _ in 0..<12 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(element.exists && element.isHittable, "not found on the page", line: line)
+    }
+
+    private func addFlight(_ typed: String, shows route: String, checksFirst: Bool = false, picturing: String? = nil) {
+        let plus = app.buttons["Add Flight"].firstMatch
+        XCTAssertTrue(plus.waitForExistence(timeout: 20))
+        plus.tap()
+        let number = app.textFields.firstMatch
+        XCTAssertTrue(number.waitForExistence(timeout: 10))
+        number.tap()
+        number.typeText(typed)
+        app.buttons["Find Flight"].tap()
+        let found = card(route)
+        XCTAssertTrue(found.waitForExistence(timeout: 15), "\(typed) wasn't found by the service")
+        if let picturing { picture(picturing) }
+        found.tap()
+        // Usual times are checked first. A flight the service found for this
+        // very day is added at once.
+        let add = app.navigationBars["Add Flight"].buttons["Add"]
+        if checksFirst {
+            XCTAssertTrue(add.waitForExistence(timeout: 10))
+            add.tap()
+        }
+        XCTAssertTrue(app.navigationBars["Add Flight"].waitForNonExistence(timeout: 10))
+    }
+
+    private func back() { app.navigationBars.buttons.firstMatch.tap() }
+
+    func testLiveFromTheFirstFreeFlightToTheEndOfASubscription() throws {
+        try tell("free-used")
+        try tell("down", ["down": false])
+        store = try SKTestSession(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Config/FlightDash.storekit"))
+        store.resetToDefaultState()
+        store.clearTransactions()
+        store.disableDialogs = true
+        app.launchArguments = ["-hasSeenWelcome", "YES", "-FDLiveService", Self.server]
+        app.launch()
+
+        // 1. A flight the phone doesn't know, found by the service.
+        addFlight("JL73", shows: "HNL to HND", picturing: "live 01 found")
+        let turnOn = app.buttons["Turn On"]
+        if turnOn.waitForExistence(timeout: 5) {
+            turnOn.tap()
+            let allow = springboard.buttons["Allow"]
+            if allow.waitForExistence(timeout: 10) { allow.tap() }
+        }
+        card("JL 73").tap()
+
+        // 2. Follow it: the first of two free ones.
+        let follow = app.buttons["Follow Live"]
+        XCTAssertTrue(text("Live updates").waitForExistence(timeout: 10))
+        scroll(to: follow)
+        XCTAssertTrue(text("free").exists)
+        picture("live 02 offer")
+        follow.tap()
+        XCTAssertTrue(app.buttons["Stop Live Updates"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'On.'")).firstMatch.exists)
+        picture("live 03 followed")
+
+        // 3. With the app away, the gate moves and it gets late.
+        sleep(3)   // the phone tells the server where alerts go
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        let told = try tell("change", ["number": "JL73", "gate": "C9"])
+        XCTAssertEqual(told["told"] as? Int, 1)
+        alert("gate C9", picturing: "live 04 alert").tap()
+
+        // 4. The tap opens the flight, with the new gate.
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+        let gate = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'C9'")).firstMatch
+        XCTAssertTrue(gate.waitForExistence(timeout: 20), "the new gate isn't on the page")
+        picture("live 05 changed")
+
+        // With the app closed altogether, too.
+        app.terminate()
+        try tell("change", ["number": "JL73", "gate": "C9", "delay": 45])
+        _ = alert("delayed 45m", picturing: "live 05b alert with the app closed")
+        app.launch()
+        card("JL 73").tap()
+
+        // 5. The service goes away. The flight and what is known stay.
+        try tell("down")
+        XCUIDevice.shared.press(.home)
+        sleep(1)
+        app.activate()
+        let lost = text("The live service can't be reached")
+        for _ in 0..<12 where !lost.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(lost.waitForExistence(timeout: 20))
+        picture("live 06 service down")
+        try tell("down", ["down": false])
+        back()
+
+        // 6. The second free one, and then there are none left.
+        addFlight("NH183", shows: "HNL to NRT")
+        card("NH 183").tap()
+        scroll(to: follow)
+        XCTAssertTrue(text("last free live flight").exists)
+        follow.tap()
+        XCTAssertTrue(app.buttons["Stop Live Updates"].waitForExistence(timeout: 15))
+        back()
+        addFlight("KE54", shows: "HNL to ICN")
+        card("KE 54").tap()
+        let plan = app.buttons["See Flight Dash Live"]
+        scroll(to: plan)
+        picture("live 07 free ones used")
+
+        // 7. Subscribe.
+        plan.tap()
+        let buy = app.buttons["Subscribe for $19.99 a year"]
+        XCTAssertTrue(buy.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Restore Purchase"].exists)
+        XCTAssertTrue(text("Nothing is deleted").exists)
+        picture("live 08 subscription")
+        buy.tap()
+        XCTAssertTrue(text("You have Live").waitForExistence(timeout: 20))
+        picture("live 09 subscribed")
+        app.buttons["Close"].tap()
+        // The third flight follows without another tap.
+        XCTAssertTrue(app.buttons["Stop Live Updates"].waitForExistence(timeout: 20))
+        picture("live 10 followed by itself")
+        back()
+
+        // 8. It ends: the flights that are about to leave are seen through.
+        try store.expireSubscription(productIdentifier: "com.personal.flightdeck.live.yearly")
+        XCUIDevice.shared.press(.home)
+        sleep(1)
+        app.activate()
+        card("KE 54").tap()
+        let ended = text("Your subscription has ended")
+        for _ in 0..<12 where !ended.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(ended.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Stop Live Updates"].exists)
+        picture("live 11 ended")
+        back()
+        for number in ["JL 73", "NH 183", "KE 54"] { XCTAssertTrue(card(number).exists, "\(number) is gone") }
+
+        // 9. Settings, and deleting what the service holds.
+        app.tabBars.buttons["Settings"].tap()
+        let forget = app.buttons["Delete My Live Data"]
+        scroll(to: forget)
+        picture("live 12 settings")
+        forget.tap()
+        // The same words in the row and in the question that follows.
+        let yes = app.sheets.buttons["Delete My Live Data"].firstMatch
+        XCTAssertTrue(yes.waitForExistence(timeout: 5))
+        yes.tap()
+        XCTAssertTrue(text("Deleted.").waitForExistence(timeout: 15))
+        XCTAssertEqual((try tell("state")["follows"] as? [Any])?.count, 0, "the server still follows something")
+        store.clearTransactions()
+        removeEverything()
+    }
+
+    /// Leaves nothing behind for the tests that need a fresh install.
+    private func removeEverything() {
+        let remove = app.buttons["Remove All Flights"]
+        for _ in 0..<5 { app.swipeDown() }
+        // Well inside the page, clear of the title and the tab bar.
+        for _ in 0..<15 where !(remove.exists && (200...650).contains(remove.frame.midY)) { app.swipeUp(velocity: .slow) }
+        remove.tap()
+        let all = app.buttons["Remove All"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        all.tap()
+        app.tabBars.buttons["Flights"].tap()
+        XCTAssertTrue(app.staticTexts["No flights yet"].waitForExistence(timeout: 5))
+    }
+
+    /// The build that goes out today: no address, and nothing of it to see.
+    func testWithoutAServerNothingOfItShows() throws {
+        app.launchArguments = ["-hasSeenWelcome", "YES"]
+        app.launch()
+        addFlight("AS900", shows: "HNL to SEA", checksFirst: true)
+        card("AS 900").tap()
+        XCTAssertTrue(app.staticTexts["Usual times, not confirmed"].waitForExistence(timeout: 15))
+        picture("without 01 flight")
+        for _ in 0..<8 {
+            XCTAssertFalse(app.buttons["Follow Live"].exists)
+            XCTAssertFalse(text("live updates").exists)
+            app.swipeUp()
+        }
+        picture("without 02 flight, further down")
+        back()
+        app.tabBars.buttons["Settings"].tap()
+        for _ in 0..<6 {
+            XCTAssertFalse(text("Flight Dash Live").exists)
+            XCTAssertFalse(text("live data").exists)
+            XCTAssertFalse(app.buttons["Delete My Live Data"].exists)
+            app.swipeUp()
+        }
+        picture("without 03 settings")
+        removeEverything()
+    }
+}

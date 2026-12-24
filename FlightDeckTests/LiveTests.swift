@@ -249,6 +249,29 @@ final class LiveTests: XCTestCase {
         XCTAssertTrue(server.follows.isEmpty)
     }
 
+    /// An alert was tapped: the page has to show what it said, however lately
+    /// the service was asked.
+    func testATappedAlertBringsTheNewGate() async throws {
+        let live = live()
+        let (_, store) = app(live)
+        let flight = try flight()
+        store.add([flight])
+        try await live.follow(flight)
+        XCTAssertEqual(store.flights.first?.departureGate, "B36")
+        server.gate = "C9"
+        await store.refreshLive()
+        XCTAssertEqual(store.flights.first?.departureGate, "B36", "asked a moment ago")
+        live.expectNews(of: flight.id)
+        await store.refreshLive()
+        XCTAssertEqual(store.flights.first?.departureGate, "C9")
+
+        // Opening the app some minutes later asks again, too.
+        server.gate = "C12"
+        clock += 120
+        await store.refreshLive()
+        XCTAssertEqual(store.flights.first?.departureGate, "C12")
+    }
+
     func testDeletingAFlightEndsItsFollowOnceUndoIsOver() async throws {
         let live = live()
         let flight = try flight()
@@ -414,6 +437,20 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(server.asked.filter { $0.path == "/v1/session" }.count, sessions)
         await live.use(proof("1 refunded"), isActive: false)
         XCTAssertEqual(server.asked.filter { $0.path == "/v1/session" }.count, sessions + 1)
+    }
+
+    func testAFlightAddedDuringARefreshIsFollowedToo() async throws {
+        server.hasPaid = true
+        let live = live()
+        let (_, store) = app(live)
+        let first = try flight(hoursAhead: 30), second = try flight(hoursAhead: 300)
+        store.seedScreenshotFlights([first])
+        await live.use(proof("1"), isActive: true)
+        async let one: Void = live.refresh(flights: [first])
+        async let two: Void = live.refresh(flights: [first, second])
+        _ = await (one, two)
+        XCTAssertEqual(Set(live.follows.keys), [first.id, second.id])
+        XCTAssertEqual(server.follows.count, 2, "each once")
     }
 
     func testAfterItEndsNothingNewIsFollowedAndTheFlightsStay() async throws {

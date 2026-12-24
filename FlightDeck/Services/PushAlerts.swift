@@ -17,9 +17,14 @@ final class PushDelegate: NSObject, UIApplicationDelegate {
     /// noticed when the app refreshes, as for everyone else.
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {}
 
-    func application(_ application: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
-        await Self.onAlert?(Self.flight(in: info))
-        return .newData
+    // Not the `async` one, which could answer iOS from another thread.
+    func application(_ application: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any],
+                     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        let flight = Self.flight(in: info)
+        Task { @MainActor in
+            await Self.onAlert?(flight)
+            completionHandler(.newData)
+        }
     }
 
     static func flight(in info: [AnyHashable: Any]) -> UUID? {

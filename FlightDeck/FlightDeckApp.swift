@@ -21,7 +21,6 @@ struct FlightDeckApp: App {
         settings.live = live
         _live = StateObject(wrappedValue: live)
         let plans = LivePlanStore(isOffered: live.isAvailable)
-        plans.onChange = { [weak live, weak plans] in await live?.use(plans?.proof, isActive: plans?.plan.isActive == true) }
         _plans = StateObject(wrappedValue: plans)
         _settings = StateObject(wrappedValue: settings)
         _delayHistory = StateObject(wrappedValue: history)
@@ -29,6 +28,11 @@ struct FlightDeckApp: App {
         ScreenshotMode.seed(store)
         live.onBegin = { [weak store] in store?.beginLive($0) }
         live.onEnd = { [weak store] in store?.endLive($0) }
+        plans.onChange = { [weak live, weak plans, weak store] in
+            await live?.use(plans?.proof, isActive: plans?.plan.isActive == true)
+            // Bought a moment ago: the flights ahead are followed right away.
+            if let store { await live?.refresh(flights: store.flights, removed: store.lastRemoved) }
+        }
         _flightStore = StateObject(wrappedValue: store)
     }
 
@@ -49,7 +53,12 @@ struct FlightDeckApp: App {
                 .task {
                     guard !ScreenshotMode.isActive else { return }
                     LiveActivityController.shared.restore()
-                    notifications.onOpen = { router.show(flight: $0, in: flightStore) }
+                    notifications.onOpen = { id in
+                        router.show(flight: id, in: flightStore)
+                        // The page has to show what the alert said.
+                        live.expectNews(of: id)
+                        Task { await flightStore.refreshLive() }
+                    }
                     PushDelegate.onAddress = { address in Task { await live.setAlerts(address: address, preferences: settings.notifications) } }
                     PushDelegate.onAlert = { id in
                         live.expectNews(of: id)
@@ -60,6 +69,11 @@ struct FlightDeckApp: App {
                 // The first live flight, or a switch in Settings.
                 .onChange(of: live.isInUse) { Task { await syncPush() } }
                 .onChange(of: settings.notifications) { Task { await syncPush() } }
+                // A subscriber's new flight is followed without a tap.
+                .onChange(of: flightStore.flights.map(\.id)) {
+                    guard live.isInUse || live.isSubscribed else { return }
+                    Task { await live.refresh(flights: flightStore.flights, removed: flightStore.lastRemoved) }
+                }
                 .onChange(of: notifications.isAuthorized) { Task { await syncPush() } }
                 .onOpenURL { router.open($0, in: flightStore) }
                 .onChange(of: scenePhase) { _, phase in
@@ -90,9 +104,24 @@ struct FlightDeckApp: App {
         flightStore.loadIfNeeded()
         await notifications.refreshAuthorization()
         flightStore.syncOutside()
+        // The App Store can take its time, and live flights shouldn't wait for it.
+        async let purchases: Void = refreshPurchases()
+        await refreshLive()
+        await purchases
+    }
+
+    private func refreshPurchases() async {
         await plus.refresh()
+        let wasActive = plans.plan.isActive
         await plans.refresh()
+        // Begun or ended while the app was away.
+        if plans.plan.isActive != wasActive { await refreshLive() }
+    }
+
+    private func refreshLive() async {
+        guard live.isAvailable else { return }
         await live.refresh(flights: flightStore.flights, removed: flightStore.lastRemoved)
+        await flightStore.refreshLive()
         await syncPush()
     }
 

@@ -65,6 +65,8 @@ final class LiveStore: ObservableObject {
     private var askedAt: [UUID: Date] = [:]
     private var heardAt: [UUID: Date] = [:]
     private var isRefreshing = false
+    /// The list changed while the last one was still being worked through.
+    private var next: (flights: [Flight], removed: Flight?)?
 
     static let freeFlights = 2
     /// The service keeps this many per person.
@@ -158,9 +160,18 @@ final class LiveStore: ObservableObject {
     /// Brings both sides in line. Called when the app opens, and does nothing
     /// for someone who has never used it.
     func refresh(flights: [Flight], removed: Flight? = nil) async {
-        guard isAvailable, !isRefreshing, isInUse || isSubscribed || !stops.isEmpty else { return }
+        guard isAvailable, isInUse || isSubscribed || !stops.isEmpty else { return }
+        guard !isRefreshing else { next = (flights, removed); return }
         isRefreshing = true
-        defer { isRefreshing = false }
+        await bringInLine(flights, removed)
+        while let latest = next {
+            next = nil
+            await bringInLine(latest.flights, latest.removed)
+        }
+        isRefreshing = false
+    }
+
+    private func bringInLine(_ flights: [Flight], _ removed: Flight?) async {
         // A deleted flight can be brought back for a few seconds.
         for (id, follow) in follows where id != removed?.id {
             guard let flight = flights.first(where: { $0.id == id }), follow.covers(Self.leg(of: flight)) else {

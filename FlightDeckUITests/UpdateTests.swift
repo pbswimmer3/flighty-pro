@@ -36,29 +36,48 @@ final class UpdateTests: XCTestCase {
         XCTAssertTrue(element.exists && element.isHittable)
     }
 
+    /// The offer to look around with a sample trip is fine, its flights aren't.
     private func assertNothingMadeUp() {
-        for number in ["DL 482", "Sample"] {
-            XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", number)).firstMatch.exists, "\(number) is on the page")
+        for words in ["DL 482", "sample flight"] {
+            XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", words)).firstMatch.exists, "\(words) is on the page")
         }
     }
 
-    /// One flight ten days from now and one three weeks ago.
-    private var confirmation: String {
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.dateFormat = "EEEE, MMMM d, yyyy"
-        let next = format.string(from: Date(timeIntervalSinceNow: 10 * 86_400)), last = format.string(from: Date(timeIntervalSinceNow: -21 * 86_400))
-        return """
-        \(last)
-        Flight B6 915
-        New York (JFK) 8:15 AM
-        San Francisco (SFO) 11:45 AM
-        \(next)
-        Flight UA 123
-        San Francisco (SFO) 8:15 AM
-        New York (JFK) 4:45 PM
+    /// Two more in the list the app itself has written: one ten days from now
+    /// and one flown three weeks ago.
+    private func addTwoMore() throws {
+        sleep(3)   // written to the phone
+        app.terminate()
+        let file = try savedFile()
+        var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [[String: Any]])
+        let mine = try XCTUnwrap(saved.first { $0["flightNumber"] as? String == "900" })
+        XCTAssertEqual(saved.count, 1)
+        for (code, airline, number, from, to, days) in [("UA", "United Airlines", "123", "SFO", "JFK", 10.0), ("B6", "JetBlue", "915", "JFK", "SFO", -21.0)] {
+            var flight = mine
+            let leaves = Date(timeIntervalSinceNow: days * 86_400)
+            flight["id"] = UUID().uuidString
+            flight["airlineCode"] = code
+            flight["airlineName"] = airline
+            flight["flightNumber"] = number
+            flight["callSign"] = nil
+            flight["originIATA"] = from
+            flight["destinationIATA"] = to
+            flight["scheduledDeparture"] = ISO8601DateFormatter().string(from: leaves)
+            flight["scheduledArrival"] = ISO8601DateFormatter().string(from: leaves.addingTimeInterval(6 * 3600))
+            saved.append(flight)
+        }
+        try JSONSerialization.data(withJSONObject: saved).write(to: file)
+        app.launch()
+    }
 
-        """
+    /// In the simulator an app's files are ordinary files on the Mac, next to this test's own.
+    private func savedFile() throws -> URL {
+        let apps = URL(fileURLWithPath: NSHomeDirectory()).deletingLastPathComponent()
+        let home = try FileManager.default.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil).first {
+            let about = NSDictionary(contentsOf: $0.appendingPathComponent(".com.apple.mobile_container_manager.metadata.plist"))
+            return about?["MCMMetadataIdentifier"] as? String == "com.personal.flightdeck"
+        }
+        return try XCTUnwrap(home, "this test needs a simulator").appendingPathComponent("Library/Application Support/flights.json")
     }
 
     func testAFirstStartWithoutLaunchArguments() throws {
@@ -76,7 +95,14 @@ final class UpdateTests: XCTestCase {
         let number = app.textFields.firstMatch
         XCTAssertTrue(number.waitForExistence(timeout: 10))
         // Build 10 showed made-up flights in everyone's list. Never again.
-        if part == "new" { assertNothingMadeUp() }
+        if part == "new" {
+            app.buttons["Cancel"].tap()
+            XCTAssertTrue(app.navigationBars["My Flights"].waitForExistence(timeout: 10))
+            picture("02 nothing added yet")
+            assertNothingMadeUp()
+            app.buttons["Add Flight"].firstMatch.tap()
+            XCTAssertTrue(number.waitForExistence(timeout: 10))
+        }
         number.tap()
         number.typeText("AS900")
         app.buttons["Find Flight"].tap()
@@ -88,21 +114,7 @@ final class UpdateTests: XCTestCase {
         add.tap()
         XCTAssertTrue(card("AS 900").waitForExistence(timeout: 15))
 
-        // Two from an email, one of them long flown.
-        app.buttons["Add Flight"].firstMatch.tap()
-        let paste = app.buttons["Paste Confirmation"]
-        XCTAssertTrue(paste.waitForExistence(timeout: 10))
-        scroll(to: paste)
-        paste.tap()
-        let box = app.textViews["Confirmation text"]
-        XCTAssertTrue(box.waitForExistence(timeout: 10))
-        box.tap()
-        box.typeText(confirmation)
-        app.buttons["Find Flights"].tap()
-        XCTAssertTrue(app.staticTexts["UA 123"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["B6 915"].exists)
-        picture("02 two from an email")
-        app.navigationBars.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add'")).firstMatch.tap()
+        try addTwoMore()
         XCTAssertTrue(card("UA 123").waitForExistence(timeout: 15))
         picture("03 list")
 

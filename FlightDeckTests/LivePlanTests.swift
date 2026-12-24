@@ -111,6 +111,6 @@ final class LivePlanTests: XCTestCase {
         await plans.loadProduct()
         XCTAssertEqual(plans.plan, .none)
         XCTAssertNil(plans.product)
-        XCTAssertFalse(LivePlanStore().isOffered, "no build has a server address yet")
+        XCTAssertEqual(LivePlanStore().isOffered, LiveService.address != nil, "for sale exactly when there is a service")
     }
 }

@@ -108,7 +108,7 @@ struct FlightChange: Identifiable, Equatable {
         // Only worth its own alert when the departure didn't already explain it.
         if abs(arrivalShift) >= materialMinutes,
            abs(arrivalShift - departureShift) >= materialMinutes,
-           new.phase != .cancelled, !(isFollowedLive && new.phase.isComplete) {
+           new.phase != .cancelled, !(isFollowedLive && (new.phase.isComplete || new.phase == .diverted)) {
             let local = Fmt.time(new.bestArrival, airportIATA: new.destinationIATA)
             changes.append(FlightChange(
                 alert: .delay,

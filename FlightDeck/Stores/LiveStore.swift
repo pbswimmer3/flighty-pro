@@ -105,7 +105,7 @@ final class LiveStore: ObservableObject {
     /// saved can be read. Called with the other settings' `reload()`, so that
     /// a stopped flight isn't taken for a new one.
     func reload() {
-        if !hasRead || !isKnown { read() }
+        if isAvailable, !hasRead || !isKnown { read() }
     }
 
     private func read() {
@@ -310,6 +310,7 @@ final class LiveStore: ObservableObject {
             isReachable = true
             isFull = about.service != "working"
             flightsPerMonth = about.plan.flightsPerMonth
+            save()
         } catch {
             isReachable = false
         }

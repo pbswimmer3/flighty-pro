@@ -190,3 +190,28 @@ test("the last message ends it, and nobody can turn alerts on with nonsense", as
   assert.equal((await w.allowPush(who, { token: "../../etc" })).status, 400);
   assert.equal((await w.allowPush(who, { token: "simulator-x" })).status, 400);
 });
+
+test("a source that only names another airport has diverted the flight", async () => {
+  const { w, who } = await followed();
+  await w.webhook({ follow: "sub_1", flight: flight({ phase: "en_route", depAct: DEPARTS, at: NOW + 1000 }) });
+  w.push.sent.length = 0;
+  const elsewhere = flight({ to: "BOS", phase: "en_route", depAct: DEPARTS, arrEst: DEPARTS + 6 * HOUR, arrGate: "E7", at: NOW + 2000 });
+  await w.webhook({ follow: "sub_1", flight: elsewhere });
+  assert.deepEqual(w.push.sent.map(({ payload }) => payload.aps.alert), [{ title: "BA 117 diverted", body: "The flight is no longer heading to JFK." }]);
+  // It is still found under the name it was followed by, and the app hears both.
+  const [seen] = (await w.look(who, flight())).body;
+  assert.deepEqual([seen.live, seen.status, seen.arrival.airport.iata], [true, "Diverted", "BOS"]);
+  // Down, but not where it was going.
+  await w.webhook({ follow: "sub_1", flight: flight({ to: "BOS", phase: "arrived", depAct: DEPARTS, arrGate: "E7", belt: "2", at: NOW + 3000 }) });
+  assert.equal((await w.look(who, flight())).body[0].status, "Diverted");
+  assert.equal(w.push.sent.length, 1);
+});
+
+test("another flight of the same number is never taken for a diversion", async () => {
+  const { w, who } = await followed({ env: { PUBLIC_URL: "" } });
+  w.source.flights.splice(0, 1, flight({ to: "BOS", departs: DEPARTS + 5 * HOUR, gate: "Z9", at: NOW + 1000 }));
+  w.now += 3 * HOUR;
+  const [seen] = (await w.look(who, flight())).body;
+  assert.deepEqual([seen.status, seen.arrival.airport.iata, seen.departure.gate], ["Expected", "JFK", "B36"]);
+  assert.equal(w.push.sent.length, 0);
+});

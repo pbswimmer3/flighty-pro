@@ -3,6 +3,8 @@
 // The same rules and words as `FlightChange.swift`, which speaks for the app
 // while it is open; test/change-cases.json holds both to it.
 
+import { destination } from "./snapshot.js";
+
 const MATERIAL = 10;   // minutes; estimates wobble by a few with every look
 const minutes = (from, to) => Math.trunc((to - from) / 60_000);
 const HAS_LEFT = new Set(["departed", "en_route", "landed", "arrived"]);
@@ -48,7 +50,7 @@ export function changesBetween(old, now, { is24h = false } = {}) {
     say("disruption", `${number} is flying after all`, `It was cancelled before. Now departing ${clock(now.dep.estimated ?? now.dep.scheduled, now.from.zone, is24h)} from ${now.from.iata}.`);
   }
   if (now.status === "diverted" && old.status !== "diverted") {
-    say("disruption", `${number} diverted`, `The flight is no longer heading to ${now.to.iata}.`);
+    say("disruption", `${number} diverted`, `The flight is no longer heading to ${destination(now.leg)}.`);
   }
   if (cancelled) return changes;
 
@@ -58,7 +60,8 @@ export function changesBetween(old, now, { is24h = false } = {}) {
     say("delay", departure > 0 ? `${number} delayed ${after.dep === 0 ? "on time" : late(after.dep)}` : `${number} is leaving earlier`,
       `Now departing ${clock(now.dep.estimated ?? now.dep.scheduled, now.from.zone, is24h)} from ${now.from.iata}.`);
   }
-  const landing = after.arr - before.arr;
+  // When it reaches another airport says nothing about being late.
+  const landing = now.status === "diverted" ? 0 : after.arr - before.arr;
   if (Math.abs(landing) >= MATERIAL && Math.abs(landing - departure) >= MATERIAL && !IS_DOWN.has(now.status)) {
     say("delay", landing > 0 ? `${number} arriving ${after.arr === 0 ? "on time" : late(after.arr)}` : `${number} arriving earlier`,
       `New arrival ${clock(now.arr.actual ?? now.arr.estimated ?? now.arr.scheduled, now.to.zone, is24h)} at ${now.to.iata}.`);
@@ -69,7 +72,7 @@ export function changesBetween(old, now, { is24h = false } = {}) {
     say("gateChange", old.dep.gate ? `${number} gate change` : `${number} gate assigned`,
       `${terminal}gate ${now.dep.gate}${old.dep.gate ? ` — moved from ${old.dep.gate}.` : ` at ${now.from.iata}.`}`);
   }
-  if (now.arr.gate && old.arr.gate && now.arr.gate !== old.arr.gate) {
+  if (now.arr.gate && old.arr.gate && now.arr.gate !== old.arr.gate && now.to.iata === old.to.iata) {
     say("gateChange", `${number} arrival gate change`, `Now arriving at gate ${now.arr.gate} in ${now.to.iata}.`);
   }
 

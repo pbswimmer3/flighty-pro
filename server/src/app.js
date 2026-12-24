@@ -5,6 +5,7 @@ import { alone } from "./lock.js";
 import { person, readAppleNotice, startSession } from "./people.js";
 import { check } from "./check.js";
 import { oneRun } from "./run.js";
+import { under } from "./snapshot.js";
 import { money, serviceState } from "./usage.js";
 
 /** Everything the server does, given its database, sources and clock. */
@@ -120,8 +121,7 @@ async function flightWebhook(ctx, request) {
   }
   const upstream = news.isLast ? "done" : news.isStopped ? "paused" : null;
   if (news.snapshot) {
-    // The leg keeps the name people followed it under, wherever it ends up.
-    const snapshot = await improve(ctx, { ...news.snapshot, leg: row.leg });
+    const snapshot = await improve(ctx, under(row.leg, news.snapshot));
     await store(ctx, snapshot, { eventID: news.eventID, upstream });
   } else if (upstream) {
     await ctx.db.prepare("UPDATE flights SET upstream_state = ? WHERE leg = ?").bind(upstream, row.leg).run();

@@ -16,6 +16,17 @@
 import { DAY, HOUR, MINUTE } from "./config.js";
 
 export const legID = (code, number, day, from, to) => `${code}${number}:${day}@${from}-${to}`;
+/** Where the people following it want to go. */
+export const destination = (leg) => leg.slice(leg.lastIndexOf("-") + 1);
+
+/**
+ * What a source says about a leg, under the name people followed it by, wherever
+ * it ends up. Some sources say that it was diverted, some only name another airport.
+ */
+export function under(leg, s) {
+  const isElsewhere = s.to.iata !== destination(leg);
+  return { ...s, leg, status: isElsewhere && s.status !== "cancelled" ? "diverted" : s.status };
+}
 
 export const departure = (s) => s.dep.actual ?? s.dep.estimated ?? s.dep.scheduled;
 export const arrival = (s) => s.arr.actual ?? s.arr.estimated ?? s.arr.scheduled;

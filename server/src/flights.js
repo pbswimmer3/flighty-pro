@@ -3,7 +3,7 @@ import { Refusal } from "./http.js";
 import { alertsFor } from "./alerts.js";
 import { randomID } from "./bytes.js";
 import { changesBetween } from "./changes.js";
-import { arrival, departure, endsAt, goodFor, isOver } from "./snapshot.js";
+import { arrival, departure, endsAt, goodFor, isOver, under } from "./snapshot.js";
 import { pause, takeLookup } from "./usage.js";
 
 // The shared cache. Everyone asking about a leg gets the same copy, and only
@@ -89,10 +89,13 @@ export async function current(ctx, leg) {
     if (row.look_failures && row.look_at > ctx.now()) throw new Refusal(503, "source_down");
     return await turn(ctx, `leg ${leg}`, async () => {
       const found = await ask(ctx, { code: known.code, number: known.number, day: known.day, from: known.from.iata });
-      const fresh = found.legs.find((other) => other.to.iata === known.to.iata) ?? found.legs[0];
+      // No aircraft leaves twice at the same time, so that one was diverted. At
+      // another time it is another flight.
+      const fresh = found.legs.find((other) => other.to.iata === known.to.iata)
+        ?? found.legs.find((other) => Math.abs(other.dep.scheduled - known.dep.scheduled) < HOUR);
       // It was there before. One empty answer is no reason to forget it.
       if (!fresh) { await ctx.db.prepare("UPDATE flights SET checked_at = ? WHERE leg = ?").bind(ctx.now(), leg).run(); return better; }
-      const news = await improve(ctx, { ...fresh, leg });
+      const news = await improve(ctx, under(leg, fresh));
       // It should have told us. Resuming a follow costs nothing and mends one
       // that stopped; the timer does that.
       if (row.upstream_state === "on" && changesBetween(known, news).length) {

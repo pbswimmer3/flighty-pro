@@ -1,0 +1,206 @@
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Puts this server on Cloudflare, checks it, and switches paid calls on and
+// off. The owner's steps around it are in docs/overhaul/live/GO_LIVE.md.
+//
+//   node deploy.js try                       builds it on this Mac; needs no account
+//   node deploy.js up [--apple-key FILE.p8]  online, or up to date; can be run again at any time
+//   node deploy.js check                     does everything answer, and does everyone take our keys?
+//   node deploy.js paid on --plan NAME       free, pack, hobby, starter or growth
+//   node deploy.js paid off                  stops every paid call, for everyone
+//
+// No key is ever shown, written to a file here, or put in a command, where
+// other programs could see it. They go to Cloudflare through a pipe.
+
+const NAME = "flightdash-live";
+const WRANGLER = "wrangler@4.177.0";
+
+// A little below what each plan includes, so nothing is ever charged on top.
+export const PLANS = {
+  free: { follows: 3, lookups: 110, perDay: 20, text: "FlightByte's free plan: 3 flights a month" },
+  pack: { follows: 100, lookups: 4_000, perDay: 400, text: "a $20 pack: 200 flights, good for 12 months" },
+  hobby: { follows: 100, lookups: 3_800, perDay: 400, text: "Hobby, $9 a month: 100 flights" },
+  starter: { follows: 1_000, lookups: 38_000, perDay: 3_000, text: "Starter, $19 a month: 1,000 flights" },
+  growth: { follows: 2_000, lookups: 76_000, perDay: 6_000, text: "Growth, $49 a month: 2,000 flights" },
+};
+
+/** A reason to stop, in words for the owner. */
+class Stop extends Error {}
+
+function runWrangler(args, input = "", { cwd }) {
+  // A stand-in for tests; otherwise Cloudflare's own tool.
+  const [program, ...first] = process.env.FLIGHTDASH_WRANGLER ? [process.env.FLIGHTDASH_WRANGLER] : ["npx", "--yes", WRANGLER];
+  const { status, stdout, stderr, error } = spawnSync(program, [...first, ...args], {
+    cwd, input, encoding: "utf8", env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, maxBuffer: 1 << 26 });
+  return { ok: status === 0, out: stdout ?? "", problem: `${stderr ?? ""}${error?.message ?? ""}` };
+}
+
+export async function deploy(argv, { dir = fileURLToPath(new URL(".", import.meta.url)), home = homedir(), wrangler = runWrangler, fetch = globalThis.fetch,
+  print = console.log, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), today = new Date() } = {}) {
+  const [command, ...rest] = argv;
+  const option = (name) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined);
+  const file = (name) => join(dir, name);
+
+  // MARK: What is remembered between runs. No secrets.
+  const settings = existsSync(file("live.json")) ? JSON.parse(readFileSync(file("live.json"), "utf8")) : {};
+  const remember = (more) => { Object.assign(settings, more); writeFileSync(file("live.json"), `${JSON.stringify(settings, null, 2)}\n`); };
+
+  function writeConfig() {
+    const plan = PLANS[settings.plan] ?? PLANS.free;
+    const values = {
+      database_id: settings.database, PUBLIC_URL: settings.address ?? "", PAID_CALLS: settings.paid === true ? "on" : "off",
+      LOOKUPS_PER_MONTH: plan.lookups, LOOKUPS_PER_DAY: plan.perDay, FOLLOWS_PER_MONTH: plan.follows, BUDGET_DAY: settings.budgetDay ?? 1,
+    };
+    let text = readFileSync(file("wrangler.toml"), "utf8");
+    for (const [name, value] of Object.entries(values)) {
+      const line = new RegExp(`^${name} = ".*"$`, "gm");
+      if ((text.match(line) ?? []).length !== 1) throw new Stop(`wrangler.toml should have one line for ${name}.`);
+      text = text.replace(line, () => `${name} = "${value}"`);
+    }
+    writeFileSync(file("wrangler.live.toml"), `# Made by deploy.js from wrangler.toml. Changes here are lost.\n${text}`);
+  }
+
+  const LIVE = ["--config", "wrangler.live.toml"];
+  function ask(args, what, input) {
+    const answer = wrangler(args, input, { cwd: dir });
+    if (!answer.ok) throw new Stop(`${what} didn't work. Cloudflare says:\n${(answer.problem || answer.out).trim().slice(-1_500)}`);
+    return answer.out;
+  }
+  function list(args, what) {
+    const out = ask(args, what);
+    try { return JSON.parse(out.slice(out.indexOf("["))); } catch { throw new Stop(`${what}: Cloudflare's answer can't be read.`); }
+  }
+  const signIn = () => {
+    const answer = wrangler(["whoami"], "", { cwd: dir });
+    if (!answer.ok || /not authenticated|not logged in/i.test(answer.out + answer.problem)) throw new Stop(`Sign in to Cloudflare first:\n\n  npx ${WRANGLER} login\n`);
+  };
+
+  // MARK: Steps
+
+  function putOnline() {
+    writeConfig();
+    const out = ask(["deploy", ...LIVE], "Putting it online");
+    const address = out.match(new RegExp(`https://${NAME}\\.[a-z0-9-]+\\.workers\\.dev`))?.[0];
+    if (!address) throw new Stop("It is online, but Cloudflare didn't say where. Open Workers & Pages in its dashboard once, then run this again.");
+    if (address === settings.address) return;
+    // The server has to know its own address, to be told about changes.
+    remember({ address });
+    writeConfig();
+    ask(["deploy", ...LIVE], "Telling the server its address");
+  }
+
+  function setSecrets(appleKey) {
+    const has = new Set(list(["secret", "list", ...LIVE], "Reading which keys are set").map((secret) => secret.name));
+    const secrets = {};
+    // Made once and never again: a new one would end every pass, and lose track
+    // of who has paid.
+    for (const name of ["SESSION_SECRET", "FLIGHTBYTE_WEBHOOK_SECRET"]) if (!has.has(name)) secrets[name] = randomBytes(32).toString("hex");
+    const flightByte = join(home, ".secrets/flightbyte/api_key");
+    if (existsSync(flightByte)) secrets.FLIGHTBYTE_KEY = readFileSync(flightByte, "utf8").trim();
+    if (appleKey) {
+      const id = basename(appleKey).match(/^AuthKey_([A-Z0-9]{10})\.p8$/)?.[1];
+      if (!id) throw new Stop("Apple's key file is called AuthKey_ and ten characters. Leave its name as it was downloaded.");
+      const key = readFileSync(appleKey, "utf8");
+      if (!key.includes("BEGIN PRIVATE KEY")) throw new Stop("That file isn't a key from Apple.");
+      const team = readFileSync(join(dir, "../FlightDeck.xcodeproj/project.pbxproj"), "utf8").match(/DEVELOPMENT_TEAM = (\w{10});/)?.[1];
+      if (!team) throw new Stop("The team isn't in the Xcode project.");
+      Object.assign(secrets, { APPLE_TEAM_ID: team, DEVICECHECK_KEY_ID: id, DEVICECHECK_KEY: key, APNS_KEY_ID: id, APNS_KEY: key });
+    }
+    if (Object.keys(secrets).length) ask(["secret", "bulk", ...LIVE], "Giving the server its keys", JSON.stringify(secrets));
+    print(`Keys on the server: ${[...new Set([...has, ...Object.keys(secrets)])].filter((name) => name !== "CHECK_SECRET").sort().join(", ")}`);
+  }
+
+  /** Asks the server about everything. Returns whether nothing is wrong. */
+  async function check() {
+    if (!settings.address) throw new Stop("It isn't online yet: node deploy.js up");
+    const at = (path, extra) => fetch(settings.address + path, { signal: AbortSignal.timeout(20_000), ...extra }).catch(() => ({ status: 0, json: async () => ({}) }));
+    // A password for this one check, so none has to be kept.
+    const password = randomBytes(32).toString("hex");
+    ask(["secret", "bulk", ...LIVE], "Preparing the check", JSON.stringify({ CHECK_SECRET: password }));
+    let found;
+    for (let i = 0; i < 20 && !found; i++) {
+      const answer = await at("/v1/check", { method: "POST", headers: { authorization: `Bearer ${password}` } });
+      if (answer.status === 200) found = await answer.json();
+      else await sleep(3_000);
+    }
+    let isWell = true;
+    const say = (good, text, detail = "") => { if (good === false) isWell = false; print(`${good === null ? "to do" : good ? "ok   " : "WRONG"}  ${text}${detail && `: ${detail}`}`); };
+    const key = (answer, text) => say(answer === "not set" ? null : answer === "ok", text, answer === "ok" ? "" : answer);
+    say((await at("/v1/health")).status === 200, "The server answers", settings.address);
+    if (!found) { say(false, "It doesn't answer the check. Wait a minute and try again"); return { isWell, found }; }
+    say((await at("/v1/status")).status === 401, "Nobody gets in without a pass");
+    say((await at("/v1/webhooks/flights", { method: "POST", body: "{}" })).status === 401, "Nobody can send it made-up flight news");
+    say((await at("/local/state")).status === 404 && found.testDoors.length === 0, "No test doors are open", found.testDoors.join(", "));
+    say(found.publicURL === settings.address, "It knows its own address");
+    say(found.timerMinutesAgo === null ? null : found.timerMinutesAgo <= 11, "The timer runs", found.timerMinutesAgo === null ? "not yet; Cloudflare can take 15 minutes to start it" : `${found.timerMinutesAgo} min ago`);
+    key(found.deviceCheck, "Apple takes our key for counting free flights");
+    key(found.pushLive, "Apple takes our key for alerts");
+    key(found.pushTest, "Apple takes our key for alerts in test builds");
+    key(found.flightByte, "FlightByte takes our key");
+    print(`       Paid calls are ${found.paidCalls ? "ON" : "off"}. This month: ${found.month.follows[0]} of ${found.month.follows[1]} flights followed, ${found.month.lookups[0]} of ${found.month.lookups[1]} lookups.`);
+    if (found.paidCalls && found.service === "paused") say(false, "Paid calls are on, but the server has paused them: FlightByte turned it away");
+    return { isWell, found };
+  }
+
+  // MARK: Commands
+
+  if (command === "try") {
+    ask(["deploy", "--dry-run", "--outdir", join(dir, ".wrangler/try")], "Building it");
+    ask(["d1", "migrations", "apply", NAME, "--local"], "Making the tables");
+    print("It builds, and its tables can be made. Nothing went online.");
+    return 0;
+  }
+  if (command === "up") {
+    signIn();
+    const find = () => list(["d1", "list", "--json"], "Reading the databases").find((database) => database.name === NAME)?.uuid;
+    let database = find();
+    if (!database) { ask(["d1", "create", NAME], "Making the database"); database = find(); }
+    if (!database) throw new Stop("The database was made, but isn't in Cloudflare's list. Run this again.");
+    remember({ database });
+    writeConfig();
+    ask(["d1", "migrations", "apply", NAME, "--remote", ...LIVE], "Making the tables");
+    putOnline();
+    setSecrets(option("--apple-key"));
+    const { isWell } = await check();
+    print(`\nAddress for the app: ${settings.address}`);
+    return isWell ? 0 : 1;
+  }
+  if (command === "check") { signIn(); return (await check()).isWell ? 0 : 1; }
+  if (command === "paid" && rest[0] === "off") {
+    signIn();
+    remember({ paid: false });
+    putOnline();
+    print("Paid calls are off. The app goes on with what the phone finds out by itself.");
+    return 0;
+  }
+  if (command === "paid" && rest[0] === "on") {
+    const plan = option("--plan");
+    if (!Object.hasOwn(PLANS, plan ?? "")) throw new Stop(`Which plan? --plan ${Object.keys(PLANS).join(" | ")}`);
+    signIn();
+    const { isWell, found } = await check();
+    if (!isWell || [found.deviceCheck, found.flightByte].some((answer) => answer !== "ok")) throw new Stop("Not switched on: something above isn't ready.");
+    // A plan's month starts on the day it was bought.
+    remember({ paid: true, plan, budgetDay: Number(option("--day")) || (["free", "pack"].includes(plan) ? 1 : today.getDate()) });
+    // It may have paused itself while there was nothing left.
+    ask(["d1", "execute", NAME, "--remote", ...LIVE, "--yes", "--command", "DELETE FROM switches WHERE value = 'off' AND until IS NOT NULL"], "Ending an earlier pause");
+    putOnline();
+    print(`Paid calls are ON, for ${PLANS[plan].text}. To stop them: node deploy.js paid off`);
+    return 0;
+  }
+  print(readFileSync(fileURLToPath(import.meta.url), "utf8").match(/^(\/\/.*\n)+/m)[0].replace(/^\/\/ ?/gm, ""));
+  return 64;
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try { process.exitCode = await deploy(process.argv.slice(2)); }
+  catch (error) {
+    if (!(error instanceof Stop)) throw error;
+    console.error(`\n${error.message}`);
+    process.exitCode = 1;
+  }
+}

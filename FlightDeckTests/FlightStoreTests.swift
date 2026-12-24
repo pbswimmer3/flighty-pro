@@ -35,6 +35,19 @@ final class FlightStoreTests: XCTestCase {
         XCTAssertTrue(store().flights.isEmpty)
     }
 
+    /// What the app does at every start. The flights for store screenshots are
+    /// for screenshots only.
+    func testStartingTheAppAddsNoSampleFlights() throws {
+        let empty = store()
+        ScreenshotMode.seed(empty)
+        XCTAssertTrue(empty.flights.isEmpty)
+        let flight = try flight()
+        empty.add(flight)
+        let next = store()
+        ScreenshotMode.seed(next)
+        XCTAssertEqual(next.flights.map(\.id), [flight.id])
+    }
+
     func testFlightsSurviveARelaunch() throws {
         let flight = try flight()
         store().add(flight)

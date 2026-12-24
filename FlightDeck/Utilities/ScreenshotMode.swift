@@ -45,6 +45,7 @@ enum ScreenshotMode {
     /// Call right after the store is built. In-memory only, screenshot mode only.
     @MainActor
     static func seed(_ store: FlightStore) {
+        guard isActive else { return }
         store.seedScreenshotFlights(DemoFlightProvider.sampleFlights())
         guard seedsPastFlights else { return }
         store.seedScreenshotFlights(DemoFlightProvider.screenshotPastFlights())

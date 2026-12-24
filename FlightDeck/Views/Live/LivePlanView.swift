@@ -18,7 +18,7 @@ struct LivePlanView: View {
                     Text("Know before the board does").scaledFont(28, weight: .bold)
                     row("door.left.hand.open", "Gates and belts", "Your gate when it's posted, and again if it moves. The baggage belt when you land.")
                     row("clock.badge.exclamationmark", "Delays and cancellations", "The new time, or that it isn't going, as soon as the airline's data says so.")
-                    row("airplane", "Up to \(live.flightsPerMonth) flights a month", "Flights you add are followed without a tap, in the US and abroad, until \(live.flightsPerMonth) that leave in the same month are. More than that stay in your list with their usual times and the aircraft's own signal.")
+                    row("airplane", "Up to \(live.flightsPerMonth) live flights a month", "Flights you add are followed without a tap, in the US and abroad. They count in the month they leave. Any beyond \(live.flightsPerMonth) stay in your list with their usual times and the aircraft's own signal.")
                     Text("Airlines and airports publish this data, and now and then it is late or wrong. The screens at the airport come first.")
                         .scaledFont(14).foregroundStyle(Theme.textSecondary)
 

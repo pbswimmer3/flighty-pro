@@ -188,7 +188,7 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(buy.waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["Restore Purchase"].exists)
         XCTAssertTrue(text("Nothing is deleted").exists)
-        let promise = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Up to 1 flights a month'")).firstMatch
+        let promise = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Up to 1 live flights a month'")).firstMatch
         XCTAssertTrue(promise.exists, "the limit isn't said where it is sold")
         XCTAssertTrue(text("up to 1 live flights a month, charged").exists, "nor next to the price")
         picture("live 08 subscription")

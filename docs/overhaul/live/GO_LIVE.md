@@ -177,8 +177,10 @@ same month, which is the most it can be; 5 in 100 subscribe; a subscriber takes 
 - **The free tries are nearly all of it, once per person:** 10 cents a flight from a pack, 2 to 3 cents on Starter or Growth. That is at most 20
   cents for each person who joins.
 - Income is $19.99 less Apple's 15%, spread over 12 months: $1.42 a month per subscriber. With Apple's normal 30% it is $1.17.
-- For 1,000 people joining in one month, extra flights have to be allowed at FlightByte: $3 as the cap, and `follows` for `growth` under `PLANS`
-  in `server/deploy.js` raised from 1,900 to 2,100. Without that, the last 200 flights wait for the next month.
+- The server stops a little short of each monthly plan, at 95, 950 or 1,900 flights, so a count that is off by a few costs nothing. The
+  numbers are `follows` under `PLANS` in `server/deploy.js`; `paid on` puts a changed one to work.
+- For 1,000 people joining in one month, extra flights have to be allowed at FlightByte: $3 as the cap, and `follows` for `growth` raised from
+  1,900 to 2,100. Without that, the last 200 flights wait for the next month.
 - If every subscriber used all 10 flights every month: $0.50 a month with 10 people, $5 with 100, $19 with 1,000. Still less than they bring in.
 - Cloudflare stays at $0. Its free plan takes 100,000 requests and 100,000 database writes a day; 1,000 people make a few thousand. If it is ever
   too small, the paid plan is $5 a month.
@@ -189,7 +191,8 @@ A subscription covers **10 live flights a month**, counted in the month they lea
 says from which date there are more.
 
 - **The most one subscriber can cost:** 10 flights a month, $1 at a pack's 10 cents a flight. A subscription year touches 13 calendar months, so
-  130 flights, $13, against the $16.99 it brings in ($13.99 with Apple's normal 30%).
+  130 flights, $13, against the $16.99 it brings in ($13.99 with Apple's normal 30%). After a refund that money is gone, up to $1 for each
+  month they had it.
 - **Without the limit** one subscriber could follow 10 a day: everyone's 100 would be gone in 10 days.
 - **To change it**, decide it together with the price, before the subscription is on sale. Set `FLIGHTS_PER_BUYER` in `server/wrangler.toml`, run
   `node --test test/texts.test.js` in `server`, change every place it names, then `node deploy.js up`. The app shows the server's number

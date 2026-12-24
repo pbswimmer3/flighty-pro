@@ -10,6 +10,9 @@ struct LivePlanView: View {
     @State private var isBuying = false
     @State private var message: String?
     @State private var managesPlan = false
+    /// Until the service and the App Store have answered, nothing is said about
+    /// whether it can be bought.
+    @State private var isChecking = true
 
     var body: some View {
         NavigationStack {
@@ -20,6 +23,8 @@ struct LivePlanView: View {
                     row("clock.badge.exclamationmark", "Delays and cancellations", "The new time, or that it isn't going, as soon as the airline's data says so.")
                     row("airplane", "Up to \(live.flightsPerMonth) live flights a month", "Flights you add are followed without a tap, in the US and abroad. They count in the month they leave. Any beyond \(live.flightsPerMonth) stay in your list with their usual times and the aircraft's own signal.")
                     Text("Airlines and airports publish this data, and now and then it is late or wrong. The screens at the airport come first.")
+                        .scaledFont(14).foregroundStyle(Theme.textSecondary)
+                    Text("There is also a monthly limit for everyone together. Once it is reached, no new flight can go live until it starts again, at most a month later, not even with a subscription. Flights that are live already go on. The others keep their usual times and the aircraft's own signal.")
                         .scaledFont(14).foregroundStyle(Theme.textSecondary)
 
                     state
@@ -44,11 +49,7 @@ struct LivePlanView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
             .manageSubscriptionsSheet(isPresented: $managesPlan)
-            .task {
-                await plans.refresh()
-                await live.checkService()
-                await plans.loadProduct()
-            }
+            .task { await check() }
         }
     }
 
@@ -73,27 +74,12 @@ struct LivePlanView: View {
 
     @ViewBuilder
     private var purchase: some View {
-        // Nobody should pay for something that can't be delivered today.
-        if !live.isReachable || live.isFull {
-            Text(live.isFull ? "Live updates are full right now, so they aren't for sale." : "The live service can't be reached right now, so there's nothing to buy yet.").scaledFont(15)
-            Button("Try Again") { Task { await live.checkService() } }.buttonStyle(TextButtonStyle())
-        } else if let product = plans.product {
-            Button { Task { await buy() } } label: {
-                Text(isBuying ? "One moment…" : "Subscribe for \(product.displayPrice) a year")
-                    .scaledFont(17, weight: .semibold)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .foregroundStyle(Theme.onAccent)
-                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14))
-            }
-            .buttonStyle(.plain)
-            .disabled(isBuying)
-            Text("\(product.displayPrice) each year for up to \(live.flightsPerMonth) live flights a month, charged to your Apple Account until you cancel. Cancel any time in your App Store subscriptions, at least a day before it renews.")
-                .scaledFont(14).foregroundStyle(Theme.textSecondary)
-        } else if plans.isLoading {
-            ProgressView("Checking the price")
-        } else {
-            Text("Live can't be bought right now. Everything else works without it.").scaledFont(15)
-            Button("Try Again") { Task { await plans.loadProduct() } }.buttonStyle(TextButtonStyle())
+        switch LivePlanStore.shelf(isChecking: isChecking, isReachable: live.isReachable, isFull: live.isFull, hasProduct: plans.product != nil) {
+        case .checking: ProgressView("Checking whether it can be bought right now")
+        case .unreachable: notForSale("The live service can't be reached right now, so there's nothing to buy yet.")
+        case .full: notForSale("Live updates are full right now, so they aren't for sale.")
+        case .noPrice: notForSale("Live can't be bought right now. Everything else works without it.")
+        case .forSale: if let product = plans.product { offer(product) }
         }
         Button("Restore Purchase") {
             Task {
@@ -105,6 +91,38 @@ struct LivePlanView: View {
             }
         }
         .buttonStyle(TextButtonStyle())
+    }
+
+    @ViewBuilder
+    private func notForSale(_ reason: String) -> some View {
+        Text(reason).scaledFont(15)
+        Button("Try Again") { Task { await check() } }.buttonStyle(TextButtonStyle())
+    }
+
+    @ViewBuilder
+    private func offer(_ product: Product) -> some View {
+        Button { Task { await buy() } } label: {
+            Text(isBuying ? "One moment…" : "Subscribe for \(product.displayPrice) a year")
+                .scaledFont(17, weight: .semibold)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .foregroundStyle(Theme.onAccent)
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .disabled(isBuying)
+        Text("\(product.displayPrice) each year for up to \(live.flightsPerMonth) live flights a month, charged to your Apple Account until you cancel. Cancel any time in your App Store subscriptions, at least a day before it renews.")
+            .scaledFont(14).foregroundStyle(Theme.textSecondary)
+    }
+
+    /// Asked anew each time the page opens. The service hears nothing about
+    /// someone who never used it.
+    private func check() async {
+        isChecking = true
+        let price = Task { await plans.refresh(); await plans.loadProduct() }
+        await live.checkService()
+        // Without the service the price makes no difference.
+        if live.isReachable, !live.isFull { await price.value }
+        isChecking = false
     }
 
     private func buy() async {

@@ -90,6 +90,22 @@ final class BadNetworkTests: XCTestCase {
         app.tabBars.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
 
+        // Nothing to buy, but that has to be found out first.
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Flight Dash Live'")).firstMatch
+        scroll(to: row)
+        row.tap()
+        if kind == "slow" {
+            XCTAssertTrue(text("Checking whether it can be bought").waitForExistence(timeout: 5))
+            XCTAssertFalse(text("can't be bought").exists)
+            XCTAssertFalse(text("nothing to buy yet").exists)
+            picture("\(kind) 04 checking")
+        }
+        let answer = text("The live service can't be reached right now, so there's nothing to buy yet")
+        XCTAssertTrue(answer.waitForExistence(timeout: 30))
+        scroll(to: answer)
+        picture("\(kind) 05 subscription")
+        app.buttons["Close"].tap()
+
         // Nothing left behind for the tests that need a fresh install.
         app.tabBars.buttons["Flights"].tap()
         XCTAssertTrue(card.waitForExistence(timeout: 10))

@@ -25,7 +25,7 @@ struct LiveSettingsSection: View {
                 } else if let left = live.freeLeft {
                     LabeledContent("Free live flights left") { Text("\(left)").monospacedDigit() }
                 }
-                if live.freeLeft != nil {
+                if live.isKnown {
                     Button(role: .destructive) { confirmForget = true } label: {
                         Label("Delete My Live Data", systemImage: "icloud.slash").foregroundStyle(Theme.red)
                     }
@@ -41,7 +41,7 @@ struct LiveSettingsSection: View {
             } header: {
                 Text("Live updates").foregroundStyle(Theme.textSecondary)
             } footer: {
-                Text("For live updates, the numbers and dates of flights you follow or look up go to Flight Dash's own service, with a random number for this copy of the app. Never your name, seat or notes. A flight is deleted there two days after it lands.")
+                Text("For live updates, the numbers and dates of flights you follow or look up go to Flight Dash's own service, with a random number for this copy of the app. Never your name, seat or notes. A flight is deleted there two days after it lands. Before you follow or look up a flight, nothing about you is sent.")
                     .foregroundStyle(Theme.textSecondary)
             }
         }
@@ -59,6 +59,6 @@ struct LiveSettingsSection: View {
     private var state: String {
         if !live.isReachable { return "Can't be reached" }
         if live.isFull { return "Limit reached" }
-        return live.freeLeft == nil ? "Not used yet" : "Working"
+        return live.isKnown ? "Working" : "Not in use"
     }
 }

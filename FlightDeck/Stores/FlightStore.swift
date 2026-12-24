@@ -20,7 +20,7 @@ final class FlightStore: ObservableObject {
     private let history: DelayHistoryStore
     private let fileURL: URL
     /// Until the log has been read, nothing may be written over it.
-    private var isLoaded = false
+    private(set) var isLoaded = false
     private var isRefreshing = false
     private var refreshTimer: Timer?
     private var clockTimer: Timer?
@@ -144,7 +144,20 @@ final class FlightStore: ObservableObject {
         save()
     }
 
-    func forgetRemoved() { lastRemoved = nil }
+    /// It can't be taken back any more, so nobody needs to follow it either.
+    func forgetRemoved() async {
+        guard lastRemoved != nil else { return }
+        lastRemoved = nil
+        // In a task of its own: whoever asked may be gone in a moment.
+        await Task { await syncLive() }.value
+    }
+
+    /// Tells the live service what became of the list. Not before the list is
+    /// read: that would end every follow.
+    func syncLive() async {
+        guard isLoaded, let live = settings.live else { return }
+        await live.refresh(flights: flights, removed: lastRemoved)
+    }
 
     /// Replace a flight in place — used for user-supplied details the provider
     /// can't know, like the seat.
@@ -223,6 +236,7 @@ final class FlightStore: ObservableObject {
         // alert switched on and no key, because no setting could be read.
         FreshInstall.clearLeftovers()
         settings.reload()
+        settings.live?.reload()
         loadIfNeeded()
         guard isLoaded else {
             // The phone hasn't been unlocked since it started. Try once more
@@ -241,6 +255,8 @@ final class FlightStore: ObservableObject {
         SnapshotPublisher.publish(flights)
         await LiveActivityController.shared.sync(flights)
         BackgroundRefresh.schedule(for: flights)
+        // A flight deleted just before the app was closed is still followed.
+        await syncLive()
     }
 
     /// Refresh every flight that's in its live window.

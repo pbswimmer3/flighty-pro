@@ -221,7 +221,7 @@ struct SettingsView: View {
             if live.sendsAlerts {
                 return "Timed alerts (boarding, gate close, departure, landing, bags) are scheduled ahead on your device. For flights you follow live, new delays, gate moves and cancellations are sent to this iPhone as they happen. Both arrive with the app closed."
             }
-            return "Timed alerts (boarding, gate close, departure, landing, bags) are scheduled ahead on your device and arrive with the app closed. \(settings.hasScheduleService ? "New delays, gate moves and cancellations" : "Delays") are found when the app refreshes. iOS lets it do that now and then in the background, so open Flight Dash when it matters.\(live.isInUse ? "" : " There's no push server behind this app.")"
+            return "Timed alerts (boarding, gate close, departure, landing, bags) are scheduled ahead on your device and arrive with the app closed. \(settings.hasScheduleService ? "New delays, gate moves and cancellations" : "Delays") are found when the app refreshes. iOS lets it do that now and then in the background, so open Flight Dash when it matters.\(live.isAvailable ? "" : " There's no push server behind this app.")"
         }
     }
 }

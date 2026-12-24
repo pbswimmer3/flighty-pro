@@ -126,9 +126,10 @@ final class SettingsStore: ObservableObject {
     // MARK: Times copied from another week
 
     /// How close a flight has to be before its real schedule can be asked for.
-    /// `nil` when there is nobody to ask.
+    /// `nil` when there is nobody to ask, or nobody who may be: the live service
+    /// hears nothing by itself about someone who never followed a flight.
     @MainActor var confirmsWithinDays: Int? {
-        ownService != nil ? AeroDataBoxProvider.liveWindowDays : liveService != nil ? LiveService.reachDays : nil
+        ownService != nil ? AeroDataBoxProvider.liveWindowDays : liveService?.hasFollowed == true ? LiveService.reachDays : nil
     }
 
     @MainActor func confirmingProvider(for flight: Flight) -> FlightDataProvider {

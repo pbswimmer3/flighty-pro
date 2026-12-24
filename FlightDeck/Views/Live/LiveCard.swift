@@ -78,14 +78,20 @@ struct LiveCard: View {
         if plans.plan.isActive {
             return "Part of your subscription: \(live.used(inMonthOf: flight)) of \(live.flightsPerMonth) live flights used for \(Self.month(of: flight))."
         }
-        let left = switch live.freeLeft {
-        case nil: "Your first \(LiveStore.freeFlights) live flights are free."
+        let left = Self.freeFlights(left: live.freeLeft)
+        guard case .ended(let date) = plans.plan else { return left }
+        return "Your subscription ended on \(date.formatted(date: .abbreviated, time: .omitted)). \(left)"
+    }
+
+    /// Without word from the service nobody knows: Apple counts them for an
+    /// iPhone, also over a new install of the app.
+    static func freeFlights(left: Int?) -> String {
+        switch left {
+        case nil: "Each iPhone gets \(LiveStore.freeFlights) free live flights. If this one has had them, nothing starts and nothing is charged."
         case 0: "Your \(LiveStore.freeFlights) free live flights are used. Live is a yearly subscription."
         case 1: "Uses your last free live flight."
         case let some?: "Uses one of your \(some) free live flights."
         }
-        guard case .ended(let date) = plans.plan else { return left }
-        return "Your subscription ended on \(date.formatted(date: .abbreviated, time: .omitted)). \(left)"
     }
 
     private func follow() async {

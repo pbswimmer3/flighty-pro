@@ -39,7 +39,7 @@ struct WelcomeView: View {
                 }
 
                 Text(live.isAvailable
-                     ? "Gates, delays and cancellations can be followed live. Your first two flights are free."
+                     ? "Gates, delays and cancellations can be followed live. Every iPhone gets two live flights for free."
                      : "Gate changes and cancellations come from your airline, so keep its app handy too.")
                     .scaledFont(13)
                     .foregroundStyle(Theme.textSecondary)

@@ -73,6 +73,12 @@ struct LiveSearchProvider: FlightDataProvider {
 }
 
 extension [Flight] {
+    /// What the live service's answer says about this flight, if it is about
+    /// this one at all.
+    func answer(about flight: Flight) -> Flight? {
+        nearest(to: flight) ?? lazy.compactMap { $0.asDiversion(of: flight) }.first
+    }
+
     /// A number can fly several legs a day, and an answer can hold last
     /// night's flight next to tonight's.
     func nearest(to flight: Flight) -> Flight? {
@@ -83,15 +89,65 @@ extension [Flight] {
 }
 
 extension Flight {
-    /// An answer from outside is a whole new flight. What only the person or
-    /// the app's own records know is carried over.
-    func keepingOwnDetails(of old: Flight) -> Flight {
+    /// The same number, leaving the same airport at the same time, for somewhere
+    /// else: no aircraft can do that twice, so it is this flight, diverted.
+    /// Where it lands is another airport's gate and belt, so those are left out.
+    fileprivate func asDiversion(of flight: Flight) -> Flight? {
+        guard displayNumber == flight.displayNumber, originIATA == flight.originIATA, destinationIATA != flight.destinationIATA,
+              abs(scheduledDeparture.timeIntervalSince(flight.scheduledDeparture)) < 3600 else { return nil }
+        var diverted = self
+        diverted.destinationIATA = flight.destinationIATA
+        diverted.scheduledArrival = flight.scheduledArrival
+        diverted.estimatedArrival = nil
+        diverted.actualArrival = nil
+        diverted.arrivalTerminal = nil
+        diverted.arrivalGate = nil
+        diverted.baggageClaim = nil
+        if phase != .cancelled { diverted.phase = .diverted }
+        return diverted
+    }
+
+    /// An answer from outside is a whole new flight. Seat and note only the
+    /// person knows. Anything else it leaves out stays as it was: typed in, seen
+    /// by the phone, or from an earlier answer.
+    func keepingOwnDetails(of old: Flight, at now: Date = .now) -> Flight {
         var updated = self
         updated.id = old.id
         updated.seat = old.seat
         updated.note = old.note
+        if flightNumber.isEmpty { (updated.airlineCode, updated.flightNumber) = (old.airlineCode, old.flightNumber) }
+        // The code stands in for a name nobody gave.
+        if airlineName.isEmpty || airlineName == airlineCode { updated.airlineName = old.airlineName }
         updated.operatedBy = operatedBy ?? old.operatedBy
         updated.callSign = callSign ?? old.callSign
+        updated.departureTerminal = departureTerminal ?? old.departureTerminal
+        updated.departureGate = departureGate ?? old.departureGate
+        updated.arrivalTerminal = arrivalTerminal ?? old.arrivalTerminal
+        updated.arrivalGate = arrivalGate ?? old.arrivalGate
+        updated.baggageClaim = baggageClaim ?? old.baggageClaim
+        updated.aircraftModel = aircraftModel ?? old.aircraftModel
+        updated.registration = registration ?? old.registration
+        updated.inbound = inbound ?? old.inbound
+        updated.keepTimes(of: old, at: now)
         return updated
+    }
+
+    /// The phone may have seen it leave or land before the airline says so.
+    private mutating func keepTimes(of old: Flight, at now: Date) {
+        let soon = now.addingTimeInterval(15 * 60)
+        let hadLeft = old.actualDeparture != nil || old.phase.isAirborne || old.phase.isComplete
+        // Still to come, or back at the gate: that is an answer. If it names no
+        // new time, the old delay is over. Going by it is how someone misses a flight.
+        guard phase != .cancelled, bestDeparture <= soon, hadLeft || scheduledDeparture <= now else { return }
+        estimatedDeparture = estimatedDeparture ?? old.estimatedDeparture
+        actualDeparture = actualDeparture ?? old.actualDeparture
+        let landsLater = phase.isAirborne && estimatedArrival.map { $0 > soon } == true
+        if !landsLater { actualArrival = actualArrival ?? old.actualArrival }
+        estimatedArrival = estimatedArrival ?? old.estimatedArrival
+        switch phase {
+        case .scheduled, .boarding: if old.phase.isAirborne || old.phase.isComplete { phase = old.phase }
+        case .enRoute: if old.phase.isComplete, !landsLater { phase = old.phase }
+        default: break
+        }
     }
 }

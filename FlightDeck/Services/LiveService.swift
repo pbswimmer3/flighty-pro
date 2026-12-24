@@ -11,7 +11,11 @@ enum LiveService {
         #if DEBUG
         // The server on this Mac: `-FDLiveService http://127.0.0.1:8787`, or
         // `-FDLiveService none` for a build as if it had no address.
-        if let text = UserDefaults.standard.string(forKey: "FDLiveService") { return text == "none" ? nil : URL(string: text) }
+        if let text = UserDefaults.standard.string(forKey: "FDLiveService") {
+            // For a start by iOS itself, which comes without arguments.
+            if UserDefaults.standard.bool(forKey: "FDKeepsLiveService") { UserDefaults.standard.set(text, forKey: "FDLiveService") }
+            return text == "none" ? nil : URL(string: text)
+        }
         #endif
         return address(from: Bundle.main.object(forInfoDictionaryKey: "FDLiveServiceURL") as? String)
     }()
@@ -100,18 +104,42 @@ struct LiveClient {
         struct Subscription: Decodable { var active: Bool; var months: [String: Int]? }
         /// What a subscription includes.
         struct Plan: Decodable { var flightsPerMonth: Int }
-        struct Follow: Decodable { var id: String; var flight: String; var kind: LiveFollow.Kind; var state: LiveFollow.State }
+        /// A newer service may use words this version doesn't know. `nil` for
+        /// those, so that one of them can't make the whole answer unreadable.
+        struct Follow: Decodable {
+            var id: String
+            var flight: String?
+            var kind: LiveFollow.Kind?
+            var state: LiveFollow.State?
+
+            private enum CodingKeys: String, CodingKey { case id, flight, kind, state }
+
+            init(from decoder: Decoder) throws {
+                let answer = try decoder.container(keyedBy: CodingKeys.self)
+                id = try answer.decode(String.self, forKey: .id)
+                flight = try? answer.decode(String.self, forKey: .flight)
+                kind = try? answer.decode(LiveFollow.Kind.self, forKey: .kind)
+                state = try? answer.decode(LiveFollow.State.self, forKey: .state)
+            }
+        }
         var service: String
         var free: Free
         var plan: Plan?
         var subscription: Subscription?
-        var follows: [Follow]
+        var follows: [Lenient<Follow>]
+    }
+
+    /// What anyone may know before using it: whether it takes on flights, and
+    /// what a subscription includes.
+    struct About: Decodable {
+        var service: String
+        var plan: Status.Plan
     }
 
     struct Followed: Decodable {
         var id: String
-        var kind: LiveFollow.Kind
-        var state: LiveFollow.State
+        var kind: Lenient<LiveFollow.Kind>?
+        var state: Lenient<LiveFollow.State>?
         var flight: AeroDataBoxProvider.ADBFlight?
     }
 
@@ -124,6 +152,9 @@ struct LiveClient {
     func session(device: String?, purchase: String?, pass: String?) async throws -> Session {
         try await decode(send("POST", "v1/session", body: ["device": device, "purchase": purchase, "pass": pass]))
     }
+
+    /// Sends nothing about the phone or the person.
+    func about() async throws -> About { try await decode(send("GET", "v1/service")) }
 
     func status(pass: String) async throws -> Status { try await decode(send("GET", "v1/status", pass: pass)) }
 

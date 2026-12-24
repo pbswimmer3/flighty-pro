@@ -272,24 +272,29 @@ struct AeroDataBoxProvider: FlightDataProvider {
             destinationIATA: destIATA,
             scheduledDeparture: schedDep,
             scheduledArrival: schedArr,
-            departureTerminal: adb.departure?.terminal,
-            departureGate: adb.departure?.gate,
-            arrivalTerminal: adb.arrival?.terminal,
-            arrivalGate: adb.arrival?.gate,
-            baggageClaim: adb.arrival?.baggageBelt,
-            aircraftModel: adb.aircraft?.model,
-            registration: adb.aircraft?.reg)
+            departureTerminal: said(adb.departure?.terminal),
+            departureGate: said(adb.departure?.gate),
+            arrivalTerminal: said(adb.arrival?.terminal),
+            arrivalGate: said(adb.arrival?.gate),
+            baggageClaim: said(adb.arrival?.baggageBelt),
+            aircraftModel: said(adb.aircraft?.model),
+            registration: said(adb.aircraft?.reg))
 
         f.estimatedDeparture = parseTime(adb.departure?.revisedTime)
         f.estimatedArrival = parseTime(adb.arrival?.revisedTime)
         if let runway = parseTime(adb.departure?.runwayTime) { f.actualDeparture = runway }
         if let runway = parseTime(adb.arrival?.runwayTime) { f.actualArrival = runway }
         f.phase = phase(from: adb.status)
-        f.operatedBy = adb.operatedBy
+        f.operatedBy = said(adb.operatedBy)
         f.isLiveData = adb.live ?? true
         f.source = .liveLookup
         f.lastUpdated = .now
         return f
+    }
+
+    /// An empty text says as little as none.
+    private static func said(_ text: String?) -> String? {
+        text.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
     }
 
     static func phase(from status: String?) -> FlightPhase {

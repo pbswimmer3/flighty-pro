@@ -5,11 +5,11 @@ import XCTest
 /// goes over the network.
 @MainActor
 final class LiveTests: XCTestCase {
-    private let suite = "LiveTests"
-    private var defaults: UserDefaults!
-    private var file: URL!
-    private var server: FakeServer!
-    private var clock = Date.now
+    let suite = "LiveTests"
+    var defaults: UserDefaults!
+    var file: URL!
+    var server: FakeServer!
+    var clock = Date.now
 
     /// Answers like `server/`, and remembers what it was asked.
     final class FakeServer {
@@ -35,6 +35,17 @@ final class LiveTests: XCTestCase {
         var meanwhile: (() async -> Void)?
         var gate: String? = "B36"
         var isLive = true
+        var status = "Expected"
+        /// A new departure time, and what its airline is called if not by name.
+        var leavesAt: Date?
+        var airline = "British Airways"
+        /// Where it goes now, and under which number, if not as it was followed.
+        var goesTo: String?
+        var number = "BA 117"
+        var room = "working"
+        /// How it calls a followed flight's state, and follows only it knows of.
+        var state = "live"
+        var strangers: [[String: Any]] = []
         var flight: Flight!
 
         func load(_ request: URLRequest) async throws -> (Data, URLResponse) {
@@ -43,17 +54,22 @@ final class LiveTests: XCTestCase {
             asked.append(Asked(method: request.httpMethod ?? "GET", path: url.path(), query: url.query(), body: body,
                                pass: request.value(forHTTPHeaderField: "Authorization")))
             if isDown { throw URLError(.timedOut) }
+            try Task.checkCancellation()
             func answer(_ status: Int, _ object: Any = [String: Any]()) throws -> (Data, URLResponse) {
                 (try JSONSerialization.data(withJSONObject: object), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
             }
             if url.path() == "/v1/session", knowsPurchases, body["purchase"] is String { hasPaid = true }
             if url.path() == "/v1/session" { return try answer(200, ["pass": "pass-\(asked.count)", "until": "2030-01-01T00:00:00Z"]) }
+            if url.path() == "/v1/service" {
+                return try answer(200, ["service": room, "plan": ["flightsPerMonth": perMonth]])
+            }
+            if url.path() == "/v1/push" { return try answer(200, ["on": body["token"] as? String != ""]) }
             if refusesPassOnce { refusesPassOnce = false; return try answer(401, ["error": ["code": "no_pass"]]) }
             if url.path() == "/v1/status" {
                 if let work = meanwhile { meanwhile = nil; await work() }
-                return try answer(200, ["service": "working", "free": ["limit": 2, "left": freeLeft], "plan": ["flightsPerMonth": perMonth],
+                return try answer(200, ["service": room, "free": ["limit": 2, "left": freeLeft], "plan": ["flightsPerMonth": perMonth],
                                         "subscription": hasPaid ? ["active": true, "until": "2030-01-01T00:00:00Z", "months": months] : NSNull(),
-                                        "follows": follows.map { ["id": $0.id, "flight": $0.flight, "kind": "free", "state": "live"] }])
+                                        "follows": follows.map { ["id": $0.id, "flight": $0.flight, "kind": "free", "state": state] } + strangers])
             }
             if request.httpMethod == "DELETE" {
                 follows.removeAll { url.path() == "/v1/me" || url.path().hasSuffix($0.id) }
@@ -75,7 +91,7 @@ final class LiveTests: XCTestCase {
                 follows.append((id, body["flight"] as? String ?? ""))
                 if !hasPaid { freeLeft -= 1 }
                 if losesAnswers { throw URLError(.timedOut) }
-                return try answer(200, ["id": id, "kind": hasPaid ? "paid" : "free", "state": "live", "flight": wire()])
+                return try answer(200, ["id": id, "kind": hasPaid ? "paid" : "free", "state": state, "flight": wire()])
             }
             return try answer(200, [wire()])
         }
@@ -88,8 +104,9 @@ final class LiveTests: XCTestCase {
             }
             var departure: [String: Any] = ["airport": ["iata": flight.originIATA], "scheduledTime": time(flight.scheduledDeparture)]
             if isLive, let gate { departure["gate"] = gate }
-            return ["number": "BA 117", "airline": ["name": "British Airways", "iata": "BA"], "live": isLive, "status": "Expected",
-                    "departure": departure, "arrival": ["airport": ["iata": flight.destinationIATA], "scheduledTime": time(flight.scheduledArrival)]]
+            if let leavesAt { departure["revisedTime"] = time(leavesAt) }
+            return ["number": number, "airline": ["name": airline, "iata": "BA"], "live": isLive, "status": status,
+                    "departure": departure, "arrival": ["airport": ["iata": goesTo ?? flight.destinationIATA], "scheduledTime": time(flight.scheduledArrival)]]
         }
     }
 
@@ -106,11 +123,12 @@ final class LiveTests: XCTestCase {
     override func tearDown() async throws {
         defaults.removePersistentDomain(forName: suite)
         SharedKeychain.set(nil as String?, for: .livePass)
+        PushDelegate.onAlert = nil
         try? FileManager.default.removeItem(at: file)
         try? FileManager.default.removeItem(at: FlightFile.backupURL(for: file))
     }
 
-    private func flight(hoursAhead: Double = 30) throws -> Flight {
+    func flight(hoursAhead: Double = 30) throws -> Flight {
         let leaves = Date(timeIntervalSince1970: (Date.now.timeIntervalSince1970 / 300).rounded() * 300 + hoursAhead * 3600)
         var flight = Flight(airlineName: "British Airways", airlineCode: "BA", flightNumber: "117", originIATA: "LHR", destinationIATA: "JFK",
                             scheduledDeparture: leaves, scheduledArrival: leaves + 8 * 3600)
@@ -118,18 +136,17 @@ final class LiveTests: XCTestCase {
         return flight
     }
 
-    private func live() -> LiveStore {
+    func live() -> LiveStore {
         LiveStore(client: LiveClient(address: URL(string: "https://live.example")!, load: { [server] in try await server!.load($0) }),
                   defaults: defaults, proof: { "phone" }, now: { [weak self] in self?.clock ?? .now })
     }
 
-    private func app(_ live: LiveStore?) -> (settings: SettingsStore, store: FlightStore) {
+    func app(_ live: LiveStore?) -> (settings: SettingsStore, store: FlightStore) {
         let settings = SettingsStore(defaults: defaults)
         settings.usesOwnKey = false
         settings.live = live
         let store = FlightStore(settings: settings, history: DelayHistoryStore(), fileURL: file)
-        live?.onBegin = { [weak store] in store?.beginLive($0) }
-        live?.onEnd = { [weak store] in store?.endLive($0) }
+        if let live { LiveWiring.connect(live, to: store, settings: settings) }
         return (settings, store)
     }
 
@@ -425,7 +442,7 @@ final class LiveTests: XCTestCase {
 
     // MARK: Free flights and the subscription
 
-    private func proof(_ id: String) -> LivePlanStore.Proof { .init(id: id, signed: "a.\(id).c") }
+    func proof(_ id: String) -> LivePlanStore.Proof { .init(id: id, signed: "a.\(id).c") }
 
     func testTwoFreeFlightsThenTheThirdIsRefused() async throws {
         let live = live()

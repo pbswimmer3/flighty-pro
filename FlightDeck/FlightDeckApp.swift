@@ -29,12 +29,11 @@ struct FlightDeckApp: App {
         _delayHistory = StateObject(wrappedValue: history)
         let store = FlightStore(settings: settings, history: history)
         ScreenshotMode.seed(store)
-        live.onBegin = { [weak store] in store?.beginLive($0) }
-        live.onEnd = { [weak store] in store?.endLive($0) }
+        LiveWiring.connect(live, to: store, settings: settings)
         plans.onChange = { [weak live, weak plans, weak store] in
             await live?.use(plans?.proof, isActive: plans?.plan.isActive == true)
             // Bought a moment ago: the flights ahead are followed right away.
-            if let store { await live?.refresh(flights: store.flights, removed: store.lastRemoved) }
+            await store?.syncLive()
         }
         _flightStore = StateObject(wrappedValue: store)
     }
@@ -62,11 +61,6 @@ struct FlightDeckApp: App {
                         live.expectNews(of: id)
                         Task { await flightStore.refreshLive() }
                     }
-                    PushDelegate.onAddress = { address in Task { await live.setAlerts(address: address, preferences: settings.notifications) } }
-                    PushDelegate.onAlert = { id in
-                        live.expectNews(of: id)
-                        await flightStore.refreshInBackground()
-                    }
                     await syncAlerts()
                 }
                 // The first live flight, or a switch in Settings.
@@ -75,7 +69,7 @@ struct FlightDeckApp: App {
                 // A subscriber's new flight is followed without a tap.
                 .onChange(of: flightStore.flights.map(\.id)) {
                     guard live.isInUse || live.isSubscribed else { return }
-                    Task { await live.refresh(flights: flightStore.flights, removed: flightStore.lastRemoved) }
+                    Task { await flightStore.syncLive() }
                 }
                 .onChange(of: notifications.isAuthorized) { Task { await syncPush() } }
                 .onOpenURL { router.open($0, in: flightStore) }
@@ -86,13 +80,26 @@ struct FlightDeckApp: App {
                     guard !ScreenshotMode.isActive else { return }
                     switch phase {
                     case .active: Task { await syncAlerts() }
-                    case .background: BackgroundRefresh.schedule(for: flightStore.flights)
+                    case .background:
+                        BackgroundRefresh.schedule(for: flightStore.flights)
+                        letGoOfRemoved()
                     default: break
                     }
                 }
         }
         .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) {
             await flightStore.refreshInBackground()
+        }
+    }
+
+    /// With the app closed nothing would end the seconds in which a deleted
+    /// flight can be taken back, and its alerts would go on coming.
+    private func letGoOfRemoved() {
+        guard let removed = flightStore.lastRemoved, live.isFollowing(removed) else { return }
+        let time = ExtraTime()
+        Task {
+            await flightStore.forgetRemoved()
+            time.end()
         }
     }
 
@@ -103,6 +110,7 @@ struct FlightDeckApp: App {
         // next launch would take that key for a leftover.
         FreshInstall.clearLeftovers()
         settings.reload()
+        live.reload()
         delayHistory.loadIfNeeded()
         flightStore.loadIfNeeded()
         await notifications.refreshAuthorization()
@@ -123,7 +131,7 @@ struct FlightDeckApp: App {
 
     private func refreshLive() async {
         guard live.isAvailable else { return }
-        await live.refresh(flights: flightStore.flights, removed: flightStore.lastRemoved)
+        await flightStore.syncLive()
         await flightStore.refreshLive()
         await syncPush()
     }
@@ -134,5 +142,21 @@ struct FlightDeckApp: App {
         guard !ScreenshotMode.isActive, live.isAvailable else { return }
         if live.isInUse, notifications.isAuthorized, settings.notifications.isEnabled, settings.ownService == nil { PushDelegate.register() }
         else { await live.setAlerts(address: nil, preferences: settings.notifications) }
+    }
+}
+
+/// A few more seconds from iOS for something begun as the app was closed.
+@MainActor
+private final class ExtraTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        id = UIApplication.shared.beginBackgroundTask { self.end() }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

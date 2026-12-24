@@ -25,9 +25,15 @@ struct LiveFollow: Codable, Equatable {
 /// anything, and nothing about it is shown.
 @MainActor
 final class LiveStore: ObservableObject {
-    @Published private(set) var follows: [UUID: LiveFollow]
-    /// `nil` until the service has been asked. It isn't, before someone wants
-    /// a flight followed.
+    @Published private(set) var follows: [UUID: LiveFollow] = [:]
+    /// Whether the service holds anything about this phone: it does from the
+    /// first search or follow until that is deleted.
+    @Published private(set) var isKnown = false
+    /// Whether a flight was ever followed. Before that, nothing is looked up
+    /// that the person didn't look up themselves.
+    @Published private(set) var hasFollowed = false
+    /// `nil` until the service has said so. It isn't asked before someone wants
+    /// a flight looked up or followed.
     @Published private(set) var freeLeft: Int?
     /// Whether the last request got an answer.
     @Published private(set) var isReachable = true
@@ -35,13 +41,14 @@ final class LiveStore: ObservableObject {
     /// month's budget is used.
     @Published private(set) var isFull = false
     /// Live flights a subscription includes, counted in the month they leave.
-    @Published private(set) var flightsPerMonth: Int
+    @Published private(set) var flightsPerMonth = LiveStore.usualFlightsPerMonth
     /// How many of them are used, by month ("2027-01").
-    @Published private(set) var usedInMonth: [String: Int]
+    @Published private(set) var usedInMonth: [String: Int] = [:]
     /// A source that asks to be named next to its data, by flight.
     @Published private(set) var credits: [UUID: String] = [:]
 
-    /// The service sends alerts to this phone itself, so the app doesn't.
+    /// The service sends alerts to this phone itself, so the app doesn't. Kept,
+    /// because an alert is often what starts the app.
     @Published private(set) var sendsAlerts = false
     /// What it was last told about where and which.
     private var alertSetup: LiveClient.AlertSetup?
@@ -55,7 +62,7 @@ final class LiveStore: ObservableObject {
     private(set) var purchase: LivePlanStore.Proof?
     private(set) var isSubscribed = false
     /// Flights a subscriber chose not to follow.
-    private var declined: Set<UUID>
+    private var declined: Set<UUID> = []
     /// When a flight couldn't be followed by itself, so it isn't tried at every
     /// opening of the app.
     private var failedAt: [UUID: Date] = [:]
@@ -65,15 +72,17 @@ final class LiveStore: ObservableObject {
     private let defaults: UserDefaults
     private let now: () -> Date
     /// Follows to end once the service can be reached.
-    private var stops: [String]
+    private var stops: [String] = []
     /// Flights asked for without hearing back, and when. The service may have
     /// started them, and a free one may be counted.
-    private var unsure: [UUID: Date]
+    private var unsure: [UUID: Date] = [:]
     /// How long the service may still be working on one of those.
     private static let settling: TimeInterval = 120
     private var askedAt: [UUID: Date] = [:]
     private var heardAt: [UUID: Date] = [:]
     private var isRefreshing = false
+    /// Whether anything saved was found, or has been saved since.
+    private var hasRead = false
     /// The list changed while the last one was still being worked through.
     private var next: (flights: [Flight], removed: Flight?)?
 
@@ -89,6 +98,23 @@ final class LiveStore: ObservableObject {
         self.defaults = defaults
         self.proof = proof
         self.now = now
+        read()
+    }
+
+    /// iOS can start the app before the iPhone is first unlocked, when nothing
+    /// saved can be read. Called with the other settings' `reload()`, so that
+    /// a stopped flight isn't taken for a new one.
+    func reload() {
+        if !hasRead || !isKnown { read() }
+    }
+
+    private func read() {
+        hasRead = defaults.object(forKey: Keys.follows) != nil
+        isKnown = SharedKeychain.string(for: .livePass) != nil
+        // A backup brings this to a new iPhone, but not the pass, and the
+        // service's alerts still go to the old one.
+        sendsAlerts = isKnown && defaults.bool(forKey: Keys.sends)
+        hasFollowed = defaults.bool(forKey: Keys.followed)
         follows = defaults.data(forKey: Keys.follows).flatMap { try? JSONDecoder().decode([UUID: LiveFollow].self, from: $0) } ?? [:]
         stops = defaults.stringArray(forKey: Keys.stops) ?? []
         freeLeft = defaults.object(forKey: Keys.freeLeft) as? Int
@@ -100,7 +126,7 @@ final class LiveStore: ObservableObject {
 
     private enum Keys {
         static let follows = "liveFollows", stops = "liveStops", freeLeft = "liveFreeLeft", declined = "liveDeclined", unsure = "liveUnsure", shown = "liveShownPurchase", alerts = "liveAlerts"
-        static let flightsPerMonth = "liveFlightsPerMonth", usedInMonth = "liveUsedInMonth"
+        static let flightsPerMonth = "liveFlightsPerMonth", usedInMonth = "liveUsedInMonth", sends = "liveSendsAlerts", followed = "liveHasFollowed"
     }
 
     var isAvailable: Bool { client != nil }
@@ -131,6 +157,7 @@ final class LiveStore: ObservableObject {
     func follow(_ flight: Flight) async throws -> Flight? {
         guard isAvailable else { throw LiveError.unavailable }
         declined.remove(flight.id)
+        save()
         await showPurchase()
         // A subscriber needs no free flight, and so no word from Apple. Someone
         // whose subscription ran out unnoticed does.
@@ -141,10 +168,12 @@ final class LiveStore: ObservableObject {
         do {
             let made = try await askToFollow(request)
             unsure[flight.id] = nil
-            follows[flight.id] = LiveFollow(id: made.id, kind: made.kind, state: made.state, leg: Self.leg(of: flight))
+            follows[flight.id] = LiveFollow(id: made.id, kind: made.kind?.value ?? (isSubscribed ? .paid : .free),
+                                            state: made.state?.value ?? (made.flight == nil ? .waiting : .live), leg: Self.leg(of: flight))
+            hasFollowed = true
             save()
             await readStatus()
-            guard let found = made.flight.flatMap(AeroDataBoxProvider.convert) else { return nil }
+            guard let found = made.flight.flatMap(AeroDataBoxProvider.convert).flatMap({ [$0].answer(about: flight) }) else { return nil }
             hear(made.flight, about: flight.id)
             let first = found.keepingOwnDetails(of: flight)
             keepName(of: first)
@@ -255,26 +284,35 @@ final class LiveStore: ObservableObject {
         isSubscribed = isActive
         // Someone the service knows nothing about is left alone until there is
         // a flight to follow. That is also anyone who had their data deleted.
-        guard isInUse || freeLeft != nil, await showPurchase() else { return }
+        guard isInUse || isKnown, await showPurchase() else { return }
         await readStatus()
     }
 
     /// Shows the service a purchase it hasn't seen: the pass is what it knows
-    /// the purchase by. Tried again at every chance until it has worked.
-    /// Returns whether it was shown just now.
+    /// the purchase by, so without one none was shown, whatever a backup says.
+    /// Tried again at every chance until it has worked. Returns whether it was
+    /// shown just now.
     @discardableResult
     private func showPurchase() async -> Bool {
-        guard let client, let purchase, defaults.string(forKey: Keys.shown) != purchase.id,
+        guard let client, let purchase, !isKnown || defaults.string(forKey: Keys.shown) != purchase.id,
               (try? await newPass(client)) != nil else { return false }
         failedAt = [:]
         return true
     }
 
     /// Whether the service is there and taking on flights, before money is
-    /// asked for it.
+    /// asked for it. Someone it doesn't know yet stays unknown.
     func checkService() async {
-        guard isAvailable else { return }
-        await readStatus()
+        guard let client else { return }
+        guard !isKnown else { return await readStatus() }
+        do {
+            let about = try await client.about()
+            isReachable = true
+            isFull = about.service != "working"
+            flightsPerMonth = about.plan.flightsPerMonth
+        } catch {
+            isReachable = false
+        }
     }
 
     /// - Parameter flights: the whole list, to settle what was asked for
@@ -285,11 +323,13 @@ final class LiveStore: ObservableObject {
         isFull = status.service != "working"
         if let plan = status.plan { flightsPerMonth = plan.flightsPerMonth }
         usedInMonth = status.subscription?.months ?? [:]
-        let known = Dictionary(status.follows.map { ($0.id, $0) }) { $1 }
+        // It has lost track of the purchase, so the next chance shows it again.
+        if isSubscribed, status.subscription == nil { defaults.removeObject(forKey: Keys.shown) }
+        let known = Dictionary(status.follows.compactMap(\.value).map { ($0.id, $0) }) { $1 }
         for (id, follow) in follows {
             // Ended over there: landed two days ago, or no longer paid for.
             guard let current = known[follow.id] else { end(id); continue }
-            follows[id]?.state = current.state
+            if let state = current.state { follows[id]?.state = state }
         }
         if let flights { settle(flights, with: status) }
         save()
@@ -298,10 +338,11 @@ final class LiveStore: ObservableObject {
     /// The answer never came, but the service follows it: take it up, or end
     /// it if the flight is gone by now.
     private func settle(_ flights: [Flight], with status: LiveClient.Status) {
-        for found in status.follows where !stops.contains(found.id) && !follows.values.contains(where: { $0.id == found.id }) {
-            guard let id = UUID(uuidString: found.flight), follows[id] == nil else { continue }
+        for found in status.follows.compactMap(\.value) where !stops.contains(found.id) && !follows.values.contains(where: { $0.id == found.id }) {
+            guard let id = found.flight.flatMap(UUID.init), follows[id] == nil, let kind = found.kind, let state = found.state else { continue }
             if let flight = flights.first(where: { $0.id == id }) {
-                follows[id] = LiveFollow(id: found.id, kind: found.kind, state: found.state, leg: Self.leg(of: flight))
+                follows[id] = LiveFollow(id: found.id, kind: kind, state: state, leg: Self.leg(of: flight))
+                hasFollowed = true
             } else {
                 stops.append(found.id)
             }
@@ -321,13 +362,16 @@ final class LiveStore: ObservableObject {
         follows.keys.forEach(end)
         stops = []
         unsure = [:]
-        freeLeft = nil
+        // `freeLeft` stays: Apple goes on counting the free flights of this
+        // iPhone, and nobody should be promised them again.
         usedInMonth = [:]
         sendsAlerts = false
+        hasFollowed = false
         alertSetup = nil
         save()
         defaults.removeObject(forKey: Keys.shown)
         SharedKeychain.set(nil as String?, for: .livePass)
+        isKnown = false
         return true
     }
 
@@ -349,6 +393,7 @@ final class LiveStore: ObservableObject {
         guard let answer = try? await ask({ try await $0.setAlerts(setup, pass: $1) }) else { return }
         alertSetup = setup
         sendsAlerts = answer.on
+        save()
         defaults.set(address != nil, forKey: Keys.alerts)
     }
 
@@ -391,7 +436,7 @@ final class LiveStore: ObservableObject {
         guard leg.count == 4 else { throw LiveError.notFound }
         let found = try await ask { try await $0.flights(number: leg[0], day: leg[1], route: (from: leg[2], to: leg[3]), pass: $1) }
         let live = found.filter { $0.live == true }
-        guard let updated = live.compactMap(AeroDataBoxProvider.convert).nearest(to: flight) else {
+        guard let updated = live.compactMap(AeroDataBoxProvider.convert).answer(about: flight) else {
             // It answers, but not as for a flight it follows for us.
             await readStatus()
             throw LiveError.notFound
@@ -448,13 +493,20 @@ final class LiveStore: ObservableObject {
     }
 
     private func newPass(_ client: LiveClient) async throws -> String {
-        let made = try await client.session(device: await proof(), purchase: purchase?.signed, pass: SharedKeychain.string(for: .livePass))
+        let purchase = purchase, old = SharedKeychain.string(for: .livePass)
+        let made = try await client.session(device: await proof(), purchase: purchase?.signed, pass: old)
         SharedKeychain.set(made.pass, for: .livePass)
+        isKnown = true
         if let purchase { defaults.set(purchase.id, forKey: Keys.shown) }
+        // Someone new to the service: a mark from a backup isn't about them.
+        else if old == nil { defaults.removeObject(forKey: Keys.shown) }
         return made.pass
     }
 
     private func save() {
+        hasRead = true
+        defaults.set(sendsAlerts, forKey: Keys.sends)
+        defaults.set(hasFollowed, forKey: Keys.followed)
         defaults.set(try? JSONEncoder().encode(follows), forKey: Keys.follows)
         defaults.set(stops, forKey: Keys.stops)
         defaults.set(freeLeft, forKey: Keys.freeLeft)

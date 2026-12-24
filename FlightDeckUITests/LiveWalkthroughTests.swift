@@ -87,6 +87,15 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Add Flight"].waitForNonExistence(timeout: 10))
     }
 
+    /// Offered after the first flight, until it has been answered.
+    private func allowAlerts() {
+        let turnOn = app.buttons["Turn On"]
+        guard turnOn.waitForExistence(timeout: 5) else { return }
+        turnOn.tap()
+        let allow = springboard.buttons["Allow"]
+        if allow.waitForExistence(timeout: 10) { allow.tap() }
+    }
+
     private func promise(of flights: Int) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Up to \(flights) live flights a month'")).firstMatch
     }
@@ -107,12 +116,7 @@ final class LiveWalkthroughTests: XCTestCase {
 
         // 1. A flight the phone doesn't know, found by the service.
         addFlight("JL73", shows: "HNL to HND", picturing: "live 01 found")
-        let turnOn = app.buttons["Turn On"]
-        if turnOn.waitForExistence(timeout: 5) {
-            turnOn.tap()
-            let allow = springboard.buttons["Allow"]
-            if allow.waitForExistence(timeout: 10) { allow.tap() }
-        }
+        allowAlerts()
         card("JL 73").tap()
 
         // 2. Follow it: the first of two free ones.
@@ -193,6 +197,7 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(text("Nothing is deleted").exists)
         XCTAssertTrue(promise(of: 10).exists, "the limit isn't said where it is sold")
         XCTAssertTrue(text("up to 10 live flights a month, charged").exists, "nor next to the price")
+        XCTAssertTrue(text("monthly limit for everyone together").exists, "a subscriber could be refused without having been told")
         picture("live 08 subscription")
         app.buttons["Close"].tap()
         // Ten flights would be a long walk. The page asks anew each time it opens.
@@ -256,9 +261,97 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(yes.waitForExistence(timeout: 5))
         yes.tap()
         XCTAssertTrue(text("Deleted.").waitForExistence(timeout: 15))
+        XCTAssertTrue(forget.waitForNonExistence(timeout: 5), "there is nothing left to delete")
+        XCTAssertTrue(text("Free live flights left").exists, "used ones stay used")
         XCTAssertEqual((try tell("state")["follows"] as? [Any])?.count, 0, "the server still follows something")
         try tell("flights-per-buyer", ["limit": 10])
         store.clearTransactions()
+        removeEverything()
+    }
+
+    /// An address and a fresh start, with one flight followed live.
+    private func startFollowing(_ number: String, shows route: String, arguments: [String] = []) throws {
+        try tell("free-used")
+        try tell("down", ["down": false])
+        app.launchArguments = ["-hasSeenWelcome", "YES", "-FDLiveService", Self.server] + arguments
+        app.launch()
+        addFlight(number, shows: route)
+        allowAlerts()
+        follow(number)
+    }
+
+    private func follow(_ number: String) {
+        card("\(number.prefix(2)) \(number.dropFirst(2))").tap()
+        let follow = app.buttons["Follow Live"]
+        XCTAssertTrue(text("Live updates").waitForExistence(timeout: 10))
+        scroll(to: follow)
+        follow.tap()
+        XCTAssertTrue(app.buttons["Stop Live Updates"].waitForExistence(timeout: 15))
+        back()
+    }
+
+    private func followed() throws -> [String] { try tell("state")["follows"] as? [String] ?? [] }
+
+    private func waitUntil(_ seconds: Int, _ isTrue: () throws -> Bool) rethrows -> Bool {
+        for _ in 0..<seconds { if try isTrue() { return true }; sleep(1) }
+        return try isTrue()
+    }
+
+    private func delete(_ name: String) {
+        XCTAssertTrue(card(name).waitForExistence(timeout: 10))
+        card(name).press(forDuration: 1.2)
+        app.buttons["Remove Flight"].tap()
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
+    }
+
+    /// Its alerts would go on coming for a flight that isn't in the list.
+    func testADeletedFlightIsLetGo() throws {
+        try startFollowing("JL73", shows: "HNL to HND")
+        XCTAssertEqual(try followed(), ["JL73"])
+
+        // It can be taken back.
+        delete("JL 73")
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(card("JL 73").waitForExistence(timeout: 5))
+        XCTAssertEqual(try followed(), ["JL73"])
+
+        // The app is closed while it still could be.
+        delete("JL 73")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(try waitUntil(10) { try followed().isEmpty }, "the service still follows a deleted flight")
+
+        // The app stays open, and the seconds pass.
+        app.activate()
+        addFlight("NH183", shows: "HNL to NRT")
+        follow("NH183")
+        XCTAssertEqual(try followed(), ["NH183"])
+        delete("NH 183")
+        XCTAssertTrue(app.buttons["Undo"].waitForNonExistence(timeout: 15))
+        XCTAssertTrue(try waitUntil(10) { try followed().isEmpty }, "the service still follows a deleted flight")
+        XCTAssertTrue(app.staticTexts["No flights yet"].waitForExistence(timeout: 5))
+    }
+
+    /// Only a build with the switch on asks iOS to be started for an alert:
+    /// `TEST_RUNNER_FD_SWITCHED_ON=1`. Uninstall it afterwards, because it goes
+    /// on using the server on this Mac.
+    func testAnAlertBringsTheClosedAppUpToDate() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["FD_SWITCHED_ON"] == "1", "this build doesn't ask to be started")
+        try startFollowing("JL73", shows: "HNL to HND", arguments: ["-FDKeepsLiveService", "YES"])
+        sleep(3)   // the phone tells the server where alerts go
+        app.terminate()
+        sleep(1)
+        func asked() throws -> Int { try XCTUnwrap(tell("state")["asked"] as? Int) }
+        let before = try asked()
+        try tell("change", ["number": "JL73", "phase": "cancelled"])
+        XCTAssertTrue(try waitUntil(25) { try asked() > before }, "iOS started the app, but it asked nothing")
+        XCTAssertNotEqual(app.state, .runningForeground)
+        _ = alert("cancelled", picturing: "live 13 cancelled with the app closed")
+
+        app.activate()
+        card("JL 73").tap()
+        XCTAssertTrue(text("Cancelled").waitForExistence(timeout: 10))
+        back()
+        app.tabBars.buttons["Settings"].tap()
         removeEverything()
     }
 

@@ -270,8 +270,6 @@ struct FlightDetailView: View {
     private func projectionNotice(_ flight: Flight) -> some View {
         if let reference = flight.projectedFrom {
             let zone = flight.originAirport?.timeZone
-            let confirms = flight.scheduledDeparture
-                .addingTimeInterval(-Double(settings.confirmsWithinDays ?? AeroDataBoxProvider.liveWindowDays) * 86_400)
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "calendar.badge.clock")
                     .scaledFont(15, weight: .bold, design: .default)
@@ -280,7 +278,7 @@ struct FlightDetailView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Projected schedule")
                         .scaledFont(14, weight: .bold)
-                    Text("The live feed doesn't reach this date yet, so these are \(flight.displayNumber)'s times from \(Fmt.dayAndDate(reference, tz: zone)). The real schedule replaces them the first time the app is open from about \(Fmt.dayAndDate(confirms, tz: zone)), with an alert if the times moved.")
+                    Text("The live feed doesn't reach this date yet, so these are \(flight.displayNumber)'s times from \(Fmt.dayAndDate(reference, tz: zone)). \(whenConfirmed(flight, tz: zone))")
                         .scaledFont(12, weight: .medium)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -289,6 +287,17 @@ struct FlightDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .cardStyle()
         }
+    }
+
+    /// Who will replace the times of a projected flight, and when.
+    private func whenConfirmed(_ flight: Flight, tz zone: TimeZone?) -> String {
+        guard let days = settings.confirmsWithinDays else {
+            return settings.live?.canFollow(flight) == true
+                ? "Follow it live to get the real schedule as soon as there is one, or check it against your ticket."
+                : "Check them against your ticket."
+        }
+        let day = Fmt.dayAndDate(flight.scheduledDeparture.addingTimeInterval(-Double(days) * 86_400), tz: zone)
+        return "The real schedule replaces them the first time the app is open from about \(day), with an alert if the times moved."
     }
 
     // MARK: Arrival forecast

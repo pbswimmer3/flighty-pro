@@ -88,7 +88,7 @@ private struct UndoRemoveBar: View {
             .task(id: flight.id) {
                 AccessibilityNotification.Announcement("Removed \(flight.displayNumber). Undo is at the bottom of the screen.").post()
                 try? await Task.sleep(for: .seconds(8))
-                if !Task.isCancelled { store.forgetRemoved() }
+                if !Task.isCancelled { await store.forgetRemoved() }
             }
         }
     }

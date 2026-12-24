@@ -22,6 +22,18 @@ final class LivePlanStore: ObservableObject {
         var signed: String
     }
 
+    /// What the subscription page can offer right now.
+    enum Shelf { case checking, unreachable, full, noPrice, forSale }
+
+    /// Nobody should pay for something that can't be delivered today, nor be
+    /// told that it can't while that is still being found out.
+    static func shelf(isChecking: Bool, isReachable: Bool, isFull: Bool, hasProduct: Bool) -> Shelf {
+        if isChecking { return .checking }
+        if !isReachable { return .unreachable }
+        if isFull { return .full }
+        return hasProduct ? .forSale : .noPrice
+    }
+
     @Published private(set) var plan = Plan.none
     @Published private(set) var product: Product?
     @Published private(set) var isLoading = false

@@ -9,8 +9,9 @@ enum LiveService {
 
     static let address: URL? = {
         #if DEBUG
-        // The server on this Mac: `-FDLiveService http://127.0.0.1:8787`.
-        if let text = UserDefaults.standard.string(forKey: "FDLiveService"), let url = URL(string: text) { return url }
+        // The server on this Mac: `-FDLiveService http://127.0.0.1:8787`, or
+        // `-FDLiveService none` for a build as if it had no address.
+        if let text = UserDefaults.standard.string(forKey: "FDLiveService") { return text == "none" ? nil : URL(string: text) }
         #endif
         return address(from: Bundle.main.object(forInfoDictionaryKey: "FDLiveServiceURL") as? String)
     }()
@@ -66,12 +67,17 @@ struct LiveClient {
     let address: URL
     var load: Load = { try await LiveClient.session.data(for: $0) }
 
+    /// Slow counts as down, because the phone has its own answer.
+    static let patience: TimeInterval = 8
+    /// Following is worth waiting for: someone tapped for it, and the service
+    /// asks both Apple and its source before it answers.
+    static let patienceToFollow: TimeInterval = 25
+
     /// No cookies and no cache: the only thing that identifies this phone is
-    /// the pass. Slow counts as down, because the phone has its own answer.
+    /// the pass.
     private static let session: URLSession = {
         let setup = URLSessionConfiguration.ephemeral
-        setup.timeoutIntervalForRequest = 8
-        setup.timeoutIntervalForResource = 12
+        setup.timeoutIntervalForResource = 30
         setup.httpShouldSetCookies = false
         setup.urlCache = nil
         return URLSession(configuration: setup)
@@ -109,7 +115,7 @@ struct LiveClient {
     func status(pass: String) async throws -> Status { try await decode(send("GET", "v1/status", pass: pass)) }
 
     func follow(_ request: FollowRequest, pass: String) async throws -> Followed {
-        try await decode(send("POST", "v1/follows", pass: pass, body: request))
+        try await decode(send("POST", "v1/follows", pass: pass, body: request, patience: Self.patienceToFollow))
     }
 
     func stop(_ id: String, pass: String) async throws { _ = try await send("DELETE", "v1/follows/\(id)", pass: pass) }
@@ -136,11 +142,13 @@ struct LiveClient {
         do { return try JSONDecoder().decode(T.self, from: data) } catch { throw LiveError.unavailable }
     }
 
-    func send(_ method: String, _ path: String, query: [URLQueryItem] = [], pass: String? = nil, body: (any Encodable)? = nil) async throws -> Data {
+    func send(_ method: String, _ path: String, query: [URLQueryItem] = [], pass: String? = nil, body: (any Encodable)? = nil,
+              patience: TimeInterval = LiveClient.patience) async throws -> Data {
         var url = address.appending(path: path)
         if !query.isEmpty { url.append(queryItems: query) }
         var request = URLRequest(url: url)
         request.httpMethod = method
+        request.timeoutInterval = patience
         if let pass { request.setValue("Bearer \(pass)", forHTTPHeaderField: "Authorization") }
         if let body {
             let encoder = JSONEncoder()

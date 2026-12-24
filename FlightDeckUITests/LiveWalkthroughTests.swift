@@ -53,6 +53,7 @@ final class LiveWalkthroughTests: XCTestCase {
     private func alert(_ words: String, picturing name: String) -> XCUIElement {
         let found = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", words)).firstMatch
         let came = found.waitForExistence(timeout: 20)
+        sleep(1)   // it slides in
         picture(name, of: springboard)
         XCTAssertTrue(came, "no alert came")
         return found
@@ -137,9 +138,21 @@ final class LiveWalkthroughTests: XCTestCase {
         // With the app closed altogether, too.
         app.terminate()
         try tell("change", ["number": "JL73", "gate": "C9", "delay": 45])
-        _ = alert("delayed 45m", picturing: "live 05b alert with the app closed")
+        alert("delayed 45m", picturing: "live 05b alert with the app closed").tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+        XCTAssertTrue(app.navigationBars["JL 73"].waitForExistence(timeout: 20), "the tap opened another page")
+        picture("live 05c opened from closed")
+
+        // And with the app open on another page.
+        app.terminate()
         app.launch()
-        card("JL 73").tap()
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        try tell("change", ["number": "JL73", "gate": "D4", "delay": 45])
+        alert("gate D4", picturing: "live 05d alert with the app open").tap()
+        XCTAssertTrue(app.navigationBars["JL 73"].waitForExistence(timeout: 20), "the tap opened another page")
+        let moved = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'D4'")).firstMatch
+        XCTAssertTrue(moved.waitForExistence(timeout: 20), "the new gate isn't on the page")
 
         // 5. The service goes away. The flight and what is known stay.
         try tell("down")
@@ -147,8 +160,8 @@ final class LiveWalkthroughTests: XCTestCase {
         sleep(1)
         app.activate()
         let lost = text("The live service can't be reached")
-        for _ in 0..<12 where !lost.exists { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(lost.waitForExistence(timeout: 20))
+        XCTAssertTrue(lost.waitForExistence(timeout: 30))
+        scroll(to: lost)
         picture("live 06 service down")
         try tell("down", ["down": false])
         back()
@@ -229,7 +242,7 @@ final class LiveWalkthroughTests: XCTestCase {
 
     /// The build that goes out today: no address, and nothing of it to see.
     func testWithoutAServerNothingOfItShows() throws {
-        app.launchArguments = ["-hasSeenWelcome", "YES"]
+        app.launchArguments = ["-hasSeenWelcome", "YES", "-FDLiveService", "none"]
         app.launch()
         addFlight("AS900", shows: "HNL to SEA", checksFirst: true)
         card("AS 900").tap()

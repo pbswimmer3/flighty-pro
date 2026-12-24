@@ -6,13 +6,14 @@ month's budget is used. The app works without it.
 
 **Nothing here is deployed.** It runs on a Mac with Node 24 and nothing to
 install. It is written for a free Cloudflare Worker with a D1 database; that
-part hasn't been tried. What the owner has to set up, and what it costs, is in
-[OWNER.md](../docs/overhaul/live/OWNER.md).
+part hasn't been tried. How to put it online, and what it costs, is in
+[GO_LIVE.md](../docs/overhaul/live/GO_LIVE.md); `deploy.js` does the work.
 
 ```
 npm test                 every test
 npm start                the server on http://127.0.0.1:8787, with made-up flights
 npm start -- --real      up to 5 real lookups with your own key, never a follow
+node deploy.js           what it can do: try, up, check, paid on, paid off
 ```
 
 ## How it works
@@ -26,6 +27,7 @@ npm start -- --real      up to 5 real lookups with your own key, never a follow
 | `PUT /v1/push` | Where alerts go, and which ones |
 | `DELETE /v1/me` | Deletes everything about this copy of the app |
 | `POST /v1/webhooks/flights`, `/v1/webhooks/apple` | Changes from the data source; renewals and refunds from Apple |
+| `POST /v1/check` | For `node deploy.js check` only, with a password it makes each time: do Apple and FlightByte take our keys, does the timer run |
 
 - **Sources** (`src/sources/`) all have the same few functions, so one can be
   replaced without an app update. FlightByte is the paid one. Norway's airports
@@ -34,6 +36,12 @@ npm start -- --real      up to 5 real lookups with your own key, never a follow
   per person per day; lookups and follows for everyone per month. Each is taken
   before the call is made, in one database statement, so ten requests at once
   can't pass a limit of nine.
+- **One flight, one payment** (`src/follows.js`): however many people follow a
+  flight, the source is asked to follow it once, under a key that makes asking
+  twice harmless. When the last person leaves, that follow is paused, not
+  deleted, so someone who comes back doesn't cost a second one.
+- **The two free flights** are counted at Apple, per iPhone. Stopping a flight
+  and following it again doesn't use another one.
 - **The switch**: paid calls happen only while `PAID_CALLS` is `on`. If the
   source refuses the key or runs out, the server also pauses by itself.
 - **What the limits don't stop**: DeviceCheck says that an iPhone is real, not
@@ -52,6 +60,7 @@ npm start -- --real      up to 5 real lookups with your own key, never a follow
 | 402 | `trial_used` | Both free flights are used and there is no subscription |
 | 404 | `not_found`, `out_of_reach` | No such flight; too far ahead for anyone to know |
 | 429 | `daily_limit`, `too_many` | This person's limit, with `Retry-After` |
+| 503 | `busy` | The same copy of the app is still following or stopping something |
 | 503 | `budget_used`, `paused`, `source_down`, `apple_down` | Nothing to do with this person. The app uses its own data |
 
 ## Trying things out

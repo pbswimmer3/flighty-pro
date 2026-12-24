@@ -13,14 +13,22 @@ struct LiveCard: View {
     @State private var showsPlan = false
 
     var body: some View {
-        // Someone's own key already brings the same things.
-        if settings.ownService == nil {
-            if let follow = live.follows[flight.id], live.isAvailable {
-                if !flight.hasFlown() { following(follow).cardStyle() }
-            } else if live.canFollow(flight) {
-                offer.cardStyle()
+        if isShown {
+            VStack {
+                if let follow = live.follows[flight.id] { following(follow) } else { offer }
             }
+            .cardStyle()
+            // On what stays, not on the offer: buying turns the one into the
+            // other while this page is still open.
+            .sheet(isPresented: $showsPlan) { LivePlanView() }
+            .closesForLinks($showsPlan)
         }
+    }
+
+    private var isShown: Bool {
+        // Someone's own key already brings the same things.
+        guard live.isAvailable, settings.ownService == nil else { return false }
+        return live.follows[flight.id] == nil ? live.canFollow(flight) : !flight.hasFlown()
     }
 
     // MARK: Not followed
@@ -41,8 +49,6 @@ struct LiveCard: View {
             Text(price).scaledFont(13).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .sheet(isPresented: $showsPlan) { LivePlanView() }
-        .closesForLinks($showsPlan)
     }
 
     private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
@@ -122,7 +128,7 @@ struct LiveCard: View {
         .confirmationDialog("Stop live updates for \(flight.displayNumber)?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop Live Updates", role: .destructive) { Task { await live.stop(flight.id) } }
         } message: {
-            Text("The flight stays in your list, and Flight Dash goes on following the aircraft's own signal.\(live.follows[flight.id]?.kind == .free ? " A free live flight that has begun stays used." : "")")
+            Text("The flight stays in your list, and Flight Dash goes on following the aircraft's own signal.\(live.follows[flight.id]?.kind == .free ? " A free live flight that has begun stays used. You can follow this same flight again without using another." : "")")
         }
     }
 

@@ -62,6 +62,9 @@ final class LiveStore: ObservableObject {
     private let now: () -> Date
     /// Follows to end once the service can be reached.
     private var stops: [String]
+    /// Flights asked for without hearing back. The service may have started
+    /// them, and a free one may be counted.
+    private var unsure: Set<UUID>
     private var askedAt: [UUID: Date] = [:]
     private var heardAt: [UUID: Date] = [:]
     private var isRefreshing = false
@@ -82,10 +85,11 @@ final class LiveStore: ObservableObject {
         stops = defaults.stringArray(forKey: Keys.stops) ?? []
         freeLeft = defaults.object(forKey: Keys.freeLeft) as? Int
         declined = Set((defaults.stringArray(forKey: Keys.declined) ?? []).compactMap(UUID.init))
+        unsure = Set((defaults.stringArray(forKey: Keys.unsure) ?? []).compactMap(UUID.init))
     }
 
     private enum Keys {
-        static let follows = "liveFollows", stops = "liveStops", freeLeft = "liveFreeLeft", declined = "liveDeclined", shown = "liveShownPurchase", alerts = "liveAlerts"
+        static let follows = "liveFollows", stops = "liveStops", freeLeft = "liveFreeLeft", declined = "liveDeclined", unsure = "liveUnsure", shown = "liveShownPurchase", alerts = "liveAlerts"
     }
 
     var isAvailable: Bool { client != nil }
@@ -107,6 +111,7 @@ final class LiveStore: ObservableObject {
     func follow(_ flight: Flight) async throws -> Flight? {
         guard isAvailable else { throw LiveError.unavailable }
         declined.remove(flight.id)
+        await showPurchase()
         // A subscriber needs no free flight, and so no word from Apple. Someone
         // whose subscription ran out unnoticed does.
         let device = await proof()
@@ -114,7 +119,8 @@ final class LiveStore: ObservableObject {
             number: flight.airlineCode + flight.flightNumber, day: Self.day(of: flight), from: flight.originIATA, to: flight.destinationIATA,
             flight: flight.id.uuidString, departure: flight.scheduledDeparture, arrival: flight.scheduledArrival, device: device)
         do {
-            let made = try await ask { try await $0.follow(request, pass: $1) }
+            let made = try await askToFollow(request)
+            unsure.remove(flight.id)
             follows[flight.id] = LiveFollow(id: made.id, kind: made.kind, state: made.state, leg: Self.leg(of: flight))
             save()
             await readStatus()
@@ -124,10 +130,23 @@ final class LiveStore: ObservableObject {
             keepName(of: first)
             onBegin(first)
             return first
-        } catch LiveError.trialUsed {
-            freeLeft = 0
+        } catch {
+            if case LiveError.trialUsed = error { freeLeft = 0 }
+            if case LiveError.unavailable = error { unsure.insert(flight.id) } else { unsure.remove(flight.id) }
             save()
-            throw LiveError.trialUsed
+            throw error
+        }
+    }
+
+    private func askToFollow(_ request: LiveClient.FollowRequest) async throws -> LiveClient.Followed {
+        do {
+            return try await ask { try await $0.follow(request, pass: $1) }
+        } catch LiveError.trialUsed where isSubscribed {
+            // Paid for, and the service doesn't know: a renewal it hasn't
+            // heard of, or a pass from before the purchase. Show it once more.
+            defaults.removeObject(forKey: Keys.shown)
+            guard await showPurchase() else { throw LiveError.trialUsed }
+            return try await ask { try await $0.follow(request, pass: $1) }
         }
     }
 
@@ -160,7 +179,7 @@ final class LiveStore: ObservableObject {
     /// Brings both sides in line. Called when the app opens, and does nothing
     /// for someone who has never used it.
     func refresh(flights: [Flight], removed: Flight? = nil) async {
-        guard isAvailable, isInUse || isSubscribed || !stops.isEmpty else { return }
+        guard isAvailable, isInUse || isSubscribed || !stops.isEmpty || !unsure.isEmpty else { return }
         guard !isRefreshing else { next = (flights, removed); return }
         isRefreshing = true
         await bringInLine(flights, removed)
@@ -180,8 +199,9 @@ final class LiveStore: ObservableObject {
                 continue
             }
         }
+        await showPurchase()
         await sendStops()
-        await readStatus()
+        await readStatus(settling: flights)
         await followAll(flights)
     }
 
@@ -204,11 +224,19 @@ final class LiveStore: ObservableObject {
     func use(_ purchase: LivePlanStore.Proof?, isActive: Bool) async {
         self.purchase = purchase
         isSubscribed = isActive
-        guard let client, let purchase, defaults.string(forKey: Keys.shown) != purchase.id else { return }
-        // The pass is what the service knows the purchase by.
-        guard (try? await newPass(client)) != nil else { return }
-        failedAt = [:]
+        guard await showPurchase() else { return }
         await readStatus()
+    }
+
+    /// Shows the service a purchase it hasn't seen: the pass is what it knows
+    /// the purchase by. Tried again at every chance until it has worked.
+    /// Returns whether it was shown just now.
+    @discardableResult
+    private func showPurchase() async -> Bool {
+        guard let client, let purchase, defaults.string(forKey: Keys.shown) != purchase.id,
+              (try? await newPass(client)) != nil else { return false }
+        failedAt = [:]
+        return true
     }
 
     /// Whether the service is there and taking on flights, before money is
@@ -218,7 +246,9 @@ final class LiveStore: ObservableObject {
         await readStatus()
     }
 
-    private func readStatus() async {
+    /// - Parameter flights: the whole list, to settle what was asked for
+    ///   without an answer.
+    private func readStatus(settling flights: [Flight]? = nil) async {
         guard let status = try? await ask({ try await $0.status(pass: $1) }) else { return }
         freeLeft = status.free.left
         isFull = status.service != "working"
@@ -228,7 +258,22 @@ final class LiveStore: ObservableObject {
             guard let current = known[follow.id] else { end(id); continue }
             follows[id]?.state = current.state
         }
+        if let flights { settle(flights, with: status) }
         save()
+    }
+
+    /// The answer never came, but the service had started: take it up, or end
+    /// it if the flight is gone by now.
+    private func settle(_ flights: [Flight], with status: LiveClient.Status) {
+        for id in unsure where follows[id] == nil {
+            guard let found = status.follows.first(where: { UUID(uuidString: $0.flight) == id }) else { continue }
+            if let flight = flights.first(where: { $0.id == id }) {
+                follows[id] = LiveFollow(id: found.id, kind: found.kind, state: found.state, leg: Self.leg(of: flight))
+            } else {
+                stops.append(found.id)
+            }
+        }
+        unsure = []
     }
 
     /// Deletes what the service holds about this phone.
@@ -239,6 +284,7 @@ final class LiveStore: ObservableObject {
         }
         follows.keys.forEach(end)
         stops = []
+        unsure = []
         freeLeft = nil
         sendsAlerts = false
         alertSetup = nil
@@ -376,6 +422,7 @@ final class LiveStore: ObservableObject {
         defaults.set(stops, forKey: Keys.stops)
         defaults.set(freeLeft, forKey: Keys.freeLeft)
         defaults.set(declined.map(\.uuidString), forKey: Keys.declined)
+        defaults.set(unsure.map(\.uuidString), forKey: Keys.unsure)
     }
 
     private static func day(of flight: Flight) -> String {

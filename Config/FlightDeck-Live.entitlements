@@ -4,8 +4,8 @@
 <dict>
 	<!-- Not used by any build yet. FlightDeck.entitlements plus push, for when
 	     the App ID has the Push Notifications capability: with it switched off
-	     there, signing with this file fails. The steps are in
-	     docs/overhaul/live/OWNER.md. -->
+	     there, signing with this file fails. scripts/switch_live_on.py
+	     makes the project use it; see docs/overhaul/live/GO_LIVE.md. -->
 	<key>aps-environment</key>
 	<string>development</string>
 	<key>keychain-access-groups</key>

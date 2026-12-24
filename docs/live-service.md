@@ -5,7 +5,7 @@ outside the US. It is built, runs on a Mac, and is **not switched on**. No build
 the app does what build 10 does.
 
 - The server is in [server/](../server/README.md): how it works, its limits, how to try it.
-- What the owner has to set up, in which order, and what it costs: [OWNER.md](overhaul/live/OWNER.md).
+- What the owner has to set up, in which order, and what it costs: [GO_LIVE.md](overhaul/live/GO_LIVE.md).
 - Drafts of the texts that have to change: [overhaul/live/](overhaul/live/).
 
 ## Who answers what
@@ -13,7 +13,7 @@ the app does what build 10 does.
 | Flight | Who is asked |
 |---|---|
 | Someone has their own AeroDataBox key switched on | AeroDataBox, as always. The service is never asked |
-| Followed live | The service. If it is down, slow (8 seconds), full, or doesn't know the flight: the phone, as today |
+| Followed live | The service. If it is down, slow (8 seconds, or 25 while following), full, or doesn't know the flight: the phone, as today |
 | Every other flight | The phone, as today |
 | A search by number | The phone's own timetable first. The service only for a number that isn't in it |
 
@@ -44,9 +44,9 @@ ones go back to the phone's own tracking. Nothing is deleted. After a refund, li
 | 5 | No scan of past dates through the service | `FlightDetailView.backfillHistory`: own key only |
 | 6 | Seat, note, operator and call sign survive an answer | `Flight.keepingOwnDetails(of:)`, for every source |
 | 7 | A "Live data" line in Settings | `LiveSettingsSection` |
-| 8 | The address in `Config/FlightDeck-Info.plist`, https only | `LiveService.address`. Not set: this is the switch |
+| 8 | The address in `Config/FlightDeck-Info.plist`, https only | `LiveService.address`. Not set: this is the switch. `scripts/switch_live_on.py` sets it, with the push capability and the privacy manifest |
 
-For testing, a debug build takes the address from a launch argument: `-FDLiveService http://127.0.0.1:8787`.
+For testing, a debug build takes the address from a launch argument: `-FDLiveService http://127.0.0.1:8787`, or `none`.
 
 ## Alerts with the app closed
 
@@ -90,4 +90,4 @@ A line that is empty two times out of three, just before departure, is worse tha
 ## Not tried for real
 
 Everything was tested with made-up flights and messages on a Mac. Not yet tried: a real follow and FlightByte's real messages, Apple's
-DeviceCheck and push services, and the server on Cloudflare. OWNER.md has a trial for these before anything is released.
+DeviceCheck and push services, and the server on Cloudflare. GO_LIVE.md has a trial for these before anything is released.

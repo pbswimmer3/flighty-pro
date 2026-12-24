@@ -22,7 +22,7 @@ This happens only when you follow a flight live, or search for a flight number t
 
 | What | Why | Kept for |
 | --- | --- | --- |
-| The flight number, date and airports, and a random number the app gives that flight | To find the flight and tell you about changes | Until two days after it lands, or until you stop following it. A number you only looked up: up to two days after |
+| The flight number, date and airports, and a random number the app gives that flight | To find the flight and tell you about changes | Until two days after it lands, also if you stop following it earlier, so that following it again doesn't use up another free flight. A number you only looked up: up to two days after |
 | A random number for this copy of the app | So one person's flights and limits can be told from another's. It says nothing about who you are | Until you delete it, or 400 days without use |
 | A token from Apple that proves this is a real iPhone | To count your two free live flights, also after a reinstall. Apple keeps that count for this iPhone | The token isn't kept. A copy of the count, 0 to 2, is kept with the random number |
 | If you subscribe: Apple's signed receipt for the subscription | To check that it is running | Only its end date and a scrambled form of its number, up to 400 days after it ends |

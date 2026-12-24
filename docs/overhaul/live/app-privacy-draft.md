@@ -25,7 +25,8 @@ The product page then shows **Data Linked to You**: Purchases, Identifiers, Othe
 
 ## Privacy manifest
 
-`FlightDeck/PrivacyInfo.xcprivacy` needs the same three, in place of the empty `NSPrivacyCollectedDataTypes`. Paste:
+`FlightDeck/PrivacyInfo.xcprivacy` gets the same three from `scripts/switch_live_on.py`, and a unit test makes sure that a build with a
+server address has them. What it writes:
 
 ```xml
 <key>NSPrivacyCollectedDataTypes</key>
@@ -55,7 +56,7 @@ The product page then shows **Data Linked to You**: Purchases, Identifiers, Othe
 
 | Fact | Where it is true |
 | --- | --- |
-| What the server stores | `server/migrations/0001_live.sql`, ten small tables, each with a comment |
+| What the server stores | `server/migrations/0001_live.sql`, twelve small tables, each with a comment |
 | When it is deleted | `forget` in `server/src/timer.js`; "Delete My Live Data" is `forgetPerson` in `server/src/app.js` |
 | No flight number in a log next to a person | `server/src/log.js` can only write a fixed list of fields; tested in `server/test/server.test.js` |
 | Cloudflare's own request logs are off | `[observability]` in `server/wrangler.toml` |

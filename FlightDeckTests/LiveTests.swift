@@ -23,6 +23,12 @@ final class LiveTests: XCTestCase {
         var follows: [(id: String, flight: String)] = []
         /// What the service makes of the purchase it was shown.
         var hasPaid = false
+        /// A purchase it is shown counts.
+        var knowsPurchases = false
+        /// It does what it was asked, but the answer never arrives.
+        var losesAnswers = false
+        /// Runs once, while the first question about the state is open.
+        var meanwhile: (() async -> Void)?
         var gate: String? = "B36"
         var isLive = true
         var flight: Flight!
@@ -36,9 +42,11 @@ final class LiveTests: XCTestCase {
             func answer(_ status: Int, _ object: Any = [String: Any]()) throws -> (Data, URLResponse) {
                 (try JSONSerialization.data(withJSONObject: object), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
             }
+            if url.path() == "/v1/session", knowsPurchases, body["purchase"] is String { hasPaid = true }
             if url.path() == "/v1/session" { return try answer(200, ["pass": "pass-\(asked.count)", "until": "2030-01-01T00:00:00Z"]) }
             if refusesPassOnce { refusesPassOnce = false; return try answer(401, ["error": ["code": "no_pass"]]) }
             if url.path() == "/v1/status" {
+                if let work = meanwhile { meanwhile = nil; await work() }
                 return try answer(200, ["service": "working", "free": ["limit": 2, "left": freeLeft], "subscription": NSNull(),
                                         "follows": follows.map { ["id": $0.id, "flight": $0.flight, "kind": "free", "state": "live"] }])
             }
@@ -52,6 +60,7 @@ final class LiveTests: XCTestCase {
                 let id = "f\(follows.count + 1)"
                 follows.append((id, body["flight"] as? String ?? ""))
                 if !hasPaid { freeLeft -= 1 }
+                if losesAnswers { throw URLError(.timedOut) }
                 return try answer(200, ["id": id, "kind": hasPaid ? "paid" : "free", "state": "live", "flight": wire()])
             }
             return try answer(200, [wire()])
@@ -112,9 +121,18 @@ final class LiveTests: XCTestCase {
 
     // MARK: No server
 
-    func testNoBuildHasAServerAddressYet() {
-        XCTAssertNil(Bundle.main.object(forInfoDictionaryKey: "FDLiveServiceURL"))
-        XCTAssertNil(LiveService.address)
+    /// With an address, the build has to say what it sends; without one, there
+    /// is nothing to say. `scripts/switch_live_on.py` changes both together.
+    func testTheBuildSaysWhatItSends() throws {
+        let manifest = try XCTUnwrap(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
+        let contents = try PropertyListSerialization.propertyList(from: Data(contentsOf: manifest), format: nil) as? [String: Any]
+        let declared = (contents?["NSPrivacyCollectedDataTypes"] as? [[String: Any]])?.compactMap { $0["NSPrivacyCollectedDataType"] as? String }
+        guard let address = Bundle.main.object(forInfoDictionaryKey: "FDLiveServiceURL") as? String else {
+            XCTAssertEqual(declared, [])
+            return
+        }
+        XCTAssertNotNil(LiveService.address(from: address), "not a secure address")
+        XCTAssertEqual(declared.map(Set.init), ["NSPrivacyCollectedDataTypeDeviceID", "NSPrivacyCollectedDataTypePurchaseHistory", "NSPrivacyCollectedDataTypeOtherDataTypes"])
     }
 
     func testOnlyASecureAddressCounts() {
@@ -446,11 +464,70 @@ final class LiveTests: XCTestCase {
         let first = try flight(hoursAhead: 30), second = try flight(hoursAhead: 300)
         store.seedScreenshotFlights([first])
         await live.use(proof("1"), isActive: true)
-        async let one: Void = live.refresh(flights: [first])
-        async let two: Void = live.refresh(flights: [first, second])
-        _ = await (one, two)
+        server.meanwhile = { await live.refresh(flights: [first, second]) }
+        await live.refresh(flights: [first])
         XCTAssertEqual(Set(live.follows.keys), [first.id, second.id])
         XCTAssertEqual(server.follows.count, 2, "each once")
+    }
+
+    /// Paid for while the service was away. Without another word from the
+    /// App Store, it still has to find out.
+    func testAPurchaseTheServiceMissedIsShownAtTheNextChance() async throws {
+        server.freeLeft = 0
+        server.knowsPurchases = true
+        server.isDown = true
+        let live = live()
+        let first = try flight(), second = try flight(hoursAhead: 40)
+        await live.use(proof("1"), isActive: true)
+        server.isDown = false
+        try await live.follow(first)
+        XCTAssertEqual(live.follows[first.id]?.kind, .paid)
+
+        // Or it was shown, and the service has lost track of it since.
+        server.hasPaid = false
+        try await live.follow(second)
+        XCTAssertEqual(live.follows.count, 2)
+    }
+
+    func testAPurchaseTheServiceWontHaveIsSaidOnce() async throws {
+        server.freeLeft = 0
+        let live = live()
+        await live.use(proof("1"), isActive: true)
+        do { try await live.follow(try flight()); XCTFail("followed for nothing") } catch { XCTAssertEqual(error as? LiveError, .trialUsed) }
+        XCTAssertEqual(server.asked.filter { $0.path == "/v1/follows" }.count, 2, "tried again once, not for ever")
+    }
+
+    /// The connection broke after the service had counted a free flight.
+    func testAFollowWhoseAnswerNeverCameIsTakenUp() async throws {
+        server.losesAnswers = true
+        let live = live()
+        let flight = try flight()
+        do { try await live.follow(flight); XCTFail("no answer came") } catch { XCTAssertEqual(error as? LiveError, .unavailable) }
+        XCTAssertFalse(live.isFollowing(flight))
+        server.losesAnswers = false
+
+        // The app is opened again.
+        let next = self.live()
+        await next.refresh(flights: [flight])
+        XCTAssertTrue(next.isFollowing(flight))
+        XCTAssertEqual(next.freeLeft, 1)
+        XCTAssertEqual(server.follows.count, 1)
+        let asked = server.asked.count
+        await next.stop(flight.id)
+        await next.refresh(flights: [flight])
+        XCTAssertGreaterThan(server.asked.count, asked)
+        XCTAssertTrue(server.follows.isEmpty)
+    }
+
+    func testAFollowWhoseAnswerNeverCameEndsWithItsFlight() async throws {
+        server.losesAnswers = true
+        let live = live()
+        _ = try? await live.follow(try flight())
+        XCTAssertEqual(server.follows.count, 1)
+        await live.refresh(flights: [])
+        await live.refresh(flights: [])
+        XCTAssertTrue(server.follows.isEmpty)
+        XCTAssertFalse(live.isInUse)
     }
 
     func testAfterItEndsNothingNewIsFollowedAndTheFlightsStay() async throws {

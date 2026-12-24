@@ -7,16 +7,22 @@ struct FlightDeckApp: App {
     @StateObject private var delayHistory: DelayHistoryStore
     @StateObject private var notifications = NotificationService.shared
     @StateObject private var plus = PlusStore()
+    @StateObject private var live: LiveStore
     @StateObject private var router = AppRouter()
 
     init() {
         FreshInstall.clearLeftovers()
         let settings = SettingsStore()
         let history = DelayHistoryStore()
+        // Screenshots are of made-up flights, which no service knows.
+        let live = ScreenshotMode.isActive ? LiveStore(client: nil) : LiveStore()
+        settings.live = live
+        _live = StateObject(wrappedValue: live)
         _settings = StateObject(wrappedValue: settings)
         _delayHistory = StateObject(wrappedValue: history)
         let store = FlightStore(settings: settings, history: history)
         ScreenshotMode.seed(store)
+        live.onEnd = { [weak store] in store?.endLive($0) }
         _flightStore = StateObject(wrappedValue: store)
     }
 
@@ -30,6 +36,7 @@ struct FlightDeckApp: App {
                 .environmentObject(delayHistory)
                 .environmentObject(notifications)
                 .environmentObject(plus)
+                .environmentObject(live)
                 .environmentObject(router)
                 .tint(Theme.accent)
                 .task {
@@ -68,5 +75,6 @@ struct FlightDeckApp: App {
         await notifications.refreshAuthorization()
         flightStore.syncOutside()
         await plus.refresh()
+        await live.refresh(flights: flightStore.flights, removed: flightStore.lastRemoved)
     }
 }

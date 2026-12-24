@@ -239,7 +239,7 @@ final class FlightStore: ObservableObject {
         isRefreshing = true
         defer { isRefreshing = false }
         var changed = false
-        for flight in flights where flight.isActive {
+        for flight in flights where flight.isActive || settings.live?.isDue(flight) == true {
             guard let updated = try? await settings.provider(for: flight).refresh(flight: flight),
                   let idx = indexIfUntouched(flight)
             else { continue }
@@ -262,10 +262,10 @@ final class FlightStore: ObservableObject {
     /// flight is inside the provider's live window, and keeps asking, slowly,
     /// until the answer is a real flight. Returns whether anything changed.
     private func confirmProjectedFlights(now: Date = .now) async -> Bool {
-        guard settings.hasScheduleService else { return false }
+        guard let reach = settings.confirmsWithinDays else { return false }
         let due = flights.filter { flight in
             guard flight.isScheduleProjected, !flight.isActive,
-                  !AeroDataBoxProvider.isBeyondLiveWindow(flight.scheduledDeparture, now: now)
+                  AeroDataBoxProvider.daysAhead(of: flight.scheduledDeparture, now: now) <= reach
             else { return false }
             guard let last = lastConfirmationAttempt[flight.id] else { return true }
             return now.timeIntervalSince(last) >= Self.confirmationRetryInterval
@@ -278,7 +278,7 @@ final class FlightStore: ObservableObject {
             // Inside the window the provider never projects, so a result is
             // either the real flight or an error — but check anyway rather
             // than trade one guess for another.
-            guard let updated = try? await settings.provider(for: flight).refresh(flight: flight),
+            guard let updated = try? await settings.confirmingProvider(for: flight).refresh(flight: flight),
                   !updated.isScheduleProjected,
                   let idx = indexIfUntouched(flight)
             else { continue }
@@ -304,7 +304,7 @@ final class FlightStore: ObservableObject {
     func refresh(_ flight: Flight) async -> RefreshResult {
         guard let asked = flights.first(where: { $0.id == flight.id }) else { return .nothingNew }
         let updated: Flight
-        do { updated = try await settings.provider(for: asked).refresh(flight: asked) }
+        do { updated = try await settings.provider(for: asked, isAsked: true).refresh(flight: asked) }
         catch FlightDataError.notFound { return .nothingNew }
         catch { return .unreachable }
         guard let idx = indexIfUntouched(asked) else {
@@ -318,13 +318,29 @@ final class FlightStore: ObservableObject {
         return .updated
     }
 
+    /// Live updates just began, with this as the first answer.
+    func beginLive(_ first: Flight) {
+        guard let idx = flights.firstIndex(where: { $0.id == first.id }) else { return }
+        flights[idx] = first.keepingOwnDetails(of: flights[idx])
+        sort()
+        save()
+    }
+
+    /// Live updates ended. What is known stays, but from here on it is only as
+    /// good as the day it was heard, and can be edited like any other.
+    func endLive(_ id: UUID) {
+        guard let idx = flights.firstIndex(where: { $0.id == id }), flights[idx].isLiveData, !flights[idx].hasFlown() else { return }
+        flights[idx].isLiveData = false
+        save()
+    }
+
     /// The flight page already follows the aircraft every few seconds. Feeding
     /// that into the times saves a second request and keeps the page, the
     /// list and the alerts telling one story.
     func ingest(_ report: TrafficReport, for id: UUID) {
         guard let idx = flights.firstIndex(where: { $0.id == id }), !flights[idx].isSample,
               // A schedule service knows more than a position does.
-              !(flights[idx].isLiveData && settings.hasScheduleService),
+              !settings.isKeptUpToDate(flights[idx]),
               let updated = LiveStatusEstimator.apply(report, to: flights[idx], at: .now)
         else { return }
         let previous = flights[idx]

@@ -7,6 +7,7 @@ struct FlightDetailView: View {
     @EnvironmentObject private var store: FlightStore
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var history: DelayHistoryStore
+    @EnvironmentObject private var live: LiveStore
     @Environment(\.dynamicTypeSize) private var typeSize
     let flightID: UUID
 
@@ -57,6 +58,7 @@ struct FlightDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 sourceNotice(flight)
+                LiveCard(flight: flight)
                 projectionNotice(flight)
                 LiveActivityButton(flight: flight)
                 forecastCard(flight)
@@ -224,10 +226,11 @@ struct FlightDetailView: View {
                     .buttonStyle(TextButtonStyle())
             }
             .cardStyle()
-        } else if !flight.isLiveData, !flight.hasFlown() {
+        } else if !flight.isLiveData, !flight.hasFlown(), !live.isFollowing(flight) {
             VStack(alignment: .leading, spacing: 10) {
                 notice(icon: flight.hasUsualTimes ? "calendar" : "ticket", color: Theme.accent,
-                       title: flight.hasUsualTimes ? "Usual times, not confirmed" : "Times from your ticket",
+                       title: flight.hasUsualTimes ? "Usual times, not confirmed"
+                           : flight.source == .liveLookup ? "Times from the schedule" : "Times from your ticket",
                        text: (flight.hasUsualTimes
                               ? "These are the times \(flight.displayNumber) usually keeps. Check them against your ticket. "
                               : "")
@@ -268,7 +271,7 @@ struct FlightDetailView: View {
         if let reference = flight.projectedFrom {
             let zone = flight.originAirport?.timeZone
             let confirms = flight.scheduledDeparture
-                .addingTimeInterval(-Double(AeroDataBoxProvider.liveWindowDays) * 86_400)
+                .addingTimeInterval(-Double(settings.confirmsWithinDays ?? AeroDataBoxProvider.liveWindowDays) * 86_400)
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "calendar.badge.clock")
                     .scaledFont(15, weight: .bold, design: .default)
@@ -637,14 +640,14 @@ struct FlightDetailView: View {
     /// remembers when a route was last scanned.
     private func backfillHistory(_ flight: Flight) async {
         guard !flight.hasFlown(), flight.phase != .cancelled, !flight.isSample,
-              settings.hasScheduleService, record(for: flight) == nil else { return }
+              let service = settings.ownService, record(for: flight) == nil else { return }
         guard history.needsBackfill(originIATA: flight.originIATA,
                                     destinationIATA: flight.destinationIATA) else { return }
 
         isBuildingForecast = true
         defer { isBuildingForecast = false }
 
-        let backfill = DelayHistoryBackfill(provider: settings.searchProvider)
+        let backfill = DelayHistoryBackfill(provider: service)
         let observations = await backfill.observations(for: flight)
         guard !Task.isCancelled else { return }
 

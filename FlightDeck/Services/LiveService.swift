@@ -1,0 +1,150 @@
+import DeviceCheck
+import Foundation
+
+/// The hosted live data service in `server/`. Without an address, which is how
+/// every build so far ships, nothing that depends on it is shown or run.
+enum LiveService {
+    /// How far ahead the service's source has a record of a flight.
+    static let reachDays = 2
+
+    static let address: URL? = {
+        #if DEBUG
+        // The server on this Mac: `-FDLiveService http://127.0.0.1:8787`.
+        if let text = UserDefaults.standard.string(forKey: "FDLiveService"), let url = URL(string: text) { return url }
+        #endif
+        return address(from: Bundle.main.object(forInfoDictionaryKey: "FDLiveServiceURL") as? String)
+    }()
+
+    static func address(from text: String?) -> URL? {
+        guard let text, let url = URL(string: text), url.scheme == "https", url.host()?.isEmpty == false else { return nil }
+        return url
+    }
+
+    /// Apple's word that this is a real iPhone with this app. It says nothing
+    /// about whose it is.
+    static func deviceProof() async -> String? {
+        #if DEBUG && targetEnvironment(simulator)
+        return "simulator:\(ProcessInfo.processInfo.environment["SIMULATOR_UDID"] ?? "unknown")"
+        #else
+        guard DCDevice.current.isSupported else { return nil }
+        return try? await DCDevice.current.generateToken().base64EncodedString()
+        #endif
+    }
+}
+
+/// Why the service didn't give an answer. Everything but `trialUsed` leads
+/// back to what the phone finds out by itself.
+enum LiveError: Error, Equatable {
+    case noPass, noProof
+    case trialUsed
+    case notFound, outOfReach
+    /// This person has asked for a lot today.
+    case limit
+    /// Everyone together has.
+    case budgetUsed
+    /// Down, slow, switched off, or no connection.
+    case unavailable
+
+    init(status: Int, code: String?) {
+        self = switch (status, code) {
+        case (401, "no_proof"): .noProof
+        case (401, _): .noPass
+        case (402, _): .trialUsed
+        case (404, "out_of_reach"): .outOfReach
+        case (404, "not_found"): .notFound
+        case (429, _): .limit
+        case (503, "budget_used"): .budgetUsed
+        default: .unavailable
+        }
+    }
+}
+
+/// The requests in `server/README.md`, and nothing else about them.
+struct LiveClient {
+    typealias Load = (URLRequest) async throws -> (Data, URLResponse)
+
+    let address: URL
+    var load: Load = { try await LiveClient.session.data(for: $0) }
+
+    /// No cookies and no cache: the only thing that identifies this phone is
+    /// the pass. Slow counts as down, because the phone has its own answer.
+    private static let session: URLSession = {
+        let setup = URLSessionConfiguration.ephemeral
+        setup.timeoutIntervalForRequest = 8
+        setup.timeoutIntervalForResource = 12
+        setup.httpShouldSetCookies = false
+        setup.urlCache = nil
+        return URLSession(configuration: setup)
+    }()
+
+    struct Session: Decodable { var pass: String }
+
+    struct Status: Decodable {
+        struct Free: Decodable { var limit: Int; var left: Int }
+        struct Subscription: Decodable { var active: Bool }
+        struct Follow: Decodable { var id: String; var flight: String; var kind: LiveFollow.Kind; var state: LiveFollow.State }
+        var service: String
+        var free: Free
+        var subscription: Subscription?
+        var follows: [Follow]
+    }
+
+    struct Followed: Decodable {
+        var id: String
+        var kind: LiveFollow.Kind
+        var state: LiveFollow.State
+        var flight: AeroDataBoxProvider.ADBFlight?
+    }
+
+    struct FollowRequest: Encodable {
+        var number, day, from, to, flight: String
+        var departure, arrival: Date
+        var device: String?
+    }
+
+    func session(device: String?, purchase: String?, pass: String?) async throws -> Session {
+        try await decode(send("POST", "v1/session", body: ["device": device, "purchase": purchase, "pass": pass]))
+    }
+
+    func status(pass: String) async throws -> Status { try await decode(send("GET", "v1/status", pass: pass)) }
+
+    func follow(_ request: FollowRequest, pass: String) async throws -> Followed {
+        try await decode(send("POST", "v1/follows", pass: pass, body: request))
+    }
+
+    func stop(_ id: String, pass: String) async throws { _ = try await send("DELETE", "v1/follows/\(id)", pass: pass) }
+
+    func forget(pass: String) async throws { _ = try await send("DELETE", "v1/me", pass: pass) }
+
+    /// - Parameter route: asks for one leg, with live details if it is followed.
+    func flights(number: String, day: String, route: (from: String, to: String)?, pass: String) async throws -> [AeroDataBoxProvider.ADBFlight] {
+        let query = route.map { [URLQueryItem(name: "from", value: $0.from), URLQueryItem(name: "to", value: $0.to)] } ?? []
+        let data = try await send("GET", "flights/number/\(number)/\(day)", query: query, pass: pass)
+        guard let found = AeroDataBoxProvider.decodeFlights(from: data) else { throw LiveError.unavailable }
+        return found
+    }
+
+    private func decode<T: Decodable>(_ data: Data) throws -> T {
+        do { return try JSONDecoder().decode(T.self, from: data) } catch { throw LiveError.unavailable }
+    }
+
+    func send(_ method: String, _ path: String, query: [URLQueryItem] = [], pass: String? = nil, body: (any Encodable)? = nil) async throws -> Data {
+        var url = address.appending(path: path)
+        if !query.isEmpty { url.append(queryItems: query) }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        if let pass { request.setValue("Bearer \(pass)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            request.httpBody = try? encoder.encode(body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let answer: (Data, URLResponse)
+        do { answer = try await load(request) } catch { throw LiveError.unavailable }
+        guard let status = (answer.1 as? HTTPURLResponse)?.statusCode else { throw LiveError.unavailable }
+        if (200..<300).contains(status) { return answer.0 }
+        struct Refusal: Decodable { struct Reason: Decodable { var code: String }; var error: Reason }
+        throw LiveError(status: status, code: (try? JSONDecoder().decode(Refusal.self, from: answer.0))?.error.code)
+    }
+}

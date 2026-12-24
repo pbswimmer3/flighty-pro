@@ -13,6 +13,8 @@ enum SharedKeychain {
         case aeroDataBoxKey
         case widgetSnapshot
         case entitlement
+        /// Names this copy of the app to the live data service. Not a person.
+        case livePass
     }
 
     private static let service = "com.personal.flightdeck"

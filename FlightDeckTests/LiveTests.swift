@@ -1,0 +1,376 @@
+import XCTest
+@testable import FlightDeck
+
+/// The app's side of the live service, against answers made up here. Nothing
+/// goes over the network.
+@MainActor
+final class LiveTests: XCTestCase {
+    private let suite = "LiveTests"
+    private var defaults: UserDefaults!
+    private var file: URL!
+    private var server: FakeServer!
+    private var clock = Date.now
+
+    /// Answers like `server/`, and remembers what it was asked.
+    final class FakeServer {
+        struct Asked { var method: String; var path: String; var query: String?; var body: [String: Any]; var pass: String? }
+        var asked: [Asked] = []
+        var isDown = false
+        /// Set to make every request about flights fail this way.
+        var refusal: (status: Int, code: String)?
+        var refusesPassOnce = false
+        var freeLeft = 2
+        var follows: [(id: String, flight: String)] = []
+        var gate: String? = "B36"
+        var isLive = true
+        var flight: Flight!
+
+        func load(_ request: URLRequest) async throws -> (Data, URLResponse) {
+            let url = request.url!
+            let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+            asked.append(Asked(method: request.httpMethod ?? "GET", path: url.path(), query: url.query(), body: body,
+                               pass: request.value(forHTTPHeaderField: "Authorization")))
+            if isDown { throw URLError(.timedOut) }
+            func answer(_ status: Int, _ object: Any = [String: Any]()) throws -> (Data, URLResponse) {
+                (try JSONSerialization.data(withJSONObject: object), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
+            }
+            if url.path() == "/v1/session" { return try answer(200, ["pass": "pass-\(asked.count)", "until": "2030-01-01T00:00:00Z"]) }
+            if refusesPassOnce { refusesPassOnce = false; return try answer(401, ["error": ["code": "no_pass"]]) }
+            if url.path() == "/v1/status" {
+                return try answer(200, ["service": "working", "free": ["limit": 2, "left": freeLeft], "subscription": NSNull(),
+                                        "follows": follows.map { ["id": $0.id, "flight": $0.flight, "kind": "free", "state": "live"] }])
+            }
+            if request.httpMethod == "DELETE" {
+                follows.removeAll { url.path().hasSuffix($0.id) }
+                return try answer(204)
+            }
+            if let refusal { return try answer(refusal.status, ["error": ["code": refusal.code]]) }
+            if url.path() == "/v1/follows" {
+                let id = "f\(follows.count + 1)"
+                follows.append((id, body["flight"] as? String ?? ""))
+                freeLeft -= 1
+                return try answer(200, ["id": id, "kind": "free", "state": "live", "flight": wire()])
+            }
+            return try answer(200, [wire()])
+        }
+
+        private func wire() -> [String: Any] {
+            func time(_ date: Date) -> [String: Any] {
+                let format = DateFormatter()
+                format.locale = Locale(identifier: "en_US_POSIX"); format.timeZone = .gmt; format.dateFormat = "yyyy-MM-dd HH:mm'Z'"
+                return ["utc": format.string(from: date)]
+            }
+            var departure: [String: Any] = ["airport": ["iata": flight.originIATA], "scheduledTime": time(flight.scheduledDeparture)]
+            if isLive, let gate { departure["gate"] = gate }
+            return ["number": "BA 117", "airline": ["name": "British Airways", "iata": "BA"], "live": isLive, "status": "Expected",
+                    "departure": departure, "arrival": ["airport": ["iata": flight.destinationIATA], "scheduledTime": time(flight.scheduledArrival)]]
+        }
+    }
+
+    override func setUp() async throws {
+        defaults = UserDefaults(suiteName: suite)
+        defaults.removePersistentDomain(forName: suite)
+        SharedKeychain.set(nil as String?, for: .livePass)
+        file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        server = FakeServer()
+        clock = .now
+        server.flight = try flight()
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suite)
+        SharedKeychain.set(nil as String?, for: .livePass)
+        try? FileManager.default.removeItem(at: file)
+        try? FileManager.default.removeItem(at: FlightFile.backupURL(for: file))
+    }
+
+    private func flight(hoursAhead: Double = 30) throws -> Flight {
+        let leaves = Date(timeIntervalSince1970: (Date.now.timeIntervalSince1970 / 300).rounded() * 300 + hoursAhead * 3600)
+        var flight = Flight(airlineName: "British Airways", airlineCode: "BA", flightNumber: "117", originIATA: "LHR", destinationIATA: "JFK",
+                            scheduledDeparture: leaves, scheduledArrival: leaves + 8 * 3600)
+        flight.source = .manual
+        return flight
+    }
+
+    private func live() -> LiveStore {
+        LiveStore(client: LiveClient(address: URL(string: "https://live.example")!, load: { [server] in try await server!.load($0) }),
+                  defaults: defaults, proof: { "phone" }, now: { [weak self] in self?.clock ?? .now })
+    }
+
+    private func app(_ live: LiveStore?) -> (settings: SettingsStore, store: FlightStore) {
+        let settings = SettingsStore(defaults: defaults)
+        settings.usesOwnKey = false
+        settings.live = live
+        let store = FlightStore(settings: settings, history: DelayHistoryStore(), fileURL: file)
+        live?.onEnd = { [weak store] in store?.endLive($0) }
+        return (settings, store)
+    }
+
+    // MARK: No server
+
+    func testNoBuildHasAServerAddressYet() {
+        XCTAssertNil(Bundle.main.object(forInfoDictionaryKey: "FDLiveServiceURL"))
+        XCTAssertNil(LiveService.address)
+    }
+
+    func testOnlyASecureAddressCounts() {
+        XCTAssertNil(LiveService.address(from: nil))
+        XCTAssertNil(LiveService.address(from: ""))
+        XCTAssertNil(LiveService.address(from: "http://live.example"))
+        XCTAssertNil(LiveService.address(from: "https://"))
+        XCTAssertEqual(LiveService.address(from: "https://live.example")?.host(), "live.example")
+    }
+
+    /// Everything is chosen as it was before there was a service.
+    func testWithoutAServerTheAppWorksAsBefore() async throws {
+        let none = LiveStore(client: nil, defaults: defaults, proof: { XCTFail("asked Apple"); return nil })
+        let (settings, _) = app(none)
+        let flight = try flight()
+        XCTAssertFalse(none.isAvailable)
+        XCTAssertFalse(none.canFollow(flight))
+        XCTAssertFalse(settings.hasScheduleService)
+        XCTAssertNil(settings.confirmsWithinDays)
+        XCTAssertTrue(settings.searchProvider is OnDeviceProvider)
+        XCTAssertTrue(settings.provider(for: flight) is OnDeviceProvider)
+        await none.refresh(flights: [flight])
+        do { _ = try await none.follow(flight); XCTFail("followed by nobody") } catch { XCTAssertEqual(error as? LiveError, .unavailable) }
+    }
+
+    func testAnOwnKeyStillComesFirst() async throws {
+        let live = live()
+        let (settings, _) = app(live)
+        let flight = try flight()
+        _ = try await live.follow(flight)
+        settings.aeroDataBoxKey = "made-up"
+        settings.usesOwnKey = true
+        defer { settings.aeroDataBoxKey = "" }
+        XCTAssertTrue(settings.provider(for: flight) is AeroDataBoxProvider)
+        XCTAssertTrue(settings.searchProvider is AeroDataBoxProvider)
+        XCTAssertEqual(settings.confirmsWithinDays, AeroDataBoxProvider.liveWindowDays)
+    }
+
+    /// Someone who never asks for live updates is never heard of.
+    func testNothingIsSentBeforeSomeoneWantsIt() async throws {
+        let live = live()
+        await live.refresh(flights: [try flight()])
+        XCTAssertTrue(server.asked.isEmpty)
+    }
+
+    // MARK: Following
+
+    func testFollowingBringsTheGateAndKeepsWhatOnlyThePersonKnows() async throws {
+        let live = live()
+        let (settings, store) = app(live)
+        var flight = try flight()
+        flight.seat = "14A"; flight.note = "Window, please"; flight.operatedBy = "Partner Air"; flight.callSign = "PTR117"
+        store.add(flight)
+        let first = try await live.follow(flight)
+        store.beginLive(try XCTUnwrap(first))
+        var kept = try XCTUnwrap(store.flights.first)
+        XCTAssertEqual(kept.departureGate, "B36")
+        XCTAssertTrue(kept.isLiveData)
+        XCTAssertTrue(settings.hasScheduleService)
+        XCTAssertEqual(live.freeLeft, 1)
+
+        clock += 3600
+        server.gate = "C62"
+        let result = await store.refresh(kept)
+        XCTAssertEqual(result, .updated)
+        kept = try XCTUnwrap(store.flights.first)
+        XCTAssertEqual(kept.departureGate, "C62")
+        XCTAssertEqual([kept.id.uuidString, kept.seat, kept.note, kept.operatedBy, kept.callSign],
+                       [flight.id.uuidString, "14A", "Window, please", "Partner Air", "PTR117"])
+        XCTAssertEqual(server.asked.last?.path, "/flights/number/BA117/\(dayText(flight))")
+        XCTAssertEqual(server.asked.last?.query, "from=LHR&to=JFK")
+    }
+
+    func testAnOwnKeysAnswerKeepsThemToo() throws {
+        var old = try flight()
+        old.seat = "2C"; old.note = "Mum"; old.operatedBy = "Partner Air"
+        let new = try flight().keepingOwnDetails(of: old)
+        XCTAssertEqual([new.id.uuidString, new.seat, new.note, new.operatedBy], [old.id.uuidString, "2C", "Mum", "Partner Air"])
+    }
+
+    func testItAsksNowAndThenNotAllTheTime() async throws {
+        let live = live()
+        let flight = try flight(hoursAhead: 5)
+        server.flight = flight
+        XCTAssertFalse(live.isDue(flight))
+        _ = try await live.follow(flight)
+        XCTAssertFalse(live.isDue(flight))
+        clock += 60
+        XCTAssertFalse(live.isDue(flight))
+        XCTAssertTrue(live.isDue(flight, isAsked: true), "pulling down asks again")
+        clock += 15 * 60
+        XCTAssertTrue(live.isDue(flight))
+        XCTAssertTrue(live.hasFreshNews(of: flight.id))
+        clock += 10 * 60
+        XCTAssertFalse(live.hasFreshNews(of: flight.id))
+    }
+
+    func testDeletingAFlightEndsItsFollowOnceUndoIsOver() async throws {
+        let live = live()
+        let flight = try flight()
+        _ = try await live.follow(flight)
+        await live.refresh(flights: [], removed: flight)
+        XCTAssertTrue(live.isFollowing(flight))
+        await live.refresh(flights: [])
+        XCTAssertFalse(live.isFollowing(flight))
+        XCTAssertTrue(server.follows.isEmpty)
+    }
+
+    func testStoppingWhileOfflineIsMadeGoodLater() async throws {
+        let live = live()
+        let flight = try flight()
+        _ = try await live.follow(flight)
+        server.isDown = true
+        await live.stop(flight.id)
+        XCTAssertFalse(live.isFollowing(flight))
+        XCTAssertEqual(server.follows.count, 1)
+        server.isDown = false
+        await self.live().refresh(flights: [flight])
+        XCTAssertTrue(server.follows.isEmpty)
+    }
+
+    func testWhenTheServiceEndsItTheFlightStaysAndCanBeEdited() async throws {
+        let live = live()
+        let (_, store) = app(live)
+        let flight = try flight()
+        store.add(flight)
+        store.beginLive(try await live.follow(flight)!)
+        server.follows = []
+        await live.refresh(flights: store.flights)
+        XCTAssertFalse(live.isFollowing(flight))
+        XCTAssertEqual(store.flights.count, 1)
+        XCTAssertEqual(store.flights.first?.isLiveData, false)
+        XCTAssertEqual(store.flights.first?.departureGate, "B36")
+    }
+
+    // MARK: No answer
+
+    private struct Phone: FlightDataProvider {
+        var searched: [Flight] = []
+        func searchFlights(number: String, date: Date) async throws -> [Flight] {
+            guard !searched.isEmpty else { throw FlightDataError.notInTimetable }
+            return searched
+        }
+        func refresh(flight: Flight) async throws -> Flight {
+            var seen = flight
+            seen.note = "from the phone"
+            return seen
+        }
+    }
+
+    /// Down, refused, out of budget: each time the phone's own way goes on.
+    func testWhateverGoesWrongThePhoneTakesOver() async throws {
+        let live = live()
+        let flight = try flight(hoursAhead: 2)
+        server.flight = flight
+        _ = try await live.follow(flight)
+        let provider = LiveProvider(live: live, phone: Phone())
+        let refusals: [(Int, String)?] = [nil, (401, "no_proof"), (404, "not_found"), (429, "daily_limit"), (503, "budget_used"), (503, "paused"), (500, "failed")]
+        for refusal in refusals {
+            clock += 1800
+            server.isDown = refusal == nil
+            server.refusal = refusal.map { (status: $0.0, code: $0.1) }
+            let updated = try await provider.refresh(flight: flight)
+            XCTAssertEqual(updated.note, "from the phone", "\(String(describing: refusal))")
+            XCTAssertEqual(live.isReachable, refusal.map { $0.0 != 500 && $0.1 != "paused" } ?? false, "\(String(describing: refusal))")
+            XCTAssertTrue(live.isFollowing(flight))
+        }
+        // Between two failed tries the phone goes on as well.
+        clock += 90
+        let between = try await provider.refresh(flight: flight)
+        XCTAssertEqual(between.note, "from the phone")
+        server.refusal = nil
+        clock += 1800
+        let back = try await provider.refresh(flight: flight)
+        XCTAssertNil(back.note)
+        XCTAssertEqual(back.departureGate, "B36")
+        XCTAssertTrue(live.isReachable)
+    }
+
+    func testAnOldPassIsRenewedOnce() async throws {
+        let live = live()
+        let flight = try flight()
+        _ = try await live.follow(flight)
+        server.asked = []
+        server.refusesPassOnce = true
+        clock += 7200
+        _ = try await live.latest(for: flight)
+        XCTAssertEqual(server.asked.map(\.path).filter { $0 == "/v1/session" }.count, 1)
+        XCTAssertNotEqual(server.asked.first?.pass, server.asked.last?.pass)
+    }
+
+    func testARefusedFollowSaysWhyAndChangesNothing() async throws {
+        let live = live()
+        let flight = try flight()
+        let cases: [(Int, String, LiveError)] = [(402, "trial_used", .trialUsed), (503, "budget_used", .budgetUsed), (503, "paused", .unavailable),
+                                                 (429, "daily_limit", .limit), (404, "not_found", .notFound), (401, "no_proof", .noProof)]
+        for (status, code, expected) in cases {
+            server.refusal = (status, code)
+            do { _ = try await live.follow(flight); XCTFail(code) } catch { XCTAssertEqual(error as? LiveError, expected) }
+            XCTAssertFalse(live.isFollowing(flight))
+            XCTAssertFalse(LiveCard.explain(expected, flight: flight).isEmpty)
+        }
+        XCTAssertEqual(live.freeLeft, 0, "both are used")
+        XCTAssertEqual(LiveStore(client: nil, defaults: defaults).freeLeft, 0, "and still are after a relaunch")
+    }
+
+    func testLiveError() {
+        XCTAssertEqual(LiveError(status: 404, code: nil), .unavailable, "a web server's own 404 isn't about the flight")
+        XCTAssertEqual(LiveError(status: 502, code: nil), .unavailable)
+        XCTAssertEqual(LiveError(status: 401, code: "no_pass"), .noPass)
+    }
+
+    // MARK: Search
+
+    func testSearchAsksTheServiceOnlyWhenThePhoneDoesNotKnow() async throws {
+        server.isLive = false
+        let known = LiveSearchProvider(live: live(), phone: Phone(searched: [try flight()]))
+        _ = try await known.searchFlights(number: "BA117", date: .now)
+        XCTAssertTrue(server.asked.isEmpty)
+
+        let tomorrow = server.flight.scheduledDeparture
+        let found = try await LiveSearchProvider(live: live(), phone: Phone()).searchFlights(number: "baw 117", date: tomorrow)
+        XCTAssertEqual(found.first?.originIATA, "LHR")
+        XCTAssertEqual(found.first?.source, .liveLookup)
+        XCTAssertEqual(found.first?.isLiveData, false, "a schedule, not live data")
+        XCTAssertTrue(server.asked.last?.path.hasPrefix("/flights/number/BA117/") == true)
+        XCTAssertNil(server.asked.last?.query)
+    }
+
+    func testAFlightWeeksAheadGetsThisWeeksTimesMarkedAsSuch() async throws {
+        server.isLive = false
+        server.flight = try flight(hoursAhead: 26)
+        let far = Calendar.current.date(byAdding: .day, value: 40, to: .now)!
+        let found = try await LiveSearchProvider(live: live(), phone: Phone()).searchFlights(number: "BA117", date: far)
+        let flight = try XCTUnwrap(found.first)
+        XCTAssertTrue(flight.isScheduleProjected)
+        XCTAssertGreaterThan(flight.scheduledDeparture, .now.addingTimeInterval(38 * 86_400))
+    }
+
+    func testSearchWithoutAnAnswerSaysWhatItSaysToday() async throws {
+        let search = LiveSearchProvider(live: live(), phone: Phone())
+        func outcome() async -> FlightDataError? {
+            do { _ = try await search.searchFlights(number: "BA117", date: .now); return nil } catch { return error as? FlightDataError }
+        }
+        server.isDown = true
+        var answer = await outcome()
+        XCTAssertEqual(answer, .notInTimetable)
+        server.isDown = false
+        for refusal in [(429, "daily_limit"), (503, "budget_used"), (401, "no_proof"), (404, "out_of_reach")] {
+            server.refusal = (refusal.0, refusal.1)
+            answer = await outcome()
+            XCTAssertEqual(answer, .notInTimetable, refusal.1)
+        }
+        server.refusal = (404, "not_found")
+        answer = await outcome()
+        XCTAssertEqual(answer, .notFound)
+    }
+
+    private func dayText(_ flight: Flight) -> String {
+        let day = flight.originCalendar.dateComponents([.year, .month, .day], from: flight.scheduledDeparture)
+        return String(format: "%04d-%02d-%02d", day.year!, day.month!, day.day!)
+    }
+}

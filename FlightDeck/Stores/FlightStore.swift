@@ -118,6 +118,18 @@ final class FlightStore: ObservableObject {
         flights.removeAll(where: \.isSample)
     }
 
+    /// Build 10 added another sample trip at every start, and saved them. One
+    /// may have been asked for, more can't have been: `addSampleTrip` never
+    /// repeats a flight.
+    private func keepOneSampleTrip() {
+        var seen: Set<String> = []
+        let kept = Set(flights.filter(\.isSample)
+            .sorted { $0.scheduledDeparture > $1.scheduledDeparture }
+            .filter { seen.insert("\($0.displayNumber) \($0.originIATA)").inserted }
+            .map(\.id))
+        flights.removeAll { $0.isSample && !kept.contains($0.id) }
+    }
+
     var showsSamples: Bool { flights.contains(where: \.isSample) }
 
     func removeSamples() {
@@ -507,6 +519,7 @@ final class FlightStore: ObservableObject {
         isLoaded = true
         flights = stored.map(Self.withoutClockworkPhase)
         retireSamples()
+        keepOneSampleTrip()
         sort()
         recordCompletedFlights()
     }

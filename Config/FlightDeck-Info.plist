@@ -32,6 +32,7 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>com.apple.pkpass</string>
+				<string>com.apple.pkpass-data</string>
 				<string>com.apple.ical.ics</string>
 				<string>com.adobe.pdf</string>
 			</array>

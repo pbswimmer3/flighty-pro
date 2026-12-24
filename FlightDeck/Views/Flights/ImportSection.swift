@@ -84,8 +84,9 @@ extension View {
 private struct ImportPages: ViewModifier {
     @ObservedObject var work: FlightImport
 
+    /// A pass has two types: a folder on a Mac, and the one file people are sent.
     private static let fileTypes: [UTType] = [
-        UTType("com.apple.pkpass"), UTType("com.apple.ical.ics"), .pdf, .plainText,
+        UTType("com.apple.pkpass-data"), UTType("com.apple.pkpass"), UTType("com.apple.ical.ics"), .pdf, .plainText,
     ].compactMap { $0 }
 
     func body(content: Content) -> some View {

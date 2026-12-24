@@ -22,6 +22,7 @@ jobs:
           - { name: Unit tests, scheme: FlightDeck }
           # Launch time only means something in a Release build, so it is measured apart from these.
           - { name: Walk-through, scheme: FlightDeckUI, only: "-only-testing:FlightDeckUITests/WalkthroughTests -only-testing:FlightDeckUITests/FullListTests" }
+          - { name: Imports and buttons, scheme: FlightDeckUI, only: "-only-testing:FlightDeckUITests/ImportWaysTests -only-testing:FlightDeckUITests/ButtonTests -only-testing:FlightDeckUITests/DateLineTests" }
           - { name: Accessibility, scheme: FlightDeckUI, only: "-only-testing:FlightDeckUITests/AccessibilityTests" }
     env:
       FLAGS: >-
@@ -43,6 +44,9 @@ jobs:
             || { grep -E "error:" build/build.log | sed "s|$PWD/||" | sort -u | head -150; tail -20 build/build.log; exit 1; }
       - name: Let the machine settle
         run: scripts/ci-settle.sh
+      # The newest picture in Photos, for ImportWaysTests.
+      - name: A made-up boarding pass
+        run: xcrun simctl addmedia "$SIM_UDID" FlightDeckUITests/boarding-pass.png
       - name: Test
         run: |
           eval xcodebuild $FLAGS -destination "id=$SIM_UDID" -resultBundlePath build/tests.xcresult test-without-building > build/test.log 2>&1 && rc=0 || rc=$?

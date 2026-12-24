@@ -40,8 +40,8 @@ node deploy.js           what it can do: try, up, check, paid on, paid off
   happened, so it stays counted.
 - **One flight, one payment** (`src/follows.js`): however many people follow a
   flight, the source is asked to follow it once, under a key of its own. If the
-  answer gets lost, the source's list of follows is read before anything is
-  asked for again. When the last person leaves, that follow is paused, not
+  answer gets lost, the source's list of follows is read. Only if it isn't there
+  is it asked for once more, and that is counted as well. When the last person leaves, that follow is paused, not
   deleted, so someone who comes back doesn't cost a second one.
 - **The two free flights** are counted at Apple, per iPhone. Nobody can tell two
   passes of one iPhone apart, so reading and writing that count is done by one

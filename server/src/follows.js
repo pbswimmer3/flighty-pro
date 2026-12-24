@@ -51,6 +51,9 @@ export async function follow(ctx, who, body) {
   } else {
     const [departs, arrives] = [Date.parse(body.departure), Date.parse(body.arrival)];
     if (!(departs > ctx.now()) || !(arrives > departs) || departs > ctx.now() + 366 * DAY) throw new Refusal(404, "not_found");
+    // Others may follow this leg too, so one phone's times have to be possible
+    // ones: on that day, wherever the airport is, and no longer than any flight.
+    if (Math.abs(departs - Date.parse(`${day}T12:00:00Z`)) > 1.1 * DAY || arrives - departs > DAY) throw new Refusal(404, "not_found");
     await ctx.db.prepare("INSERT OR IGNORE INTO flights (leg, designator, day, departs_at, ends_at) VALUES (?, ?, ?, ?, ?)")
       .bind(leg, `${code}${number}`, day, departs, arrives + KEEP_AFTER).run();
   }

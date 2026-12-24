@@ -5,8 +5,10 @@ import { DeviceCheckError } from "../src/apple/devicecheck.js";
 // and by local/serve.js. The answers have FlightByte's shape and none of its data.
 
 const ZONES = { JFK: "America/New_York", SFO: "America/Los_Angeles", LHR: "Europe/London", CDG: "Europe/Paris", OSL: "Europe/Oslo",
-  BGO: "Europe/Oslo", HNL: "Pacific/Honolulu", SEA: "America/Los_Angeles", FRA: "Europe/Berlin", HOV: "Europe/Oslo" };
-const AIRLINES = { DL: ["DAL", "Delta Air Lines"], BA: ["BAW", "British Airways"], WF: ["WIF", "Wideroe"], LH: ["DLH", "Lufthansa"], AS: ["ASA", "Alaska Airlines"] };
+  BGO: "Europe/Oslo", HNL: "Pacific/Honolulu", SEA: "America/Los_Angeles", FRA: "Europe/Berlin", HOV: "Europe/Oslo",
+  HND: "Asia/Tokyo", NRT: "Asia/Tokyo", ICN: "Asia/Seoul" };
+const AIRLINES = { DL: ["DAL", "Delta Air Lines"], BA: ["BAW", "British Airways"], WF: ["WIF", "Wideroe"], LH: ["DLH", "Lufthansa"], AS: ["ASA", "Alaska Airlines"],
+  JL: ["JAL", "Japan Airlines"], NH: ["ANA", "All Nippon Airways"], KE: ["KAL", "Korean Air"] };
 const MIN = 60_000;
 
 const stamp = (ms) => (ms == null ? null : { utc: new Date(ms).toISOString(), local: "", timezone: "" });
@@ -89,5 +91,5 @@ export function pretendDeviceCheck(bits = new Map()) {
 }
 
 export function pretendPush() {
-  return { sent: [], answer: "sent", async send(message) { this.sent.push(message); return this.answer; } };
+  return { isReady: true, sent: [], answer: "sent", async send(message) { this.sent.push(message); return this.answer; } };
 }

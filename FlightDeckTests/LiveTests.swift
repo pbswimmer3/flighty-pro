@@ -211,6 +211,44 @@ final class LiveTests: XCTestCase {
         XCTAssertFalse(live.hasFreshNews(of: flight.id))
     }
 
+    /// The airline moves it past midnight: the same flight, on another day. Only
+    /// a change made in the app makes it a different one.
+    func testAFlightMovedPastMidnightIsStillFollowed() async throws {
+        let live = live()
+        let (settings, store) = app(live)
+        var london = Calendar(identifier: .gregorian)
+        london.timeZone = TimeZone(identifier: "Europe/London")!
+        let midnight = london.startOfDay(for: .now.addingTimeInterval(36 * 3600))
+        var flight = try flight()
+        flight.scheduledDeparture = midnight - 600
+        flight.scheduledArrival = midnight + 8 * 3600
+        server.flight = flight
+        store.add([flight])
+        try await live.follow(flight)
+
+        server.flight.scheduledDeparture = midnight + 1200
+        clock += 7200
+        let moved = try await settings.provider(for: flight).refresh(flight: flight)
+        XCTAssertEqual(moved.scheduledDeparture, midnight + 1200)
+        await live.refresh(flights: [moved])
+        XCTAssertTrue(live.isFollowing(moved))
+        XCTAssertEqual(server.follows.count, 1)
+
+        // The service still knows it under its first day.
+        clock += 7200
+        _ = try await settings.provider(for: moved).refresh(flight: moved)
+        let asked = server.asked.filter { $0.path.hasPrefix("/flights/") }.map(\.path)
+        XCTAssertEqual(asked.count, 2)
+        XCTAssertEqual(Set(asked).count, 1)
+
+        var edited = moved
+        edited.scheduledDeparture += 3 * 86_400
+        edited.scheduledArrival += 3 * 86_400
+        await live.refresh(flights: [edited])
+        XCTAssertFalse(live.isFollowing(edited))
+        XCTAssertTrue(server.follows.isEmpty)
+    }
+
     func testDeletingAFlightEndsItsFollowOnceUndoIsOver() async throws {
         let live = live()
         let flight = try flight()

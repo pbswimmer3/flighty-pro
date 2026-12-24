@@ -38,8 +38,7 @@ async function answer(request, ctx, path, query) {
       return [route, json(204, null)];
     }
     if (path === "/v1/push" && is("PUT", "push")) {
-      await setPush(ctx, await person(ctx, request), await readJSON(request));
-      return [route, json(204, null)];
+      return [route, json(200, { on: await setPush(ctx, await person(ctx, request), await readJSON(request)) })];
     }
     if (path === "/v1/me" && is("DELETE", "forget")) {
       await forgetPerson(ctx, await person(ctx, request));
@@ -59,7 +58,10 @@ async function answer(request, ctx, path, query) {
   }
 }
 
-/** Where to send alerts, and which. An empty token turns them off. */
+/**
+ * Where to send alerts, and which. An empty token turns them off.
+ * @returns whether alerts will come, so the app knows to keep quiet itself
+ */
 async function setPush(ctx, who, { token, env, off, is24h }) {
   const isToken = typeof token === "string" && (/^[0-9a-f]{32,200}$/i.test(token) || (ctx.cfg.allowSimulator && /^simulator-[\w-]+$/.test(token)));
   if (token && !isToken) throw new Refusal(400, "bad_request");
@@ -69,6 +71,7 @@ async function setPush(ctx, who, { token, env, off, is24h }) {
   if (token) await ctx.db.prepare("UPDATE installs SET push_token = NULL WHERE push_token = ? AND id != ?").bind(token, who.id).run();
   await ctx.db.prepare("UPDATE installs SET push_token = ?, push_env = ?, push_prefs = ? WHERE id = ?")
     .bind(token || null, env === "development" ? "development" : "production", prefs, who.id).run();
+  return Boolean(token) && ctx.push.isReady;
 }
 
 /** Deletes all there is about one copy of the app. Apple's two bits stay with Apple. */

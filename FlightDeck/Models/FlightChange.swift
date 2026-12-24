@@ -24,7 +24,10 @@ struct FlightChange: Identifiable, Equatable {
     /// look. Passing one of these is news; the creeping in between is not.
     private static let waitMarks = [25, 60, 120, 240]
 
-    static func between(_ old: Flight, _ new: Flight) -> [FlightChange] {
+    /// - Parameter isFollowedLive: from the app's own live service, whose rules
+    ///   for these are in `server/src/changes.js`. `change-cases.json` there
+    ///   holds both to the same words.
+    static func between(_ old: Flight, _ new: Flight, isFollowedLive: Bool = false) -> [FlightChange] {
         var changes: [FlightChange] = []
         let number = new.displayNumber
 
@@ -36,12 +39,21 @@ struct FlightChange: Identifiable, Equatable {
                 title: "\(number) cancelled",
                 body: "\(new.originIATA) → \(new.destinationIATA) has been cancelled. Check with \(new.airlineName) for rebooking."))
         }
+        if isFollowedLive, old.phase == .cancelled, new.phase != .cancelled {
+            changes.append(FlightChange(
+                alert: .disruption,
+                title: "\(number) is flying after all",
+                body: "It was cancelled before. Now departing \(Fmt.time(new.bestDeparture, airportIATA: new.originIATA)) from \(new.originIATA)."))
+        }
         if old.phase != .diverted, new.phase == .diverted {
             changes.append(FlightChange(
                 alert: .disruption,
                 title: "\(number) diverted",
                 body: "The flight is no longer heading to \(new.destinationIATA)."))
         }
+
+        // Nothing else about a flight that isn't going is worth a buzz.
+        if isFollowedLive, new.phase == .cancelled { return changes }
 
         // MARK: Projected schedule confirmed
         //
@@ -96,7 +108,7 @@ struct FlightChange: Identifiable, Equatable {
         // Only worth its own alert when the departure didn't already explain it.
         if abs(arrivalShift) >= materialMinutes,
            abs(arrivalShift - departureShift) >= materialMinutes,
-           new.phase != .cancelled {
+           new.phase != .cancelled, !(isFollowedLive && new.phase.isComplete) {
             let local = Fmt.time(new.bestArrival, airportIATA: new.destinationIATA)
             changes.append(FlightChange(
                 alert: .delay,
@@ -108,7 +120,7 @@ struct FlightChange: Identifiable, Equatable {
 
         // MARK: Gates
 
-        if let gate = new.departureGate, gate != old.departureGate {
+        if let gate = new.departureGate, gate != old.departureGate, !(isFollowedLive && hasLeft) {
             let terminal = new.departureTerminal.map { "Terminal \($0), " } ?? ""
             changes.append(FlightChange(
                 alert: .gateChange,
@@ -127,7 +139,10 @@ struct FlightChange: Identifiable, Equatable {
 
         // MARK: Bags
 
-        if let belt = new.baggageClaim, belt != old.baggageClaim {
+        // Live data has belts planned hours ahead and moved about. The one that
+        // counts is the one it has once the aircraft is down.
+        if let belt = new.baggageClaim,
+           isFollowedLive ? new.phase.isComplete && (belt != old.baggageClaim || !old.phase.isComplete) : belt != old.baggageClaim {
             changes.append(FlightChange(
                 alert: .bags,
                 title: "Baggage claim \(belt)",
@@ -136,7 +151,9 @@ struct FlightChange: Identifiable, Equatable {
 
         // MARK: Aircraft
 
-        if let tail = new.tailNumber, tail != old.tailNumber, old.tailNumber != nil {
+        if isFollowedLive && hasLeft {
+            // Whoever is on board knows which aircraft it is.
+        } else if let tail = new.tailNumber, tail != old.tailNumber, old.tailNumber != nil {
             let type = new.aircraftType.map { " (\($0))" } ?? ""
             changes.append(FlightChange(
                 alert: .aircraft,

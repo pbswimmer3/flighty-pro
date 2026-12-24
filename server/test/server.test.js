@@ -105,6 +105,17 @@ test("nonsense is refused before it reaches anything", async () => {
 
 // MARK: Limits
 
+test("one phone can't spoil a far-off flight for everyone else", async () => {
+  const w = world();
+  const flight = ba({ departs: NOW + 20 * DAY });
+  const who = await w.join();
+  const at = (from, hours) => ({ departure: new Date(from).toISOString(), arrival: new Date(from + hours * HOUR).toISOString() });
+  for (const wrong of [at(NOW + 25 * DAY, 8), at(NOW + 15 * DAY, 8), at(NOW + 20 * DAY, 40), {}]) {
+    assert.equal((await w.follow(who, flight, wrong)).status, 404);
+  }
+  assert.equal((await w.follow(who, flight, at(NOW + 20 * DAY, 8))).body.state, "waiting");
+});
+
 test("one person's searches run out for the day, and come back the next", async () => {
   const flights = Array.from({ length: 4 }, (_, i) => ba({ number: String(200 + i) }));
   const w = world({ flights, env: { SEARCHES_PER_PERSON: "2" } });

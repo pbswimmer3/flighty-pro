@@ -30,6 +30,11 @@ const flights = [
   pretendFlight({ code: "BA", number: "117", from: "LHR", to: "JFK", departs: soon + 3 * HOUR, gate: "B36", tail: "G-STBA" }),
   pretendFlight({ code: "LH", number: "454", from: "FRA", to: "SFO", departs: soon + 5 * HOUR, minutes: 690, terminal: "1", gate: "Z58", tail: "D-ABYA", model: "Boeing 747-8", arrTerminal: "I" }),
   pretendFlight({ code: "BA", number: "304", from: "LHR", to: "CDG", departs: soon + 26 * HOUR, minutes: 75, tail: "G-EUUA", model: "Airbus A320", arrTerminal: "2B" }),
+  // For the walk-through (FlightDeckUITests/LiveWalkthroughTests.swift). From
+  // Honolulu, so on a Mac in the US these leave today at nearly any hour.
+  pretendFlight({ code: "JL", number: "73", from: "HNL", to: "HND", departs: soon + 3 * HOUR, minutes: 510, terminal: "2", gate: "C1", tail: "JA873J", model: "Boeing 787-9", arrTerminal: "3" }),
+  pretendFlight({ code: "NH", number: "183", from: "HNL", to: "NRT", departs: soon + 3 * HOUR, minutes: 525, terminal: "2", gate: "C4", tail: "JA381A", model: "Airbus A380-800", arrTerminal: "1" }),
+  pretendFlight({ code: "KE", number: "54", from: "HNL", to: "ICN", departs: soon + 3 * HOUR, minutes: 580, terminal: "2", gate: "C7", tail: "HL8081", model: "Boeing 787-9", arrTerminal: "2" }),
 ];
 const source = pretendSource(flights);
 const bits = pretendDeviceCheck();

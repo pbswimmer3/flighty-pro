@@ -38,7 +38,7 @@ final class LivePlanTests: XCTestCase {
         XCTAssertNil(plans.proof)
         await plans.loadProduct()
         let product = try XCTUnwrap(plans.product)
-        XCTAssertEqual(product.price, 19.99)
+        XCTAssertEqual(product.price, Decimal(string: "19.99"))
         XCTAssertEqual(product.type, .autoRenewable)
         XCTAssertEqual(product.subscription?.subscriptionPeriod.unit, .year)
         XCTAssertEqual(product.subscription?.subscriptionPeriod.value, 1)

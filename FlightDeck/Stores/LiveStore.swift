@@ -10,8 +10,13 @@ struct LiveFollow: Codable, Equatable {
     var id: String
     var kind: Kind
     var state: State
-    /// What was asked for, to notice when the flight is changed in the app.
+    /// What was asked for, and what the service still calls it.
     var leg: String
+    /// The same flight as the service last described it. An airline can move
+    /// one past midnight; that isn't someone changing it in the app.
+    var movedTo: String?
+
+    func covers(_ leg: String) -> Bool { leg == self.leg || leg == movedTo }
 }
 
 /// Which flights are followed live, and everything said to the service.
@@ -31,6 +36,11 @@ final class LiveStore: ObservableObject {
     @Published private(set) var isFull = false
     /// A source that asks to be named next to its data, by flight.
     @Published private(set) var credits: [UUID: String] = [:]
+
+    /// The service sends alerts to this phone itself, so the app doesn't.
+    @Published private(set) var sendsAlerts = false
+    /// What it was last told about where and which.
+    private var alertSetup: LiveClient.AlertSetup?
 
     /// Called with the first live answer about a flight.
     var onBegin: (Flight) -> Void = { _ in }
@@ -73,7 +83,7 @@ final class LiveStore: ObservableObject {
     }
 
     private enum Keys {
-        static let follows = "liveFollows", stops = "liveStops", freeLeft = "liveFreeLeft", declined = "liveDeclined", shown = "liveShownPurchase"
+        static let follows = "liveFollows", stops = "liveStops", freeLeft = "liveFreeLeft", declined = "liveDeclined", shown = "liveShownPurchase", alerts = "liveAlerts"
     }
 
     var isAvailable: Bool { client != nil }
@@ -109,6 +119,7 @@ final class LiveStore: ObservableObject {
             guard let found = made.flight.flatMap(AeroDataBoxProvider.convert) else { return nil }
             hear(made.flight, about: flight.id)
             let first = found.keepingOwnDetails(of: flight)
+            keepName(of: first)
             onBegin(first)
             return first
         } catch LiveError.trialUsed {
@@ -152,7 +163,7 @@ final class LiveStore: ObservableObject {
         defer { isRefreshing = false }
         // A deleted flight can be brought back for a few seconds.
         for (id, follow) in follows where id != removed?.id {
-            guard let flight = flights.first(where: { $0.id == id }), Self.leg(of: flight) == follow.leg else {
+            guard let flight = flights.first(where: { $0.id == id }), follow.covers(Self.leg(of: flight)) else {
                 stops.append(follow.id)
                 end(id)
                 continue
@@ -218,10 +229,42 @@ final class LiveStore: ObservableObject {
         follows.keys.forEach(end)
         stops = []
         freeLeft = nil
+        sendsAlerts = false
+        alertSetup = nil
         save()
         defaults.removeObject(forKey: Keys.shown)
         SharedKeychain.set(nil as String?, for: .livePass)
         return true
+    }
+
+    // MARK: - Alerts with the app closed
+
+    /// - Parameter address: Apple's for this app on this iPhone, or `nil` for
+    ///   no alerts from the service.
+    func setAlerts(address: String?, preferences: NotificationPreferences) async {
+        // A phone that never had any has nothing to call off.
+        guard isAvailable, SharedKeychain.string(for: .livePass) != nil, address != nil || alertSetup != nil || defaults.bool(forKey: Keys.alerts) else { return }
+        #if DEBUG
+        let env = "development"
+        #else
+        let env = "production"
+        #endif
+        let setup = LiveClient.AlertSetup(token: address ?? "", env: env, off: preferences.disabledGroups.map(\.rawValue).sorted(),
+                                          is24h: !(DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? "").contains("a"))
+        guard setup != alertSetup || !sendsAlerts && address != nil else { return }
+        guard let answer = try? await ask({ try await $0.setAlerts(setup, pass: $1) }) else { return }
+        alertSetup = setup
+        sendsAlerts = answer.on
+        defaults.set(address != nil, forKey: Keys.alerts)
+    }
+
+    /// Whether the service tells this phone about changes to a flight, and has
+    /// been heard from lately enough to trust that it does.
+    func announces(_ id: UUID) -> Bool { sendsAlerts && follows[id]?.state == .live && hasFreshNews(of: id) }
+
+    /// An alert said something changed, so the next look can't wait.
+    func expectNews(of id: UUID?) {
+        if let id { askedAt[id] = nil } else { askedAt = [:] }
     }
 
     // MARK: - Asking about flights
@@ -247,9 +290,12 @@ final class LiveStore: ObservableObject {
     func lastHeard(of id: UUID) -> Date? { heardAt[id] }
 
     func latest(for flight: Flight) async throws -> Flight {
+        // Changed in the app a moment ago, so it's another flight now.
+        guard let follow = follows[flight.id], follow.covers(Self.leg(of: flight)) else { throw LiveError.notFound }
         askedAt[flight.id] = now()
-        let route = (from: flight.originIATA, to: flight.destinationIATA)
-        let found = try await ask { try await $0.flights(number: flight.airlineCode + flight.flightNumber, day: Self.day(of: flight), route: route, pass: $1) }
+        let leg = follow.leg.components(separatedBy: CharacterSet(charactersIn: " @>"))
+        guard leg.count == 4 else { throw LiveError.notFound }
+        let found = try await ask { try await $0.flights(number: leg[0], day: leg[1], route: (from: leg[2], to: leg[3]), pass: $1) }
         let live = found.filter { $0.live == true }
         guard let updated = live.compactMap(AeroDataBoxProvider.convert).nearest(to: flight) else {
             // It answers, but not as for a flight it follows for us.
@@ -257,7 +303,16 @@ final class LiveStore: ObservableObject {
             throw LiveError.notFound
         }
         hear(live.first, about: flight.id)
-        return updated.keepingOwnDetails(of: flight)
+        let latest = updated.keepingOwnDetails(of: flight)
+        keepName(of: latest)
+        return latest
+    }
+
+    private func keepName(of flight: Flight) {
+        let leg = Self.leg(of: flight)
+        guard let follow = follows[flight.id], !follow.covers(leg) else { return }
+        follows[flight.id]?.movedTo = leg
+        save()
     }
 
     private func hear(_ answer: AeroDataBoxProvider.ADBFlight?, about id: UUID) {
@@ -318,6 +373,6 @@ final class LiveStore: ObservableObject {
     }
 
     private static func leg(of flight: Flight) -> String {
-        "\(flight.airlineCode)\(flight.flightNumber) \(day(of: flight)) \(flight.originIATA)-\(flight.destinationIATA)"
+        "\(flight.airlineCode)\(flight.flightNumber) \(day(of: flight))@\(flight.originIATA)>\(flight.destinationIATA)"
     }
 }

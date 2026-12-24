@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct FlightDeckApp: App {
+    @UIApplicationDelegateAdaptor private var push: PushDelegate
     @StateObject private var settings: SettingsStore
     @StateObject private var flightStore: FlightStore
     @StateObject private var delayHistory: DelayHistoryStore
@@ -49,8 +50,17 @@ struct FlightDeckApp: App {
                     guard !ScreenshotMode.isActive else { return }
                     LiveActivityController.shared.restore()
                     notifications.onOpen = { router.show(flight: $0, in: flightStore) }
+                    PushDelegate.onAddress = { address in Task { await live.setAlerts(address: address, preferences: settings.notifications) } }
+                    PushDelegate.onAlert = { id in
+                        live.expectNews(of: id)
+                        await flightStore.refreshInBackground()
+                    }
                     await syncAlerts()
                 }
+                // The first live flight, or a switch in Settings.
+                .onChange(of: live.isInUse) { Task { await syncPush() } }
+                .onChange(of: settings.notifications) { Task { await syncPush() } }
+                .onChange(of: notifications.isAuthorized) { Task { await syncPush() } }
                 .onOpenURL { router.open($0, in: flightStore) }
                 .onChange(of: scenePhase) { _, phase in
                     // Coming back to the app is the moment to re-derive the
@@ -83,5 +93,14 @@ struct FlightDeckApp: App {
         await plus.refresh()
         await plans.refresh()
         await live.refresh(flights: flightStore.flights, removed: flightStore.lastRemoved)
+        await syncPush()
+    }
+
+    /// Only someone who follows a flight live and wants alerts gets an address
+    /// from Apple for them.
+    private func syncPush() async {
+        guard !ScreenshotMode.isActive, live.isAvailable else { return }
+        if live.isInUse, notifications.isAuthorized, settings.notifications.isEnabled, settings.ownService == nil { PushDelegate.register() }
+        else { await live.setAlerts(address: nil, preferences: settings.notifications) }
     }
 }

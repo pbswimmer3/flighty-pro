@@ -114,6 +114,14 @@ struct LiveClient {
 
     func stop(_ id: String, pass: String) async throws { _ = try await send("DELETE", "v1/follows/\(id)", pass: pass) }
 
+    /// Where alerts go, and which. An empty `token` stops them.
+    struct AlertSetup: Encodable, Equatable { var token, env: String; var off: [String]; var is24h: Bool }
+    struct AlertAnswer: Decodable { var on: Bool }
+
+    func setAlerts(_ setup: AlertSetup, pass: String) async throws -> AlertAnswer {
+        try await decode(send("PUT", "v1/push", pass: pass, body: setup))
+    }
+
     func forget(pass: String) async throws { _ = try await send("DELETE", "v1/me", pass: pass) }
 
     /// - Parameter route: asks for one leg, with live details if it is followed.

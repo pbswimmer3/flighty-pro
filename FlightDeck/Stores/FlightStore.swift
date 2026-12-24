@@ -360,7 +360,10 @@ final class FlightStore: ObservableObject {
     /// delay — there's no background push to tell it. Whatever the diff finds
     /// goes out as a notification immediately.
     private func announceChanges(from previous: Flight, to updated: Flight) async {
-        let changes = FlightChange.between(previous, updated)
+        let isFollowedLive = settings.live?.isFollowing(updated) == true && settings.ownService == nil
+        // The service has sent these already.
+        guard !(isFollowedLive && settings.live?.announces(updated.id) == true) else { return }
+        let changes = FlightChange.between(previous, updated, isFollowedLive: isFollowedLive)
         guard !changes.isEmpty, !updated.isSample else { return }
         await NotificationService.shared.announce(changes,
                                                   for: updated,

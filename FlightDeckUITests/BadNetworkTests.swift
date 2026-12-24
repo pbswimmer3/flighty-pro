@@ -44,6 +44,9 @@ final class BadNetworkTests: XCTestCase {
     private func walk(_ kind: String) {
         app.launchArguments = ["-hasSeenWelcome", "YES", "-FDNetwork", kind, "-FDLiveService", "http://127.0.0.1:8787"]
         app.launch()
+        let card = app.buttons.containing(NSPredicate(format: "label CONTAINS 'AS 900'")).firstMatch
+        // Left by a run that failed half-way.
+        if card.waitForExistence(timeout: 5) { remove(card) }
 
         // A number only the service could know.
         search("BA117")
@@ -57,7 +60,6 @@ final class BadNetworkTests: XCTestCase {
         XCTAssertTrue(found.waitForExistence(timeout: 10))
         found.tap()
         app.navigationBars["Add Flight"].buttons["Add"].tap()
-        let card = app.buttons.containing(NSPredicate(format: "label CONTAINS 'AS 900'")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.tap()
         XCTAssertTrue(app.staticTexts["Usual times, not confirmed"].waitForExistence(timeout: 15))
@@ -71,6 +73,10 @@ final class BadNetworkTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
 
         app.tabBars.buttons["Airports"].tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("JFK")
         let airport = app.buttons.containing(NSPredicate(format: "label CONTAINS 'JFK'")).firstMatch
         XCTAssertTrue(airport.waitForExistence(timeout: 10))
         airport.tap()
@@ -87,8 +93,13 @@ final class BadNetworkTests: XCTestCase {
         // Nothing left behind for the tests that need a fresh install.
         app.tabBars.buttons["Flights"].tap()
         XCTAssertTrue(card.waitForExistence(timeout: 10))
+        remove(card)
+        XCTAssertTrue(app.staticTexts["No flights yet"].waitForExistence(timeout: 10))
+    }
+
+    private func remove(_ card: XCUIElement) {
         card.press(forDuration: 1.2)
         app.buttons["Remove Flight"].tap()
-        XCTAssertTrue(app.staticTexts["No flights yet"].waitForExistence(timeout: 10))
+        XCTAssertTrue(card.waitForNonExistence(timeout: 10))
     }
 }

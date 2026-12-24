@@ -35,6 +35,34 @@ enum GreatCircle {
         return result
     }
 
+    /// The same points as lines a flat map can draw: a route over the date line
+    /// is cut there, or it would run around the world the other way.
+    static func lines(from a: CLLocationCoordinate2D, to b: CLLocationCoordinate2D,
+                      count: Int = 64) -> [[CLLocationCoordinate2D]] {
+        var lines: [[CLLocationCoordinate2D]] = [[]]
+        for point in points(from: a, to: b, count: count) {
+            if let last = lines.last?.last, abs(point.longitude - last.longitude) > 180 {
+                let edge: Double = last.longitude > 0 ? 180 : -180
+                let ahead = point.longitude + 2 * edge
+                let part = ahead == last.longitude ? 0 : (edge - last.longitude) / (ahead - last.longitude)
+                let latitude = last.latitude + (point.latitude - last.latitude) * part
+                lines[lines.count - 1].append(CLLocationCoordinate2D(latitude: latitude, longitude: edge))
+                lines.append([CLLocationCoordinate2D(latitude: latitude, longitude: -edge)])
+            }
+            lines[lines.count - 1].append(point)
+        }
+        return lines
+    }
+
+    /// The middle of a route and how far apart its ends are, the short way round.
+    static func extent(from a: CLLocationCoordinate2D, to b: CLLocationCoordinate2D)
+        -> (middle: CLLocationCoordinate2D, latitude: Double, longitude: Double) {
+        let across = normalisedLongitude(b.longitude - a.longitude)
+        let middle = CLLocationCoordinate2D(latitude: (a.latitude + b.latitude) / 2,
+                                            longitude: normalisedLongitude(a.longitude + across / 2))
+        return (middle, abs(a.latitude - b.latitude), abs(across))
+    }
+
     /// Point at `fraction` (0…1) along the great circle — used to place the
     /// plane icon when we don't have a live ADS-B position.
     ///

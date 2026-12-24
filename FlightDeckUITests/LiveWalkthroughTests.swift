@@ -87,13 +87,16 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Add Flight"].waitForNonExistence(timeout: 10))
     }
 
+    private func promise(of flights: Int) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Up to \(flights) live flights a month'")).firstMatch
+    }
+
     private func back() { app.navigationBars.buttons.firstMatch.tap() }
 
     func testLiveFromTheFirstFreeFlightToTheEndOfASubscription() throws {
         try tell("free-used")
         try tell("down", ["down": false])
-        // Ten flights would be a long walk.
-        try tell("flights-per-buyer", ["limit": 1])
+        try tell("flights-per-buyer", ["limit": 10])
         store = try SKTestSession(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Config/FlightDash.storekit"))
         store.resetToDefaultState()
@@ -188,10 +191,16 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(buy.waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["Restore Purchase"].exists)
         XCTAssertTrue(text("Nothing is deleted").exists)
-        let promise = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Up to 1 live flights a month'")).firstMatch
-        XCTAssertTrue(promise.exists, "the limit isn't said where it is sold")
-        XCTAssertTrue(text("up to 1 live flights a month, charged").exists, "nor next to the price")
+        XCTAssertTrue(promise(of: 10).exists, "the limit isn't said where it is sold")
+        XCTAssertTrue(text("up to 10 live flights a month, charged").exists, "nor next to the price")
         picture("live 08 subscription")
+        app.buttons["Close"].tap()
+        // Ten flights would be a long walk. The page asks anew each time it opens.
+        try tell("flights-per-buyer", ["limit": 1])
+        XCTAssertTrue(plan.waitForExistence(timeout: 10))
+        plan.tap()
+        XCTAssertTrue(promise(of: 1).waitForExistence(timeout: 15), "a changed limit isn't said")
+        XCTAssertTrue(buy.waitForExistence(timeout: 20))
         buy.tap()
         XCTAssertTrue(text("You have Live").waitForExistence(timeout: 20))
         picture("live 09 subscribed")
@@ -216,6 +225,7 @@ final class LiveWalkthroughTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         sleep(1)
         app.activate()
+        sleep(1)   // nobody taps while the app is still sliding in
         card("KE 54").tap()
         let ended = text("Your subscription has ended")
         for _ in 0..<12 where !ended.exists { app.swipeUp(velocity: .slow) }

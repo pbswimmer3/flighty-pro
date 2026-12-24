@@ -724,20 +724,23 @@ final class LiveTests: XCTestCase {
         XCTAssertGreaterThan(flight.scheduledDeparture, .now.addingTimeInterval(38 * 86_400))
     }
 
-    func testSearchWithoutAnAnswerSaysWhatItSaysToday() async throws {
+    func testSearchWithoutAnAnswerSaysThatItCouldNotAsk() async throws {
         let search = LiveSearchProvider(live: live(), phone: Phone())
         func outcome() async -> FlightDataError? {
             do { _ = try await search.searchFlights(number: "BA117", date: .now); return nil } catch { return error as? FlightDataError }
         }
         server.isDown = true
         var answer = await outcome()
-        XCTAssertEqual(answer, .notInTimetable)
+        XCTAssertEqual(answer, .notLookedUp)
         server.isDown = false
-        for refusal in [(429, "daily_limit"), (503, "budget_used"), (401, "no_proof"), (404, "out_of_reach")] {
+        for refusal in [(429, "daily_limit"), (503, "budget_used"), (401, "no_proof")] {
             server.refusal = (refusal.0, refusal.1)
             answer = await outcome()
-            XCTAssertEqual(answer, .notInTimetable, refusal.1)
+            XCTAssertEqual(answer, .notLookedUp, refusal.1)
         }
+        server.refusal = (404, "out_of_reach")
+        answer = await outcome()
+        XCTAssertEqual(answer, .notInTimetable, "it did answer")
         server.refusal = (404, "not_found")
         answer = await outcome()
         XCTAssertEqual(answer, .notFound)

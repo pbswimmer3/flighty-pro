@@ -50,7 +50,7 @@ final class BadNetworkTests: XCTestCase {
 
         // A number only the service could know.
         search("BA117")
-        XCTAssertTrue(text("timetable").waitForExistence(timeout: 30))
+        XCTAssertTrue(text("The live service couldn't be asked just now").waitForExistence(timeout: 30))
         picture("\(kind) 01 search")
         app.buttons["Cancel"].firstMatch.tap()
 

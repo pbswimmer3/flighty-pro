@@ -19,6 +19,8 @@ enum FlightDataError: LocalizedError, Equatable {
     case dateOutOfRange
     /// The bundled timetable covers the larger US airlines' domestic flights.
     case notInTimetable
+    /// The timetable doesn't have it, and the live service couldn't be asked.
+    case notLookedUp
 
     var errorDescription: String? {
         switch self {
@@ -39,6 +41,8 @@ enum FlightDataError: LocalizedError, Equatable {
             return "The live feed doesn't have that date yet, and this flight number didn't turn up in this week's schedule to copy from. Check the number, or add it manually below."
         case .notInTimetable:
             return "That number isn't in the built-in timetable, which covers flights within the US on \(OnTimeHistory.airlineNames). Enter the times from your ticket and Flight Dash will follow it on the day."
+        case .notLookedUp:
+            return "The live service couldn't be asked just now, and that number isn't in the built-in timetable, which covers flights within the US on \(OnTimeHistory.airlineNames). Try again in a while, or enter the times from your ticket and Flight Dash will follow it on the day."
         }
     }
 
@@ -46,7 +50,7 @@ enum FlightDataError: LocalizedError, Equatable {
     /// key or a dropped connection is worth fixing instead.
     var isWorthAddingManually: Bool {
         switch self {
-        case .notFound, .decoding, .service, .dateOutOfRange, .notInTimetable: return true
+        case .notFound, .decoding, .service, .dateOutOfRange, .notInTimetable, .notLookedUp: return true
         case .missingAPIKey, .network: return false
         }
     }

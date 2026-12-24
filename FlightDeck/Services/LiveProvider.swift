@@ -35,8 +35,9 @@ struct LiveSearchProvider: FlightDataProvider {
         } catch FlightDataError.notInTimetable {
             do { return try await search(number, on: date) }
             catch LiveError.notFound { throw FlightDataError.notFound }
-            // No service, or no answer: what the phone said stands.
-            catch { throw FlightDataError.notInTimetable }
+            catch LiveError.outOfReach { throw FlightDataError.notInTimetable }
+            // What the phone said stands, but the service may still know it.
+            catch { throw FlightDataError.notLookedUp }
         }
     }
 

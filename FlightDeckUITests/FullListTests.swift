@@ -13,9 +13,9 @@ final class FullListTests: XCTestCase {
     }
 
     /// The other tests expect an empty list.
-    override func tearDownWithError() throws {
+    override func tearDown() {
         app.terminate()
-        try? FileManager.default.removeItem(at: savedFile())
+        SimulatorFiles.forgetFlights()
     }
 
     func testRemovingFlightsFromMyFlights() throws {
@@ -25,7 +25,7 @@ final class FullListTests: XCTestCase {
         for (n, hours) in ahead.enumerated() { flights.append(flight(9001 + n, hours: hours)) }
         for (n, hours) in flown.enumerated() { flights.append(flight(9101 + n, hours: hours)) }
         for _ in 1...2 {
-            try open(with: flights)
+            try app.open(with: flights)
             for number in [9008, 9101, 9007, 9001, 9102, 9002, 9005] { remove(row(number)) }
 
             within(30, "a flight opens and closes") {
@@ -50,7 +50,7 @@ final class FullListTests: XCTestCase {
             let daysAgo: Int = 3 + n + n * n / 120
             flights.append(flight(1000 + n, hours: Double(daysAgo) * -24))
         }
-        try open(with: flights)
+        try app.open(with: flights)
         app.tabBars.buttons["Logbook"].tap()
         let link = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Past Flights'")).firstMatch
         for _ in 0..<25 where !(link.exists && link.isHittable && link.frame.midY < 700) { drag(from: 0.75, to: 0.25) }
@@ -138,36 +138,9 @@ final class FullListTests: XCTestCase {
         point(start).press(forDuration: 0.02, thenDragTo: point(end))
     }
 
-    // MARK: - The saved list
-
-    private func open(with flights: [[String: Any]]) throws {
-        if !FileManager.default.fileExists(atPath: try savedFile().deletingLastPathComponent().path) {
-            // A new install has no folder for it yet.
-            app.launch()
-            XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 20))
-            app.terminate()
-        }
-        try JSONSerialization.data(withJSONObject: flights).write(to: savedFile())
-        app.launch()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'DL 900'")).firstMatch.waitForExistence(timeout: 30))
-    }
-
     private func flight(_ number: Int, hours: Double) -> [String: Any] {
         let routes = [("SFO", "JFK"), ("JFK", "SFO"), ("LAX", "SEA"), ("ORD", "AUS"), ("BOS", "MIA")]
-        let route = routes[number % routes.count], leaves = Date(timeIntervalSinceNow: hours * 3600)
-        func text(_ date: Date) -> String { ISO8601DateFormatter().string(from: date) }
-        return ["id": UUID().uuidString, "airlineName": "Delta Air Lines", "airlineCode": "DL", "flightNumber": "\(number)",
-                "originIATA": route.0, "destinationIATA": route.1, "phase": "scheduled", "isLiveData": false, "source": "timetable",
-                "scheduledDeparture": text(leaves), "scheduledArrival": text(leaves.addingTimeInterval(5.4 * 3600)), "lastUpdated": text(Date())]
-    }
-
-    /// In the simulator an app's files are ordinary files on the Mac, next to this test's own.
-    private func savedFile() throws -> URL {
-        let apps = URL(fileURLWithPath: NSHomeDirectory()).deletingLastPathComponent()
-        let home = try FileManager.default.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil).first {
-            let about = NSDictionary(contentsOf: $0.appendingPathComponent(".com.apple.mobile_container_manager.metadata.plist"))
-            return about?["MCMMetadataIdentifier"] as? String == "com.personal.flightdeck"
-        }
-        return try XCTUnwrap(home, "this test needs a simulator").appendingPathComponent("Library/Application Support/flights.json")
+        let route = routes[number % routes.count]
+        return SavedFlight.leaving(Date(timeIntervalSinceNow: hours * 3600), number, from: route.0, to: route.1)
     }
 }

@@ -9,7 +9,8 @@ struct AirportDetailView: View {
 
     @State private var events: [AirportEvent] = []
     @State private var metar: Metar?
-    @State private var loaded = false
+    @State private var weatherLoaded = false
+    @State private var faaLoaded = false
     /// An empty list means "nothing wrong" only if the FAA answered.
     @State private var faaAnswered = false
 
@@ -48,12 +49,18 @@ struct AirportDetailView: View {
     }
 
     private func load() async {
-        if airport.isUS {
-            events = await FAAStatusService.shared.events(for: airport.iata)
-            faaAnswered = await FAAStatusService.shared.hasAnswered
-        }
+        // At once: a slow FAA shouldn't hold up the weather, or the other way round.
+        async let delays: Void = loadDelays()
         metar = await WeatherService.shared.metar(for: airport)
-        loaded = true
+        weatherLoaded = true
+        await delays
+    }
+
+    private func loadDelays() async {
+        guard airport.isUS else { return }
+        events = await FAAStatusService.shared.events(for: airport.iata)
+        faaAnswered = await FAAStatusService.shared.hasAnswered
+        faaLoaded = true
     }
 
     // MARK: Header
@@ -91,7 +98,7 @@ struct AirportDetailView: View {
                 statusLine(icon: "info.circle.fill", color: Theme.accent,
                            title: "Delay programs unavailable",
                            detail: "Live ground stop/delay data comes from the FAA and covers US airports. Weather intelligence below still applies.")
-            } else if !loaded {
+            } else if !faaLoaded {
                 HStack(spacing: 10) {
                     ProgressView()
                     Text("Checking FAA airspace status…")
@@ -166,7 +173,7 @@ struct AirportDetailView: View {
                         .padding(.top, 2)
                 }
             } else {
-                Text(loaded ? "No weather report for \(airport.iata) right now." : "Loading weather…")
+                Text(weatherLoaded ? "No weather report for \(airport.iata) right now. Pull down to try again." : "Loading weather…")
                     .scaledFont(13, weight: .medium)
                     .foregroundStyle(Theme.textSecondary)
             }

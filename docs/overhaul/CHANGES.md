@@ -38,10 +38,30 @@ iOS. The commits after that change only the text colour on empty screens, tests,
 - **Launch: no answer.** Medians of 15 launches were 3.75 s before and 3.82 s after in this run, 3.46 s and
   3.18 s in the earlier one, on machines so busy that single launches took from 2.2 to 12 s. A real iPhone would tell.
 
+## Found by pressing every button
+
+All of these are in build 10 too.
+
+- **Paste Confirmation closed itself** after less than a second, together with Add Flight, three times out of three.
+  Its page hung on a section of the form, so every row in it got one. The scanner was built the same way. These pages
+  now hang on Add Flight itself. The other ways in stayed open before the change as well.
+- **Wallet passes couldn't be picked** in Open a File. A pass has two types on an iPhone, and the app asked for the
+  wrong one.
+- **A flight over the date line**, like Honolulu to Tokyo, was shown on a map of Africa. The flight page and the big
+  map now show the Pacific.
+- **The map on a flight's page** opened only from its words. Taps in the middle and on the left did nothing.
+- **An airport's page** asked for FAA delays and weather one after the other, with up to a minute for each. It now asks for
+  both at once and gives up after 15 seconds.
+
+Not pressed by any test: the privacy and help links, your own data key, starting and stopping the Lock Screen
+activity, the two buttons on the alerts card, Restore Purchase on its page, and Show All. The scanner needs a camera.
+In the simulator the picture test uses Apple's oldest barcode reader, because the newer ones don't start there.
+
 ## Tests
 
-There were none before. Now 192 unit tests, five walk-throughs and two tests with full lists, run on GitHub's machines on an iOS 26.2
-simulator. The walk-throughs start from a fresh install: add a real flight by number, remove it, undo, remove it
+There were none before. Now 195 unit tests and 35 tests that use the app on screen, run on GitHub's machines on an
+iOS 26.2 simulator: walk-throughs, full lists, every way to import a flight, the other buttons, and maps over the
+Pacific. The walk-throughs start from a fresh install: add a real flight by number, remove it, undo, remove it
 again; look up a number that isn't in the timetable; buy Plus through the screens. The purchase tests cover
 buying, reopening, restoring and a refund, against a local test store and not Apple's.
 

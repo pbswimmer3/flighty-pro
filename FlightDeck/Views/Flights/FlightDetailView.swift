@@ -190,6 +190,8 @@ struct FlightDetailView: View {
                 .environment(\.colorScheme, .dark)
             }
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
+            // The map underneath can swallow a tap, although it is told not to take any.
+            .overlay { Color.clear.contentShape(Rectangle()) }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(trackingPrompt(flight))

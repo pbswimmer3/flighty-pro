@@ -25,6 +25,7 @@ actor WeatherService {
             var request = URLRequest(url: url)
             // NOAA asks callers to say what they are. The app, not the person.
             request.setValue("FlightDash/1.0", forHTTPHeaderField: "User-Agent")
+            request.timeoutInterval = 15
             let (data, _) = try await URLSession.shared.data(for: request)
             let metars = try JSONDecoder().decode([Metar].self, from: data)
             guard let first = metars.first else { return nil }

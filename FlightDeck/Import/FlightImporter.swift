@@ -52,6 +52,10 @@ enum FlightImporter {
         return try await Task.detached(priority: .userInitiated) {
             let barcodes = VNDetectBarcodesRequest()
             barcodes.symbologies = [.pdf417, .aztec, .qr, .dataMatrix]
+            #if targetEnvironment(simulator)
+            // The newest reader doesn't start there: "Could not create inference context".
+            barcodes.revision = VNDetectBarcodesRequestRevision1
+            #endif
             let text = VNRecognizeTextRequest()
             text.recognitionLevel = .accurate
             text.usesLanguageCorrection = false

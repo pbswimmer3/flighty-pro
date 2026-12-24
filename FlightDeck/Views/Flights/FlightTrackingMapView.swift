@@ -203,10 +203,12 @@ struct FlightTrackingMapView: View {
         MapReader { proxy in
             Map(position: $camera, interactionModes: [.pan, .zoom, .rotate]) {
                 if let origin, let destination {
-                    MapPolyline(coordinates: GreatCircle.points(from: origin.coordinate,
-                                                                to: destination.coordinate))
-                        .stroke(Theme.accent.opacity(0.85),
-                                style: StrokeStyle(lineWidth: 2.5, dash: [6, 5]))
+                    let lines = GreatCircle.lines(from: origin.coordinate, to: destination.coordinate)
+                    ForEach(lines.indices, id: \.self) { n in
+                        MapPolyline(coordinates: lines[n])
+                            .stroke(Theme.accent.opacity(0.85),
+                                    style: StrokeStyle(lineWidth: 2.5, dash: [6, 5]))
+                    }
 
                     Annotation(origin.iata, coordinate: origin.coordinate) { airportDot }
                     Annotation(destination.iata, coordinate: destination.coordinate) { airportDot }
@@ -336,14 +338,11 @@ struct FlightTrackingMapView: View {
 
     private func routeRegion() -> MKCoordinateRegion? {
         guard let origin, let destination else { return nil }
-        let midLat = (origin.lat + destination.lat) / 2
-        let midLon = (origin.lon + destination.lon) / 2
-        let latDelta = max(abs(origin.lat - destination.lat) * 1.6, 4)
-        let lonDelta = max(abs(origin.lon - destination.lon) * 1.6, 4)
+        let extent = GreatCircle.extent(from: origin.coordinate, to: destination.coordinate)
         return MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: midLat, longitude: midLon),
-            span: MKCoordinateSpan(latitudeDelta: min(latDelta, 140),
-                                   longitudeDelta: min(lonDelta, 300)))
+            center: extent.middle,
+            span: MKCoordinateSpan(latitudeDelta: min(max(extent.latitude * 1.6, 4), 140),
+                                   longitudeDelta: min(max(extent.longitude * 1.6, 4), 300)))
     }
 
     private func zoom(by factor: Double) {

@@ -19,16 +19,28 @@ paste and what only the owner can do.
 - The 14 main screens seen on a large and a small iPhone in light, dark and large text; faults fixed and the
   large-text ones seen again
 - Nine store cards in three sizes, share image and README pictures; store text within Apple's limits
-- 192 unit tests, five walk-throughs from a fresh install and Apple's accessibility check pass on the Mac,
-  including buying, restoring and refunding Plus against a local test store. GitHub cancelled its run of the
-  checkpoint after 15 minutes without a machine
+- 195 unit tests and 35 tests that use the app on screen: walk-throughs from a fresh install, full lists, imports,
+  buttons, maps and Apple's accessibility check. They include buying, restoring and refunding Plus against a local
+  test store. In the full run on the Mac on 24 December all passed but one: the test that imports a picture of a
+  boarding pass looked for a button by the wrong name, after the app had read the picture. Corrected since
 - Measured: the flight page idles at 1.2% CPU instead of 16.9%; the app is 11 MB larger; no launch-time answer
 
 **Can freeze, fixed here:** on 23 December build 10 stopped answering in My Flights, right after a flight was removed.
 Four samples of the frozen app show it laying out that list again and again. The list had been a lazy stack since
 6 July (`d7ea73c`), so every version since then can freeze there too, not only build 10. It now lays out all its rows
-at once, and `FullListTests` removes flights from full lists against a time limit. Still open: what set it off, and
-whether that test fails on the old list. Past Flights is still lazy, because it can hold hundreds.
+at once, and `FullListTests` removes flights from full lists against a time limit. On the old list that test fails,
+because the app stops answering. Without past flights in it, the old list got through 13 removals, which points to
+those rows but doesn't prove it. Past Flights is still lazy, because it can hold hundreds.
+
+**Also in build 10, fixed here:** Paste Confirmation closed itself together with Add Flight; Wallet passes were greyed
+out in Open a File; a flight over the date line was shown on a map of Africa; most of the map on a flight's page took
+no taps; an airport's page said nothing for a long time on a dead connection. Details are in CHANGES.md.
+
+**Seen once, not explained:** a tap on Add Flight right after a start did nothing, and so did one on Remove Flight.
+The app kept answering both times.
+
+**Follow-ups:** Refresh on a flight's page still asks for weather and FAA delays one after the other. VoiceOver reads
+some labels in the flight form twice ("Gate, Gate"). The scanner needs a camera, so its fix was only read in the code.
 
 **Not built:** live flight data from a paid service. The owner has not chosen an option; docs/live-service.md
 holds the notes.

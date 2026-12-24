@@ -8,10 +8,16 @@ import { randomID } from "../bytes.js";
 
 export class DeviceCheckError extends Error {}
 
-export function deviceCheck({ token, fetch, now, development = false }) {
-  const host = development ? "https://api.development.devicecheck.apple.com" : "https://api.devicecheck.apple.com";
+const HOST = "https://api.devicecheck.apple.com";
+// For builds started from Xcode, with bits of their own. Letting these in
+// opens nothing: only this developer's team can sign such a build.
+const TRYING_OUT = "https://api.development.devicecheck.apple.com";
 
-  async function ask(path, body) {
+export function deviceCheck({ token, fetch, now }) {
+  /** Where each token was good, so the count is written where it was read. */
+  const hosts = new Map();
+
+  async function ask(host, path, body) {
     const signed = await token.get();
     try {
       return await fetch(new Request(`${host}/v1/${path}`, {
@@ -25,11 +31,16 @@ export function deviceCheck({ token, fetch, now, development = false }) {
 
   async function call(path, body) {
     if (!token.isReady) throw new DeviceCheckError("not set up");
-    const response = await ask(path, body);
-    if (response.ok) return response.text();
-    if (response.status === 401) await token.drop();
+    let status;
+    for (const host of hosts.has(body.device_token) ? [hosts.get(body.device_token)] : [HOST, TRYING_OUT]) {
+      const response = await ask(host, path, body);
+      if (response.ok) { hosts.set(body.device_token, host); return response.text(); }
+      ({ status } = response);
+      if (status !== 400) break;
+    }
+    if (status === 401) await token.drop();
     // 400 is a token Apple doesn't know: not a real iPhone with this app.
-    throw new DeviceCheckError(response.status === 400 ? "not_a_device" : "failed");
+    throw new DeviceCheckError(status === 400 ? "not_a_device" : "failed");
   }
 
   return {
@@ -47,7 +58,7 @@ export function deviceCheck({ token, fetch, now, development = false }) {
     /** For the check after deploying: does Apple take our key? Asks about no iPhone. */
     async check() {
       if (!token.isReady) return "not set";
-      const status = await ask("validate_device_token", { device_token: "check" }).then((r) => r.status, () => 0);
+      const status = await ask(HOST, "validate_device_token", { device_token: "check" }).then((r) => r.status, () => 0);
       return status === 400 ? "ok" : status === 401 ? "key refused" : status ? `answered ${status}` : "unreachable";
     },
   };

@@ -286,6 +286,22 @@ test("DeviceCheck: the requests, the two bits and an iPhone nobody has seen", as
   assert.deepEqual([head, body], [{ alg: "ES256", kid: "KEY" }, { iss: "TEAM", iat: NOW / 1000 }]);
 });
 
+test("DeviceCheck: a build started from Xcode is counted at Apple's other address", async () => {
+  const asked = [];
+  let knows = "development";
+  const check = () => deviceCheck({ token: signs(), now: () => NOW, fetch: async (request) => {
+    asked.push(new URL(request.url).host + new URL(request.url).pathname);
+    return request.url.includes(knows) ? new Response("{}") : new Response("Bad Device Token", { status: 400 });
+  } });
+  const one = check();
+  assert.equal(await one.used("token"), 0);
+  await one.setUsed("token", 1);
+  assert.deepEqual(asked, ["api.devicecheck.apple.com/v1/query_two_bits", "api.development.devicecheck.apple.com/v1/query_two_bits",
+    "api.development.devicecheck.apple.com/v1/update_two_bits"]);
+  knows = "nobody";
+  await assert.rejects(check().used("token"), /not_a_device/);
+});
+
 test("one token for Apple, shared by every request for 40 minutes", async () => {
   const db = localD1();
   let now = NOW;

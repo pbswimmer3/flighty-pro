@@ -141,11 +141,14 @@ final class LiveTests: XCTestCase {
         let manifest = try XCTUnwrap(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
         let contents = try PropertyListSerialization.propertyList(from: Data(contentsOf: manifest), format: nil) as? [String: Any]
         let declared = (contents?["NSPrivacyCollectedDataTypes"] as? [[String: Any]])?.compactMap { $0["NSPrivacyCollectedDataType"] as? String }
+        let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String]
         guard let address = Bundle.main.object(forInfoDictionaryKey: "FDLiveServiceURL") as? String else {
             XCTAssertEqual(declared, [])
+            XCTAssertEqual(modes, ["fetch"], "asks iOS for something this build has no use for")
             return
         }
         XCTAssertNotNil(LiveService.address(from: address), "not a secure address")
+        XCTAssertEqual(modes, ["fetch", "remote-notification"])
         XCTAssertEqual(Set(try XCTUnwrap(declared)), ["NSPrivacyCollectedDataTypeDeviceID", "NSPrivacyCollectedDataTypePurchaseHistory", "NSPrivacyCollectedDataTypeOtherDataTypes"])
     }
 

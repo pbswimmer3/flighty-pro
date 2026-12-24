@@ -11,9 +11,6 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
-		<!-- An alert from the live service also wakes the app for a moment, to
-		     bring widgets and the Live Activity along. -->
-		<string>remote-notification</string>
 	</array>
 	<key>NSSupportsLiveActivities</key>
 	<true/>

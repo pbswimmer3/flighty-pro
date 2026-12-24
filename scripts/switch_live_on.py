@@ -3,8 +3,9 @@
 
     python3 scripts/switch_live_on.py https://flightdash-live.example.workers.dev
 
-Changes three files: the address (Config/FlightDeck-Info.plist), the push
-capability (the entitlements file the Xcode project signs with), and what the
+Changes three files: the address and the background mode for alerts, which lets
+one bring widgets and the Live Activity along (Config/FlightDeck-Info.plist),
+the push capability (the entitlements file the Xcode project signs with), and what the
 app says it sends (FlightDeck/PrivacyInfo.xcprivacy). Run again, it only changes
 the address. To undo it, take the three files back from git.
 
@@ -52,6 +53,13 @@ def with_address(text, address):
     return replaced(text, "<dict>\n\t<!-- Only the keys", f"<dict>\n{line}\t<!-- Only the keys", 1, INFO.name)
 
 
+def with_push_mode(text):
+    if "<string>remote-notification</string>" in text:
+        return text
+    fetch = "\t\t<string>fetch</string>\n"
+    return replaced(text, fetch, fetch + "\t\t<string>remote-notification</string>\n", 1, INFO.name)
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -59,7 +67,7 @@ def main():
     if url.scheme != "https" or not url.hostname or "." not in url.hostname or url.path or url.query or re.search(r"[<>&\s]", url.netloc):
         sys.exit("That isn't an address like https://flightdash-live.example.workers.dev")
 
-    info = with_address(INFO.read_text(encoding="utf-8"), url.geturl())
+    info = with_push_mode(with_address(INFO.read_text(encoding="utf-8"), url.geturl()))
     project = PROJECT.read_text(encoding="utf-8")
     if "Config/FlightDeck-Live.entitlements" not in project:
         project = replaced(project, "CODE_SIGN_ENTITLEMENTS = Config/FlightDeck.entitlements;",

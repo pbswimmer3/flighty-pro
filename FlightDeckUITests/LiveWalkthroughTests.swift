@@ -241,6 +241,15 @@ final class LiveWalkthroughTests: XCTestCase {
         let forget = app.buttons["Delete My Live Data"]
         scroll(to: forget)
         picture("live 12 settings")
+        let row = card("Flight Dash Live")
+        scroll(to: row)
+        row.tap()
+        XCTAssertTrue(text("Your subscription ended on").waitForExistence(timeout: 10))
+        sleep(3)
+        XCTAssertTrue(text("Know before the board does").isHittable, "the page closed by itself")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        scroll(to: forget)
         forget.tap()
         // The same words in the row and in the question that follows.
         let yes = app.sheets.buttons["Delete My Live Data"].firstMatch

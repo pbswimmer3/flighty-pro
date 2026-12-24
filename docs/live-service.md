@@ -51,7 +51,7 @@ ones go back to the phone's own tracking. Nothing is deleted. After a refund, li
 | 5 | No scan of past dates through the service | `FlightDetailView.backfillHistory`: own key only |
 | 6 | Seat, note, operator and call sign survive an answer | `Flight.keepingOwnDetails(of:)`, for every source |
 | 7 | A "Live data" line in Settings | `LiveSettingsSection` |
-| 8 | The address in `Config/FlightDeck-Info.plist`, https only | `LiveService.address`. Not set: this is the switch. `scripts/switch_live_on.py` sets it, with the push capability and the privacy manifest |
+| 8 | The address in `Config/FlightDeck-Info.plist`, https only | `LiveService.address`. Not set: this is the switch. `scripts/switch_live_on.py` sets it, with the push capability, its background mode and the privacy manifest |
 
 For testing, a debug build takes the address from a launch argument: `-FDLiveService http://127.0.0.1:8787`, or `none`.
 

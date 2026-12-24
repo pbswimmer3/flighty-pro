@@ -12,7 +12,11 @@ import { fileURLToPath } from "node:url";
 //   node deploy.js up [--apple-key FILE.p8]  online, or up to date; can be run again at any time
 //   node deploy.js check                     does everything answer, and does everyone take our keys?
 //   node deploy.js paid on --plan NAME       free, pack, hobby, starter or growth
-//   node deploy.js paid off                  stops every paid call, for everyone
+//   node deploy.js paid off                  stops every paid call, for everyone, at once
+//
+// Whether money may be spent, and how much, is kept in the server's database
+// and nowhere else. So it doesn't matter in which folder or on which Mac this
+// runs, and `up` never changes it.
 //
 // No key is ever shown, written to a file here, or put in a command, where
 // other programs could see it. They go to Cloudflare through a pipe.
@@ -24,9 +28,9 @@ const WRANGLER = "wrangler@4.177.0";
 export const PLANS = {
   free: { follows: 3, lookups: 110, perDay: 20, text: "FlightByte's free plan: 3 flights a month" },
   pack: { follows: 100, lookups: 4_000, perDay: 400, text: "a $20 pack: 200 flights, good for 12 months" },
-  hobby: { follows: 100, lookups: 3_800, perDay: 400, text: "Hobby, $9 a month: 100 flights" },
-  starter: { follows: 1_000, lookups: 38_000, perDay: 3_000, text: "Starter, $19 a month: 1,000 flights" },
-  growth: { follows: 2_000, lookups: 76_000, perDay: 6_000, text: "Growth, $49 a month: 2,000 flights" },
+  hobby: { follows: 95, lookups: 3_800, perDay: 400, text: "Hobby, $9 a month: 100 flights" },
+  starter: { follows: 950, lookups: 38_000, perDay: 3_000, text: "Starter, $19 a month: 1,000 flights" },
+  growth: { follows: 1_900, lookups: 76_000, perDay: 6_000, text: "Growth, $49 a month: 2,000 flights" },
 };
 
 /** A reason to stop, in words for the owner. */
@@ -46,23 +50,11 @@ export async function deploy(argv, { dir = fileURLToPath(new URL(".", import.met
   const option = (name) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined);
   const file = (name) => join(dir, name);
 
-  // MARK: What is remembered between runs. No secrets.
-  const settings = existsSync(file("live.json")) ? JSON.parse(readFileSync(file("live.json"), "utf8")) : {};
-  const remember = (more) => { Object.assign(settings, more); writeFileSync(file("live.json"), `${JSON.stringify(settings, null, 2)}\n`); };
-
-  function writeConfig() {
-    const plan = PLANS[settings.plan] ?? PLANS.free;
-    const values = {
-      database_id: settings.database, PUBLIC_URL: settings.address ?? "", PAID_CALLS: settings.paid === true ? "on" : "off",
-      LOOKUPS_PER_MONTH: plan.lookups, LOOKUPS_PER_DAY: plan.perDay, FOLLOWS_PER_MONTH: plan.follows, BUDGET_DAY: settings.budgetDay ?? 1,
-    };
-    let text = readFileSync(file("wrangler.toml"), "utf8");
-    for (const [name, value] of Object.entries(values)) {
-      const line = new RegExp(`^${name} = ".*"$`, "gm");
-      if ((text.match(line) ?? []).length !== 1) throw new Stop(`wrangler.toml should have one line for ${name}.`);
-      text = text.replace(line, () => `${name} = "${value}"`);
-    }
-    writeFileSync(file("wrangler.live.toml"), `# Made by deploy.js from wrangler.toml. Changes here are lost.\n${text}`);
+  /** wrangler.toml for the database in this account, looked up each time. */
+  function writeConfig(database) {
+    const text = readFileSync(file("wrangler.toml"), "utf8"), line = /^database_id = ".*"$/gm;
+    if (text.match(line)?.length !== 1) throw new Stop("wrangler.toml should have one line for database_id.");
+    writeFileSync(file("wrangler.live.toml"), `# Made by deploy.js from wrangler.toml. Changes here are lost.\n${text.replace(line, () => `database_id = "${database}"`)}`);
   }
 
   const LIVE = ["--config", "wrangler.live.toml"];
@@ -73,25 +65,52 @@ export async function deploy(argv, { dir = fileURLToPath(new URL(".", import.met
   }
   function list(args, what) {
     const out = ask(args, what);
-    try { return JSON.parse(out.slice(out.indexOf("["))); } catch { throw new Stop(`${what}: Cloudflare's answer can't be read.`); }
+    // Notices can come first, and some of them have brackets too.
+    for (const { index } of out.matchAll(/^\s*\[/gm)) try { return JSON.parse(out.slice(index)); } catch {}
+    throw new Stop(`${what}: Cloudflare's answer can't be read.`);
   }
   const signIn = () => {
     const answer = wrangler(["whoami"], "", { cwd: dir });
     if (!answer.ok || /not authenticated|not logged in/i.test(answer.out + answer.problem)) throw new Stop(`Sign in to Cloudflare first:\n\n  npx ${WRANGLER} login\n`);
   };
 
+  const findDatabase = () => list(["d1", "list", "--json"], "Reading the databases").find((database) => database.name === NAME)?.uuid;
+
+  /** Signs in and finds the server, from any folder. */
+  function connect() {
+    signIn();
+    const database = findDatabase();
+    if (!database) throw new Stop("It isn't online yet, or isn't in this Cloudflare account: node deploy.js up");
+    writeConfig(database);
+  }
+
+  // MARK: What the owner allows, in the table `switches`
+
+  const sql = (command, what) => list(["d1", "execute", NAME, "--remote", ...LIVE, "--json", "--command", command], what);
+  const text = (value) => `'${String(value).replaceAll("'", "''")}'`;
+  function readSwitches() {
+    const rows = sql("SELECT name, value FROM switches WHERE name IN ('paid', 'plan', 'address')", "Reading the server's settings")[0]?.results;
+    if (!Array.isArray(rows)) throw new Stop("Reading the server's settings: Cloudflare's answer can't be read.");
+    const now = Object.fromEntries(rows.map((row) => [row.name, row.value]));
+    return { ...now, plan: now.plan ? JSON.parse(now.plan) : null };
+  }
+  /** Writes them, and reads them back: only what is there counts. */
+  function writeSwitches(values, more = "") {
+    const rows = Object.entries(values).map(([name, value]) => `(${text(name)}, ${text(value)}, NULL)`).join(", ");
+    sql(`INSERT INTO switches (name, value, until) VALUES ${rows} ON CONFLICT (name) DO UPDATE SET value = excluded.value, until = NULL${more}`, "Writing the server's settings");
+    const now = readSwitches();
+    for (const [name, value] of Object.entries(values)) if ((name === "plan" ? JSON.stringify(now.plan) : now[name]) !== value) throw new Stop(`Writing the server's settings: "${name}" didn't change.`);
+    return now;
+  }
+
   // MARK: Steps
 
   function putOnline() {
-    writeConfig();
     const out = ask(["deploy", ...LIVE], "Putting it online");
     const address = out.match(new RegExp(`https://${NAME}\\.[a-z0-9-]+\\.workers\\.dev`))?.[0];
     if (!address) throw new Stop("It is online, but Cloudflare didn't say where. Open Workers & Pages in its dashboard once, then run this again.");
-    if (address === settings.address) return;
     // The server has to know its own address, to be told about changes.
-    remember({ address });
-    writeConfig();
-    ask(["deploy", ...LIVE], "Telling the server its address");
+    return writeSwitches({ address });
   }
 
   function setSecrets(appleKey) {
@@ -117,6 +136,7 @@ export async function deploy(argv, { dir = fileURLToPath(new URL(".", import.met
 
   /** Asks the server about everything. Returns whether nothing is wrong. */
   async function check() {
+    const settings = readSwitches();
     if (!settings.address) throw new Stop("It isn't online yet: node deploy.js up");
     const at = (path, extra) => fetch(settings.address + path, { signal: AbortSignal.timeout(20_000), ...extra }).catch(() => ({ status: 0, json: async () => ({}) }));
     // A password for this one check, so none has to be kept.
@@ -142,9 +162,14 @@ export async function deploy(argv, { dir = fileURLToPath(new URL(".", import.met
     key(found.pushLive, "Apple takes our key for alerts");
     key(found.pushTest, "Apple takes our key for alerts in test builds");
     key(found.flightByte, "FlightByte takes our key");
-    print(`       Paid calls are ${found.paidCalls ? "ON" : "off"}. This month: ${found.month.follows[0]} of ${found.month.follows[1]} flights followed, ${found.month.lookups[0]} of ${found.month.lookups[1]} lookups.`);
-    if (found.paidCalls && found.service === "paused") say(false, "Paid calls are on, but the server has paused them: FlightByte turned it away");
-    return { isWell, found };
+    say(found.paidCalls === (settings.paid === "on"), "It goes by the switch in its database");
+    // Not a reason to refuse `paid on`, which ends the pause.
+    const isPaused = found.paidCalls && found.service === "paused" && found.flightByte === "ok";
+    if (isPaused) print("WRONG  The server has paused paid calls by itself, because FlightByte turned it away. It tries again within 6 hours, or at once after: node deploy.js paid on");
+    const { month, plan } = found;
+    print(`       A subscription includes ${found.flightsPerBuyer} live flights a month.`);
+    print(!found.paidCalls ? "       Paid calls are off." : `       Paid calls are ON, plan "${plan}". Since ${month.from}: ${month.follows[0]} of ${month.follows[1]} flights followed, ${month.lookups[0]} of ${month.lookups[1]} lookups.`);
+    return { isWell, isPaused, found };
   }
 
   // MARK: Commands
@@ -157,41 +182,55 @@ export async function deploy(argv, { dir = fileURLToPath(new URL(".", import.met
   }
   if (command === "up") {
     signIn();
-    const find = () => list(["d1", "list", "--json"], "Reading the databases").find((database) => database.name === NAME)?.uuid;
-    let database = find();
-    if (!database) { ask(["d1", "create", NAME], "Making the database"); database = find(); }
+    let database = findDatabase();
+    if (!database) { ask(["d1", "create", NAME], "Making the database"); database = findDatabase(); }
     if (!database) throw new Stop("The database was made, but isn't in Cloudflare's list. Run this again.");
-    remember({ database });
-    writeConfig();
+    writeConfig(database);
     ask(["d1", "migrations", "apply", NAME, "--remote", ...LIVE], "Making the tables");
-    putOnline();
+    const { address, paid } = putOnline();
     setSecrets(option("--apple-key"));
     const { isWell } = await check();
-    print(`\nAddress for the app: ${settings.address}`);
+    print(`\nAddress for the app: ${address}`);
+    print(paid === "on" ? "Paid calls are ON, as before. To stop them: node deploy.js paid off" : "Paid calls are off. To switch them on: node deploy.js paid on --plan NAME");
     return isWell ? 0 : 1;
   }
-  if (command === "check") { signIn(); return (await check()).isWell ? 0 : 1; }
+  if (command === "check") {
+    connect();
+    const { isWell, isPaused } = await check();
+    return isWell && !isPaused ? 0 : 1;
+  }
   if (command === "paid" && rest[0] === "off") {
-    signIn();
-    remember({ paid: false });
-    putOnline();
-    print("Paid calls are off. The app goes on with what the phone finds out by itself.");
-    return 0;
+    try {
+      connect();
+      const { address } = writeSwitches({ paid: "off" });
+      const says = address && await fetch(`${address}/v1/health`, { signal: AbortSignal.timeout(20_000) }).then((answer) => (answer.status === 200 ? answer.json() : null)).catch(() => null);
+      if (says?.paidCalls) throw new Stop(`${address} still says that paid calls are on. Is there a second server?`);
+      print(says ? "Paid calls are off, and the server says so too. The app goes on with what the phone finds out by itself."
+        : "Paid calls are off in the server's settings. The server itself doesn't answer just now; it reads them before every paid call.");
+      return 0;
+    } catch (error) {
+      if (!(error instanceof Stop)) throw error;
+      throw new Stop(`PAID CALLS ARE NOT SWITCHED OFF, as far as this can tell.\n\n${error.message}\n\nTo stop them another way: delete the API key in FlightByte's dashboard. That ends every paid call at once.`);
+    }
   }
   if (command === "paid" && rest[0] === "on") {
-    const plan = option("--plan");
-    if (!Object.hasOwn(PLANS, plan ?? "")) throw new Stop(`Which plan? --plan ${Object.keys(PLANS).join(" | ")}`);
-    signIn();
+    const name = option("--plan"), day = option("--day");
+    if (!Object.hasOwn(PLANS, name ?? "")) throw new Stop(`Which plan? --plan ${Object.keys(PLANS).join(" | ")}`);
+    if (day !== undefined && !/^([1-9]|[12]\d|3[01])$/.test(day)) throw new Stop("--day is the day of the month on which the plan was bought, 1 to 31.");
+    connect();
     const { isWell, found } = await check();
     if (!isWell || [found.deviceCheck, found.flightByte].some((answer) => answer !== "ok")) throw new Stop("Not switched on: something above isn't ready.");
-    // A plan's month starts on the day it was bought.
-    remember({ paid: true, plan, budgetDay: Number(option("--day")) || (["free", "pack"].includes(plan) ? 1 : today.getDate()) });
+    // A plan's month starts on the day it was bought. Saying the same again
+    // must not start a new month, or its limit could be used twice.
+    const { plan: before } = readSwitches();
+    const startDay = day ? Number(day) : before?.name === name ? before.startDay : ["free", "pack"].includes(name) ? 1 : today.getDate();
+    const { follows, lookups, perDay } = PLANS[name];
     // It may have paused itself while there was nothing left.
-    ask(["d1", "execute", NAME, "--remote", ...LIVE, "--yes", "--command", "DELETE FROM switches WHERE value = 'off' AND until IS NOT NULL"], "Ending an earlier pause");
-    putOnline();
-    print(`Paid calls are ON, for ${PLANS[plan].text}. To stop them: node deploy.js paid off`);
+    writeSwitches({ paid: "on", plan: JSON.stringify({ name, follows, lookups, perDay, startDay }) }, "; DELETE FROM switches WHERE name IN ('pause', 'full')");
+    print(`Paid calls are ON, for ${PLANS[name].text}. Its month starts on day ${startDay}. To stop them: node deploy.js paid off`);
     return 0;
   }
+  if (command === "paid") throw new Stop("Paid calls on or off? node deploy.js paid on --plan NAME, or node deploy.js paid off");
   print(readFileSync(fileURLToPath(import.meta.url), "utf8").match(/^(\/\/.*\n)+/m)[0].replace(/^\/\/ ?/gm, ""));
   return 64;
 }

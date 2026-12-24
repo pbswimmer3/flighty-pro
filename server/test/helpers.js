@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { base64url, sha256, utf8 } from "../src/bytes.js";
 import { handle } from "../src/app.js";
 import { context } from "../src/worker.js";
-import { localD1 } from "../local/d1.js";
+import { allow, localD1 } from "../local/d1.js";
+import { MOST_QUERIES } from "../src/run.js";
 import { pretendDeviceCheck, pretendPush, pretendSource, pretendWebhook } from "../local/pretend.js";
 
 export const HOUR = 3_600_000, DAY = 24 * HOUR, MIN = 60_000;
@@ -13,21 +14,33 @@ export const NOW = Date.UTC(2027, 0, 12, 10, 0);
 export const FLIGHT = "11111111-2222-4333-8444-555555555555";
 export const WEBHOOK_SECRET = "made-up webhook secret";
 
-/** A whole server with a clock that can be moved. */
+/**
+ * A whole server with a clock that can be moved.
+ * @param env the Worker's settings, and what the owner allows it to spend
+ */
 export function world({ env = {}, flights = [], ...instead } = {}) {
   const w = { now: NOW, waiting: [], lines: [] };
+  const { PAID_CALLS: paid = "on", FOLLOWS_PER_MONTH: follows = 50, LOOKUPS_PER_MONTH: lookups = 50, LOOKUPS_PER_DAY: perDay = 50, BUDGET_DAY: startDay = 1,
+    PUBLIC_URL: address = "https://made-up.example" } = env;
   w.source = pretendSource(flights, { now: () => w.now });
   w.device = pretendDeviceCheck();
   w.push = pretendPush();
   w.ctx = context({
-    SESSION_SECRET: "x".repeat(40), FLIGHTBYTE_KEY: "made-up key", FLIGHTBYTE_WEBHOOK_SECRET: WEBHOOK_SECRET, PAID_CALLS: "on",
-    PUBLIC_URL: "https://made-up.example", LOOKUPS_PER_MONTH: "50", LOOKUPS_PER_DAY: "50", FOLLOWS_PER_MONTH: "50", ...env,
+    SESSION_SECRET: "x".repeat(40), FLIGHTBYTE_KEY: "made-up key", FLIGHTBYTE_WEBHOOK_SECRET: WEBHOOK_SECRET, ...env,
   }, {
     db: localD1(), now: () => w.now, fetch: (request) => w.source.fetch(request), deviceCheck: w.device, push: w.push,
-    later: (work) => w.waiting.push(work), sleep: () => new Promise((done) => setTimeout(done, 1)), log: undefined, ...instead,
+    later: (work) => w.waiting.push(work), sleep: (ms) => new Promise((done) => setTimeout(done, ms / 25)), log: undefined,
+    runs: [], ...instead,
   });
+  allow(w.ctx.db, { paid, address, plan: { name: "test", follows: Number(follows), lookups: Number(lookups), perDay: Number(perDay), startDay: Number(startDay) } });
   w.ctx.log = (event, fields) => w.lines.push([event, fields]);
-  w.settle = async () => { while (w.waiting.length) await w.waiting.shift(); };
+  // Every request and every run of the timer, in every test, has to stay within
+  // what Cloudflare may allow.
+  w.mostQueries = () => Math.max(0, ...w.ctx.runs.map((run) => run.asked));
+  w.settle = async () => {
+    while (w.waiting.length) await w.waiting.shift();
+    if (w.mostQueries() > MOST_QUERIES) throw new Error(`${w.mostQueries()} database queries in one run`);
+  };
   w.send = async (request) => {
     const response = await handle(request, w.ctx);
     await w.settle();

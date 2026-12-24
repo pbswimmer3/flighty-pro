@@ -2,7 +2,6 @@ import { APPLE_ROOT } from "./apple/jws.js";
 import { deviceCheck } from "./apple/devicecheck.js";
 import { applePush } from "./apple/push.js";
 import { appleTokens } from "./apple/token.js";
-import { deliver } from "./alerts.js";
 import { handle } from "./app.js";
 import { config } from "./config.js";
 import { logger } from "./log.js";
@@ -18,7 +17,7 @@ export function context(env, { db = env.DB, fetch = globalThis.fetch.bind(global
   if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) throw new Error("SESSION_SECRET is missing or too short");
   const cfg = config(env);
   const shared = { db, now, teamID: env.APPLE_TEAM_ID };
-  const ctx = {
+  return {
     cfg, db, fetch, now, log, later, fetchesLeft,
     secrets: { session: env.SESSION_SECRET, check: env.CHECK_SECRET },
     appleRoot: APPLE_ROOT,
@@ -30,8 +29,6 @@ export function context(env, { db = env.DB, fetch = globalThis.fetch.bind(global
     push: applePush({ token: appleTokens({ ...shared, keyID: env.APNS_KEY_ID, key: env.APNS_KEY }), topic: cfg.bundleID, fetch }),
     ...instead,
   };
-  ctx.deliver = () => deliver(ctx);
-  return ctx;
 }
 
 /** For one request, or one run of the timer. */
@@ -51,5 +48,5 @@ export default {
     execution.waitUntil(work);
     return work;
   },
-  scheduled: (event, env, execution) => execution.waitUntil(tick(begin(env, execution))),
+  scheduled: (event, env, execution) => execution.waitUntil(tick(begin(env, execution), event.cron)),
 };

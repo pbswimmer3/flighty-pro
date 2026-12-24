@@ -1,11 +1,15 @@
 import { improve, store } from "./flights.js";
-import { follow, lookup, parseDay, parseNumber, status, unfollow, drop } from "./follows.js";
+import { follow, lookup, parseDay, parseNumber, status, unfollow, dropAll } from "./follows.js";
 import { json, readJSON, Refusal, refusal } from "./http.js";
-import { alone, person, readAppleNotice, startSession } from "./people.js";
+import { alone } from "./lock.js";
+import { person, readAppleNotice, startSession } from "./people.js";
 import { check } from "./check.js";
+import { oneRun } from "./run.js";
+import { money } from "./usage.js";
 
 /** Everything the server does, given its database, sources and clock. */
-export async function handle(request, ctx) {
+export async function handle(request, server) {
+  const ctx = oneRun(server);
   const started = ctx.now();
   const { pathname, searchParams } = new URL(request.url);
   const [route, response] = await answer(request, ctx, pathname, searchParams);
@@ -20,7 +24,10 @@ async function answer(request, ctx, path, query) {
   const is = (wanted, name) => method === wanted && ((route = name), true);
   try {
     let match;
-    if (path === "/v1/health" && is("GET", "health")) return [route, json(200, { ok: true })];
+    if (path === "/v1/health" && is("GET", "health")) {
+      // `paid off` asks here whether it worked, so it needs no key.
+      return [route, json(200, { ok: true, paidCalls: (await money(ctx)).isAllowed })];
+    }
 
     if ((match = path.match(/^\/flights\/number\/([^/]{2,12})\/([^/]{1,12})$/)) && is("GET", "lookup")) {
       const who = await person(ctx, request);
@@ -42,7 +49,7 @@ async function answer(request, ctx, path, query) {
     }
     if (path === "/v1/me" && is("DELETE", "forget")) {
       const who = await person(ctx, request);
-      await alone(ctx, who, () => forgetPerson(ctx, who));
+      await alone(ctx, who.key, () => forgetPerson(ctx, who));
       return [route, json(204, null)];
     }
     if (path === "/v1/check" && is("POST", "check")) return [route, json(200, await check(ctx, request))];
@@ -76,14 +83,17 @@ async function setPush(ctx, who, { token, env, off, is24h }) {
   return Boolean(token) && ctx.push.isReady;
 }
 
-/** Deletes all there is about one copy of the app. Apple's two bits stay with Apple. */
+/**
+ * Deletes all there is about one copy of the app. Apple's two bits stay with
+ * Apple, and a subscription's count of flights stays until its month is over:
+ * otherwise deleting would be a way to get more of either.
+ */
 async function forgetPerson(ctx, who) {
-  const { results } = await ctx.db.prepare("SELECT * FROM follows WHERE install = ?").bind(who.id).all();
-  for (const made of results) await drop(ctx, made);
+  await dropAll(ctx, (await ctx.db.prepare("SELECT * FROM follows WHERE install = ?").bind(who.id).all()).results);
   await ctx.db.batch([
     ctx.db.prepare("DELETE FROM outbox WHERE install = ?").bind(who.id),
     ctx.db.prepare("DELETE FROM usage WHERE who = ?").bind(`i ${who.id}`),
-    ctx.db.prepare("DELETE FROM taken WHERE install = ?").bind(who.id),
+    ctx.db.prepare("DELETE FROM taken WHERE who = ?").bind(`i ${who.id}`),
     ctx.db.prepare("DELETE FROM installs WHERE id = ?").bind(who.id),
   ]);
 }
@@ -92,10 +102,15 @@ async function flightWebhook(ctx, request) {
   const raw = new Uint8Array(await request.arrayBuffer());
   const news = ctx.paid?.isReady ? await ctx.paid.readWebhook(request.headers, raw, ctx.now()) : null;
   if (!news) return json(401, { error: { code: "bad_signature" } });
-  const seen = await ctx.db.prepare("SELECT 1 FROM events WHERE id = ?").bind(news.eventID).first();
-  const row = await ctx.db.prepare("SELECT leg FROM flights WHERE upstream_id = ?").bind(news.followID).first();
+  // A follow whose answer was lost is known by its flight: this says that it exists.
+  const row = await ctx.db.prepare(
+    `SELECT leg, upstream_id, EXISTS (SELECT 1 FROM events WHERE id = ?1) AS seen FROM flights
+     WHERE upstream_id = ?2 OR (leg = ?3 AND upstream_state = 'asked') ORDER BY upstream_id = ?2 DESC LIMIT 1`).bind(news.eventID, news.followID, news.snapshot?.leg ?? "").first();
   // Neither is a fault, and an error would only bring it back again.
-  if (seen || !row) return json(200, { ok: true });
+  if (!row || row.seen) return json(200, { ok: true });
+  if (row.upstream_id !== news.followID) {
+    await ctx.db.prepare("UPDATE flights SET upstream_state = 'on', upstream_id = ?, start_at = 0, start_failures = 0 WHERE leg = ? AND upstream_state = 'asked'").bind(news.followID, row.leg).run();
+  }
   const upstream = news.isLast ? "done" : news.isStopped ? "paused" : null;
   if (news.snapshot) {
     // The leg keeps the name people followed it under, wherever it ends up.

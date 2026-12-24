@@ -18,6 +18,8 @@ export function localD1(path = ":memory:") {
   const runNow = (sql, values) => ({ meta: { changes: Number(db.prepare(sql).run(...values).changes) } });
   return {
     prepare,
+    /** For the stand-in of Cloudflare's own tool. */
+    query: (sql) => db.prepare(sql).all(),
     /** D1 runs a batch as one transaction. */
     async batch(statements) {
       db.exec("BEGIN");
@@ -31,4 +33,11 @@ export function localD1(path = ":memory:") {
       }
     },
   };
+}
+
+/** What `node deploy.js paid on` and `off` write into the real database. */
+export function allow(db, { plan, ...switches }) {
+  for (const [name, value] of Object.entries({ ...switches, ...(plan && { plan: JSON.stringify(plan) }) })) {
+    db.prepare("INSERT INTO switches (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value").bind(name, value).run();
+  }
 }

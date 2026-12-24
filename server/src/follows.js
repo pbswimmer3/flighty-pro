@@ -1,10 +1,12 @@
 import { randomID } from "./bytes.js";
-import { DAY, KEEP_AFTER, LIVE_LEAD, STUCK } from "./config.js";
-import { current, isInReach, legRow, search, sourceFailed } from "./flights.js";
+import { DAY, HOUR, LIVE_LEAD, MINUTE, STUCK } from "./config.js";
+import { backOff, current, isInReach, legRow, search, sourceFailed } from "./flights.js";
 import { Refusal } from "./http.js";
-import { alone, freeLeft, giveBackFree, takeFree } from "./people.js";
+import { alone } from "./lock.js";
+import { freeLeft, givingBackTaken, takeFree, takeFromMonth } from "./people.js";
 import { answer, legID } from "./snapshot.js";
-import { dayPeriod, giveBack, giveBackFollow, paidIsOn, serviceState, takeFollow, takeFromPerson } from "./usage.js";
+import { SourceError } from "./sources/index.js";
+import { dayPeriod, giveBack, givingBack, money, serviceState, take, takeFromPerson } from "./usage.js";
 
 const UUID = /^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i;
 const AIRPORT = /^[A-Z]{3}$/;
@@ -32,7 +34,7 @@ export async function follow(ctx, who, body) {
   const [from, to] = [body.from, body.to];
   if (!AIRPORT.test(from) || !AIRPORT.test(to) || !UUID.test(body.flight ?? "")) throw new Refusal(400, "bad_request");
   const leg = legID(code, number, day, from, to);
-  return alone(ctx, who, () => followLeg(ctx, who, body, { code, number, day, from, to, leg }));
+  return alone(ctx, who.key, () => followLeg(ctx, who, body, { code, number, day, from, to, leg }));
 }
 
 async function followLeg(ctx, who, body, { code, number, day, from, to, leg }) {
@@ -43,12 +45,14 @@ async function followLeg(ctx, who, body, { code, number, day, from, to, leg }) {
     return describe(ctx, already);
   }
   // One the source already follows for someone costs nothing more.
-  if ((await serviceState(ctx)) !== "working" && !["on", "paused"].includes((await legRow(ctx, leg))?.upstream_state)) {
-    throw new Refusal(503, (await paidIsOn(ctx)) ? "budget_used" : "paused");
+  const now = await money(ctx);
+  if ((await serviceState(ctx, now)) !== "working" && !["asked", "on", "paused"].includes((await legRow(ctx, leg))?.upstream_state)) {
+    throw new Refusal(503, now.isOn ? "budget_used" : "paused");
   }
   // The same flight on two iPhones of one subscriber is one flight.
-  const mine = who.isBuyer ? ["IN (SELECT id FROM installs WHERE buyer = ?)", who.buyer.id] : ["= ?", who.id];
-  const { open, has } = await ctx.db.prepare(`SELECT COUNT(DISTINCT leg) AS open, MAX(leg = ?) AS has FROM follows WHERE install ${mine[0]}`).bind(leg, mine[1]).first();
+  const { open, has, taken } = await ctx.db.prepare(
+    `SELECT COUNT(DISTINCT leg) AS open, MAX(leg = ?2) AS has, EXISTS (SELECT 1 FROM taken WHERE who = ?1 AND leg = ?2) AS taken FROM follows WHERE who = ?1`)
+    .bind(who.key, leg).first();
   if (!has && open >= ctx.cfg.openFollows) throw new Refusal(429, "too_many");
 
   if (isInReach(day, ctx.now())) {
@@ -61,20 +65,19 @@ async function followLeg(ctx, who, body, { code, number, day, from, to, leg }) {
     // ones: on that day, wherever the airport is, and no longer than any flight.
     if (Math.abs(departs - Date.parse(`${day}T12:00:00Z`)) > 1.1 * DAY || arrives - departs > DAY) throw new Refusal(404, "not_found");
     await ctx.db.prepare("INSERT OR IGNORE INTO flights (leg, designator, day, departs_at, ends_at) VALUES (?, ?, ?, ?, ?)")
-      .bind(leg, `${code}${number}`, day, departs, arrives + KEEP_AFTER).run();
+      .bind(leg, `${code}${number}`, day, departs, arrives + 2 * HOUR).run();
   }
 
   if (!has) await takeFromPerson(ctx, who.key, "follow", ctx.cfg.followsPerPerson);
-  const made = { id: randomID(), install: who.id, leg, kind: who.isBuyer ? "paid" : "free" };
+  const made = { id: randomID(), install: who.id, who: who.key, leg, kind: who.isBuyer ? "paid" : "free" };
   try {
-    if (!who.isBuyer) await takeFree(ctx, who, leg, body.device);
-    await ctx.db.prepare("INSERT INTO follows (id, install, leg, flight, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(made.id, who.id, leg, body.flight, made.kind, ctx.now()).run();
+    if (!taken) await (who.isBuyer ? takeFromMonth(ctx, who, leg, day) : takeFree(ctx, who, leg, body.device));
+    await ctx.db.prepare("INSERT INTO follows (id, install, who, leg, flight, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(made.id, who.id, who.key, leg, body.flight, made.kind, ctx.now()).run();
     await start(ctx, leg);
   } catch (error) {
     // Nothing was delivered, so nothing is charged.
-    await drop(ctx, made);
-    if (made.kind === "free") await giveBackIfNew(ctx, made);
+    await dropAll(ctx, [made]);
     if (!has) await giveBack(ctx.db, who.key, dayPeriod(ctx.now()), "follow");
     throw error;
   }
@@ -97,36 +100,72 @@ async function describe(ctx, made) {
 /**
  * Asks the source to tell us about this leg: once, however many people follow
  * it. One that was paused, because everyone had left, goes on at no cost.
+ *
+ * It is counted, and that it was asked for is written down, before the request
+ * goes out. Only a clear no takes the count back. If no answer comes, the
+ * follow may exist: it stays counted, and next time the source's list is read
+ * before anything is asked for again. The people following the flight notice
+ * nothing, because the server looks for itself until it knows.
  */
 export async function start(ctx, leg) {
   const row = await legRow(ctx, leg);
   const now = ctx.now();
   if (!row?.data || row.departs_at > now + LIVE_LEAD || row.ends_at < now) return;
   const was = row.upstream_state;
-  if (was !== "none" && was !== "paused" && !(was === "starting" && row.upstream_at < now - STUCK)) return;
+  const isStuck = (was === "starting" || was === "asked") && row.upstream_at < now - STUCK;
+  if (was !== "none" && was !== "paused" && !isStuck) return;
+  const allowed = await money(ctx);
   // Without an address to be told at, looking now and then has to do.
-  if (!ctx.cfg.publicURL) return;
-  const become = (state, id = row.upstream_id) =>
-    ctx.db.prepare("UPDATE flights SET upstream_state = ?, upstream_id = ? WHERE leg = ?").bind(state, id, leg).run();
-  const mine = await ctx.db.prepare("UPDATE flights SET upstream_state = 'starting', upstream_at = ? WHERE leg = ? AND upstream_state = ? AND upstream_at = ?")
-    .bind(now, leg, was, row.upstream_at).run();
+  if (!allowed.address) return;
+  const isMade = was === "paused" || (was === "starting" && row.upstream_id);
+  if (!allowed.isOn) {
+    if (isMade || was === "asked") return;
+    throw new Refusal(503, "paused");
+  }
+  const mine = await ctx.db.prepare("UPDATE flights SET upstream_state = ?, upstream_at = ? WHERE leg = ? AND upstream_state = ? AND upstream_at = ?")
+    .bind(was === "asked" ? "asked" : "starting", now, leg, was, row.upstream_at).run();
   if (!mine.meta.changes) return;
 
-  if (was === "paused") return become(await resume(ctx, row.upstream_id));
-  if (!(await paidIsOn(ctx))) { await become("none"); throw new Refusal(503, "paused"); }
-  if (!(await takeFollow(ctx))) { await become("none"); throw new Refusal(503, "budget_used"); }
+  const later = [now + backOff(row.start_failures, 10 * MINUTE, 6 * HOUR), row.start_failures + 1];
+  const become = (state, id, [startAt, failures] = [0, 0]) => ctx.db.prepare(
+    "UPDATE flights SET upstream_state = ?, upstream_id = ?, start_at = ?, start_failures = ? WHERE leg = ?").bind(state, id, startAt, failures, leg);
+
+  if (isMade) {
+    const state = await resume(ctx, row.upstream_id);
+    return void await become(state, state === "none" ? null : row.upstream_id, state === "paused" ? later : undefined).run();
+  }
+  const [snapshot, hook] = [JSON.parse(row.data), `${allowed.address}/v1/webhooks/flights`];
+  let isCountedNow = false;
   try {
-    await become("on", await ctx.paid.follow(JSON.parse(row.data), `${ctx.cfg.publicURL}/v1/webhooks/flights`));
+    let id = was === "asked" ? await ctx.paid.find(snapshot, hook) : null;
+    if (!id) {
+      if (was !== "asked") {
+        if (allowed.isFull || !(await take(ctx.db, "all", allowed.month, "follow", allowed.plan.follows))) {
+          await become("none", null).run();
+          throw new Refusal(503, "budget_used");
+        }
+        isCountedNow = true;
+        await ctx.db.prepare("UPDATE flights SET upstream_state = 'asked' WHERE leg = ?").bind(leg).run();
+      }
+      id = await ctx.paid.follow(snapshot, hook);
+    }
+    await become("on", id).run();
   } catch (error) {
-    await giveBackFollow(ctx);
-    await become("none");
+    if (!(error instanceof SourceError)) throw error;
+    if (!error.isRefusal) {
+      ctx.log("follow_unsure", { source: ctx.paid.name, reason: error.reason, status: error.status });
+      // Unless a message about it arrived meanwhile, which says that it exists.
+      await ctx.db.prepare("UPDATE flights SET start_at = ?, start_failures = ? WHERE leg = ? AND upstream_state = 'asked'").bind(...later, leg).run();
+      return;
+    }
+    // An earlier try without an answer keeps its count: too many is the safe side.
+    await ctx.db.batch([become("none", null, later), ...(isCountedNow ? [givingBack(ctx.db, "all", allowed.month, "follow")] : [])]);
     await sourceFailed(ctx, error);
   }
 }
 
 /** Never a reason to turn anyone away: until it works, looking has to do. */
 async function resume(ctx, id) {
-  if (!(await paidIsOn(ctx))) return "paused";
   try {
     // One it has never heard of begins again from the start.
     return (await ctx.paid.resume(id)) === undefined ? "none" : "on";
@@ -137,37 +176,48 @@ async function resume(ctx, id) {
 }
 
 export async function unfollow(ctx, who, id) {
-  await alone(ctx, who, async () => {
+  await alone(ctx, who.key, async () => {
     const made = await ctx.db.prepare("SELECT * FROM follows WHERE id = ? AND install = ?").bind(id, who.id).first();
-    if (made) await drop(ctx, made);
+    if (made) await dropAll(ctx, [made]);
   });
 }
 
-/** A free flight counted a moment ago, for a leg that never got going. */
-async function giveBackIfNew(ctx, made) {
-  if ((await legRow(ctx, made.leg))?.upstream_state === "none") await giveBackFree(ctx, made.install, made.leg);
-}
-
-/** Ends one person's follow, and pauses the source's when nobody else is on it. */
-export async function drop(ctx, made) {
-  const gone = await ctx.db.prepare("DELETE FROM follows WHERE id = ?").bind(made.id).run();
-  if (!gone.meta.changes) return;
-  const row = await legRow(ctx, made.leg);
-  if (made.kind === "free" && (!row || row.upstream_state === "none")) await giveBackFree(ctx, made.install, made.leg);
-  // Paid for already, so it's kept for whoever comes next, without messages
-  // nobody wants meanwhile.
-  const quiet = await ctx.db.prepare("UPDATE flights SET upstream_state = 'paused' WHERE leg = ? AND upstream_state = 'on' AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.leg = flights.leg)").bind(made.leg).run();
-  if (quiet.meta.changes && (await paidIsOn(ctx))) ctx.later(ctx.paid.pause(row.upstream_id).catch(() => {}));
+/**
+ * Ends these follows, and pauses the source's where nobody else is on it. What
+ * never got going is given back: the free flight, or the place in the month.
+ */
+export async function dropAll(ctx, follows) {
+  if (!follows.length) return;
+  const among = (rows) => JSON.stringify(rows.map((row) => row.leg));
+  const ids = async (state, rows) => (await ctx.db.prepare("SELECT leg, upstream_id FROM flights WHERE upstream_state = ? AND leg IN (SELECT value FROM json_each(?))").bind(state, among(rows)).all()).results;
+  const running = await ids("on", follows);
+  await ctx.db.batch([
+    ...follows.map((one) => ctx.db.prepare("DELETE FROM follows WHERE id = ?").bind(one.id)),
+    ...follows.flatMap((one) => givingBackTaken(ctx.db, one)),
+    // Paid for already, so it's kept for whoever comes next, without messages
+    // nobody wants meanwhile.
+    ctx.db.prepare(`UPDATE flights SET upstream_state = 'paused' WHERE upstream_state = 'on' AND leg IN (SELECT value FROM json_each(?))
+      AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.leg = flights.leg)`).bind(among(follows)),
+  ]);
+  const quiet = running.length ? await ids("paused", running) : [];
+  if (quiet.length && (await money(ctx)).isOn) for (const { upstream_id: id } of quiet) ctx.later(ctx.paid.pause(id).catch(() => {}));
 }
 
 /** GET /v1/status: everything the app's own screens say about this service. */
 export async function status(ctx, who) {
   const { results } = await ctx.db.prepare(
     "SELECT f.id, f.flight, f.kind, d.data IS NOT NULL AS found FROM follows f LEFT JOIN flights d ON d.leg = f.leg WHERE f.install = ?").bind(who.id).all();
+  const { results: months } = await ctx.db.prepare("SELECT period, used FROM usage WHERE who = ? AND kind = 'flight'").bind(who.key).all();
   return {
     service: await serviceState(ctx),
     free: { limit: ctx.cfg.freeFlights, left: freeLeft(ctx, who.install) },
-    subscription: who.buyer ? { active: who.isBuyer, until: new Date(who.buyer.expires_at).toISOString() } : null,
+    // Shown before anyone buys it, too.
+    plan: { flightsPerMonth: ctx.cfg.flightsPerBuyer },
+    subscription: who.buyer ? {
+      active: who.isBuyer, until: new Date(who.buyer.expires_at).toISOString(),
+      // Live flights so far, by the month they leave in.
+      months: Object.fromEntries(months.map((row) => [row.period, row.used])),
+    } : null,
     follows: results.map((row) => ({ id: row.id, flight: row.flight, kind: row.kind, state: row.found ? "live" : "waiting" })),
   };
 }
@@ -179,6 +229,7 @@ export async function lookup(ctx, who, asked, { from, to }) {
     const mine = await ctx.db.prepare("SELECT 1 FROM follows WHERE install = ? AND leg = ?").bind(who.id, leg).first();
     const snapshot = mine && await current(ctx, leg);
     if (snapshot) return [answer(snapshot, { live: true })];
+    asked = { ...asked, from };
   }
   const found = await search(ctx, asked, () => chargeSearch(ctx, who));
   if (!found.length) throw new Refusal(404, "not_found");

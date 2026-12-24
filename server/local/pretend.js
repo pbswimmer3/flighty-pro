@@ -40,7 +40,9 @@ export function pretendFlight({ code = "BA", number = "117", from = "LHR", to = 
 /** api.flightbyte.dev, answering from `flights`. Remembers what it was asked. */
 export function pretendSource(flights = [], { now = Date.now } = {}) {
   // `follows` are the ones paid for; `running` leaves out those that are paused.
-  const me = { flights, lookups: 0, follows: new Map(), refuse: null, followsLeft: Infinity, losesAnswers: false, keys: new Set(), hosts: new Set(),
+  const me = { flights, lookups: 0, follows: new Map(), refuse: null, followsLeft: Infinity, losesAnswers: false,
+    // For the worst cases: a follow refused by itself, a source that forgets the key that makes asking twice safe.
+    refusesFollows: null, forgetsKeys: false, asked: 0, keys: new Set(), hosts: new Set(),
     get running() { return [...this.follows.values()].filter((f) => !f.isPaused).length; } };
   me.fetch = async (request) => {
     const url = new URL(request.url);
@@ -59,11 +61,14 @@ export function pretendSource(flights = [], { now = Date.now } = {}) {
       return say(200, { id: named });
     }
     if (request.method === "POST") {
+      me.asked += 1;
+      if (me.refusesFollows) return say(me.refusesFollows, { statusCode: me.refusesFollows, message: "SECRET upstream text" });
       const key = request.headers.get("idempotency-key");
-      const again = [...me.follows].find(([, f]) => f.key === key);
+      const again = !me.forgetsKeys && [...me.follows].find(([, f]) => f.key === key);
       if (again) return say(200, { id: again[0], status: "active" });
       if (me.follows.size >= me.followsLeft) return say(402, { statusCode: 402, code: "watched_flight_limit", message: "SECRET upstream text" });
       const id = `sub_${me.follows.size + 1}`;
+      // It was made, and then nobody hears of it.
       me.follows.set(id, { ...(await request.json()), key, isPaused: false });
       if (me.losesAnswers) throw new TypeError("no connection");
       return say(201, { id, status: "active" });

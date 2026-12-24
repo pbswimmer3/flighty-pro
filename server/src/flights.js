@@ -1,14 +1,15 @@
 import { DAY, HOUR, MINUTE } from "./config.js";
 import { Refusal } from "./http.js";
-import { queueAlerts } from "./alerts.js";
+import { alertsFor } from "./alerts.js";
+import { randomID } from "./bytes.js";
 import { changesBetween } from "./changes.js";
-import { arrival, departure, endsAt, goodFor } from "./snapshot.js";
+import { arrival, departure, endsAt, goodFor, isOver } from "./snapshot.js";
 import { pause, takeLookup } from "./usage.js";
 
 // The shared cache. Everyone asking about a leg gets the same copy, and only
 // one of them causes a lookup.
 
-const searchID = ({ code, number, day }) => `${code}${number}:${day}`;
+const searchID = ({ code, number, day, from }) => `${code}${number}:${day}${from ? `@${from}` : ""}`;
 
 const parse = (row) => (row?.data ? JSON.parse(row.data) : null);
 export const legRow = (ctx, leg) => ctx.db.prepare("SELECT * FROM flights WHERE leg = ?").bind(leg).first();
@@ -19,38 +20,59 @@ export function isInReach(day, now) {
   return days > -4 && days < 3.6;
 }
 
+/** Twice as long after each failure in a row. */
+export const backOff = (failures, first, most) => Math.min(first * 2 ** Math.min(failures, 20), most);
+
 /**
- * Every leg a number flies on a day. The schedule hardly moves, so this may be
- * hours old; `current` is for the people following a leg.
+ * Every leg a number flies on a day, or those from one airport. The schedule
+ * hardly moves, so this may be hours old; `current` is for the people
+ * following a leg.
  * @param charge called just before a lookup is made on this person's behalf
  */
 export async function search(ctx, asked, charge = async () => {}) {
   if (!isInReach(asked.day, ctx.now())) throw new Refusal(404, "out_of_reach");
-  const id = searchID(asked);
-  const known = await ctx.db.prepare("SELECT legs, good_until FROM searches WHERE id = ?").bind(id).first();
-  if (known?.legs && known.good_until > ctx.now()) return legs(ctx, known.legs);
+  const remembered = await recall(ctx, asked);
+  if (remembered) return remembered;
 
   await charge();
+  const id = searchID(asked);
   return turn(ctx, id, async () => {
     const found = await ask(ctx, asked);
     // One number, several legs: the others are named but not described.
-    for (const from of found.others.slice(0, 3)) found.legs.push(...(await ask(ctx, { ...asked, from })).legs);
+    if (!asked.from) for (const from of found.others.slice(0, 3)) found.legs.push(...(await ask(ctx, { ...asked, from })).legs);
     for (const snapshot of found.legs) await store(ctx, await improve(ctx, snapshot));
     const goodUntil = ctx.now() + (found.legs.length ? 6 * HOUR : 30 * MINUTE);
-    const names = JSON.stringify(found.legs.map((leg) => leg.leg));
-    await ctx.db.prepare("UPDATE searches SET legs = ?, good_until = ? WHERE id = ?").bind(names, goodUntil, id).run();
-    return legs(ctx, names);
-  }, async () => (known?.legs ? legs(ctx, known.legs) : null));
+    await ctx.db.prepare("UPDATE searches SET legs = ?, good_until = ? WHERE id = ?").bind(JSON.stringify(found.legs.map((leg) => leg.leg)), goodUntil, id).run();
+    return (await recall(ctx, asked)) ?? [];
+  }, async () => {
+    // What someone else was told a moment ago, or an older answer.
+    const known = (await recall(ctx, asked)) ?? await describeKnown(ctx, asked);
+    return known.length ? known : null;
+  });
 }
 
-async function legs(ctx, names) {
-  const found = [];
-  for (const leg of JSON.parse(names)) {
-    const snapshot = parse(await legRow(ctx, leg));
-    if (snapshot) found.push(snapshot);
-  }
-  return found;
+/**
+ * What an earlier question already answered: the legs, none, or `null` if it
+ * has to be asked. An answer for the whole number is good for one airport too,
+ * but one airport's says nothing about the others: it may have been a typo.
+ */
+async function recall(ctx, asked) {
+  const { from, ...whole } = asked;
+  const { results } = await ctx.db.prepare("SELECT id, legs FROM searches WHERE id IN (?, ?) AND legs IS NOT NULL AND good_until > ?")
+    .bind(searchID(whole), searchID(asked), ctx.now()).all();
+  if (!results.length) return null;
+  const names = [...new Set(results.flatMap((row) => JSON.parse(row.legs)))];
+  const found = names.length ? onlyFrom(from, await all(ctx, "leg IN (SELECT value FROM json_each(?))", JSON.stringify(names))) : [];
+  if (found.length) return found;
+  const isAnswered = results.some((row) => row.legs === "[]" || row.id === searchID(asked));
+  return isAnswered ? describeKnown(ctx, asked) : null;
 }
+
+/** A flight the source once described is real. An empty answer doesn't undo that. */
+const describeKnown = async (ctx, { code, number, day, from }) => onlyFrom(from, await all(ctx, "designator = ? AND day = ?", `${code}${number}`, day));
+
+const onlyFrom = (airport, legs) => (airport ? legs.filter((leg) => leg.from.iata === airport) : legs);
+const all = async (ctx, which, ...values) => (await ctx.db.prepare(`SELECT data FROM flights WHERE ${which} AND data IS NOT NULL ORDER BY departs_at`).bind(...values).all()).results.map(parse);
 
 /** The latest about one leg someone follows, asking again only when it is due. */
 export async function current(ctx, leg) {
@@ -63,6 +85,8 @@ export async function current(ctx, leg) {
   // The free board first: it may be all that is left when the budget is used.
   const better = await improve(ctx, known);
   try {
+    // It failed a moment ago. Asking every time would use up everyone's lookups.
+    if (row.look_failures && row.look_at > ctx.now()) throw new Refusal(503, "source_down");
     return await turn(ctx, `leg ${leg}`, async () => {
       const found = await ask(ctx, { code: known.code, number: known.number, day: known.day, from: known.from.iata });
       const fresh = found.legs.find((other) => other.to.iata === known.to.iata) ?? found.legs[0];
@@ -75,10 +99,13 @@ export async function current(ctx, leg) {
         await ctx.db.prepare("UPDATE flights SET upstream_state = 'paused' WHERE leg = ? AND upstream_state = 'on'").bind(leg).run();
       }
       return store(ctx, news);
-    }, async () => better);
+    }, async () => parse(await legRow(ctx, leg)) ?? better);
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     if (better !== known && JSON.stringify(better) !== row.data) await store(ctx, better);
+    if (error.code === "source_down" && !(row.look_failures && row.look_at > ctx.now())) {
+      await ctx.db.prepare("UPDATE flights SET look_at = ?, look_failures = look_failures + 1 WHERE leg = ?").bind(ctx.now() + backOff(row.look_failures, 5 * MINUTE, HOUR), leg).run();
+    }
     // Old news about a flight that is moving is worse than none: the phone
     // can follow the aircraft itself.
     if (ctx.now() - row.checked_at > staleAfter(known, ctx.now())) throw error;
@@ -100,8 +127,8 @@ async function ask(ctx, asked) {
 
 export async function sourceFailed(ctx, error) {
   ctx.log("source_failed", { source: ctx.paid?.name, reason: error.reason ?? "bug", status: error.status });
-  if (error.pause) await pause(ctx, "paid", error.pause);
-  if (error.full) await pause(ctx, "follows", error.full);
+  if (error.pause) await pause(ctx, "pause", error.pause);
+  if (error.full) await pause(ctx, "full", error.full);
   throw new Refusal(503, error.full ? "budget_used" : error.pause ? "paused" : "source_down");
 }
 
@@ -111,26 +138,26 @@ export async function improve(ctx, snapshot) {
   return better;
 }
 
-/** Runs `work` for one caller at a time. The rest wait for its answer. */
-async function turn(ctx, id, work, otherwise) {
+/** Growing, because each look is a question to the database. 12 seconds in all. */
+const LOOKS = [200, 400, 800, 1_600, 2_000, 2_300, 2_300, 2_300];
+
+/** Runs `work` for one caller at a time. The rest wait, and then read what it found. */
+async function turn(ctx, id, work, afterwards) {
   const now = ctx.now();
   const mine = await ctx.db.prepare(
     `INSERT INTO searches (id, busy_until) VALUES (?, ?)
-     ON CONFLICT (id) DO UPDATE SET busy_until = excluded.busy_until WHERE busy_until <= ?`).bind(id, now + 25_000, now).run();
+     ON CONFLICT (id) DO UPDATE SET busy_until = excluded.busy_until WHERE busy_until <= ?`).bind(id, now + 40_000, now).run();
   if (mine.meta.changes) {
     try { return await work(); }
     finally { await ctx.db.prepare("UPDATE searches SET busy_until = 0 WHERE id = ?").bind(id).run(); }
   }
-  for (let i = 0; i < 20; i++) {
-    await ctx.sleep(300);
-    const row = await ctx.db.prepare("SELECT legs, good_until, busy_until FROM searches WHERE id = ?").bind(id).first();
-    if (row?.busy_until > ctx.now()) continue;
-    if (row?.legs && row.good_until > ctx.now()) return legs(ctx, row.legs);
-    if (id.startsWith("leg ")) { const fresh = parse(await legRow(ctx, id.slice(4))); if (fresh) return fresh; }
-    break;
+  for (const wait of LOOKS) {
+    await ctx.sleep(wait);
+    const row = await ctx.db.prepare("SELECT busy_until FROM searches WHERE id = ?").bind(id).first();
+    if (!(row?.busy_until > ctx.now())) break;
   }
-  const fallback = await otherwise();
-  if (fallback) return fallback;
+  const found = await afterwards();
+  if (found) return found;
   throw new Refusal(503, "source_down");
 }
 
@@ -139,26 +166,47 @@ async function turn(ctx, id, work, otherwise) {
  * @param eventID the webhook it came in, so a repeat changes nothing
  * @param upstream what became of the source's follow, if the message says so
  */
-export async function store(ctx, snapshot, { eventID, upstream } = {}) {
-  const now = ctx.now();
-  const row = await legRow(ctx, snapshot.leg);
-  const old = parse(row);
-  // Webhooks can overtake each other.
-  const isNews = !old || snapshot.toldAt >= old.toldAt;
-  const kept = isNews ? snapshot : old;
-
-  const statements = [];
-  if (eventID) statements.push(ctx.db.prepare("INSERT INTO events (id, seen_at) VALUES (?, ?)").bind(eventID, now));
-  statements.push(ctx.db.prepare(
-    `INSERT INTO flights (leg, designator, day, data, told_at, checked_at, departs_at, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (leg) DO UPDATE SET data = excluded.data, told_at = excluded.told_at, checked_at = excluded.checked_at,
-       departs_at = excluded.departs_at, ends_at = excluded.ends_at, upstream_state = COALESCE(?, upstream_state)`)
-    .bind(kept.leg, `${kept.code}${kept.number}`, kept.day, JSON.stringify(kept), kept.toldAt, now, departure(kept), endsAt(kept), upstream ?? null));
-  const alerts = old && isNews ? await queueAlerts(ctx, old, snapshot, eventID ?? `${snapshot.leg} ${now}`) : [];
-  // All or nothing: an event is only "seen" once its alerts are written down.
-  await ctx.db.batch([...statements, ...alerts]);
-  if (alerts.length) ctx.later(ctx.deliver());
-  return kept;
+export async function store(ctx, snapshot, { eventID, upstream = null } = {}) {
+  const { leg } = snapshot;
+  // Two messages can arrive at the same moment. Whoever finds that the flight
+  // has changed since it was read, reads it again: then the older one can't
+  // stay, and nothing is announced twice.
+  for (let i = 0; i < 6; i++) {
+    const now = ctx.now();
+    const row = await legRow(ctx, leg);
+    const old = parse(row);
+    if (old && snapshot.toldAt < old.toldAt) {
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE flights SET checked_at = ?, upstream_state = COALESCE(?, upstream_state) WHERE leg = ?").bind(now, upstream, leg),
+        ...(eventID ? [ctx.db.prepare("INSERT OR IGNORE INTO events (id, seen_at) VALUES (?, ?)").bind(eventID, now)] : []),
+      ]);
+      return old;
+    }
+    const version = randomID();
+    const alerts = old ? await alertsFor(ctx, old, snapshot, eventID ?? `${leg} ${now}`) : [];
+    // All or nothing: an event is only "seen" once its alerts are written down,
+    // and neither happens unless the first statement did.
+    const isOurs = "EXISTS (SELECT 1 FROM flights WHERE leg = ? AND version = ?)";
+    const [saved] = await ctx.db.batch([
+      ctx.db.prepare(
+        `INSERT INTO flights (leg, designator, day, data, version, told_at, checked_at, look_at, departs_at, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (leg) DO UPDATE SET data = excluded.data, version = excluded.version, told_at = excluded.told_at, checked_at = excluded.checked_at,
+           look_at = excluded.look_at, look_failures = 0, departs_at = excluded.departs_at, ends_at = excluded.ends_at,
+           upstream_state = COALESCE(?, upstream_state) WHERE version = ?`)
+        .bind(leg, `${snapshot.code}${snapshot.number}`, snapshot.day, JSON.stringify(snapshot), version, snapshot.toldAt, now,
+          // Nothing more to look for, so it doesn't keep the timer from the others.
+          isOver(snapshot) ? endsAt(snapshot) : 0, departure(snapshot), endsAt(snapshot), upstream, row?.version ?? ""),
+      ...(eventID ? [ctx.db.prepare(`INSERT OR IGNORE INTO events (id, seen_at) SELECT ?, ? WHERE ${isOurs}`).bind(eventID, now, leg, version)] : []),
+      ...(alerts.length ? [ctx.db.prepare(
+        `INSERT OR IGNORE INTO outbox (id, install, message, created_at)
+         SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), ? FROM json_each(?) WHERE ${isOurs}`)
+        .bind(now, JSON.stringify(alerts), leg, version)] : []),
+    ]);
+    if (!saved.meta.changes) continue;
+    if (alerts.length) ctx.later(ctx.deliver());
+    return snapshot;
+  }
+  throw new Error("changed too often");
 }
 
 export { arrival, departure };

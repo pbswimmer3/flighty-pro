@@ -3,7 +3,9 @@
 //
 //   name, isReady
 //   search({ code, number, day, from }) -> { legs: [snapshot], others: [airport] }
-//   follow(snapshot, webhookURL) -> id. Asked twice, it is still one follow.
+//   follow(snapshot, webhookURL) -> id. This costs money. If it throws and
+//     `isRefusal` is false, nobody knows whether the follow was made.
+//   find(snapshot, webhookURL) -> the id of a follow already made, or null. Free
 //   pause(id), resume(id): stop and restart its messages, at no cost
 //   unfollow(id)
 //   readWebhook(headers, raw, now) -> { eventID, followID, isLast, isStopped, snapshot } or null
@@ -23,4 +25,7 @@ export class SourceError extends Error {
     this.pause = pause;
     this.full = full;
   }
+
+  /** A clear no: whatever was asked for wasn't done. A server error or a lost answer isn't one. */
+  get isRefusal() { return this.status >= 400 && this.status < 500 && this.status !== 408 && this.status !== 409; }
 }

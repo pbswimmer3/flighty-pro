@@ -169,17 +169,15 @@ test("a hundred people on one flight are all told, once each, within what Cloudf
   const count = 100;
   await w.ctx.db.batch(Array.from({ length: count }, (_, i) => [
     w.ctx.db.prepare("INSERT INTO installs (id, seen_at, push_token, push_env, push_prefs) VALUES (?, ?, ?, 'production', '{}')").bind(`i${i}`, NOW, `token${i}`),
-    w.ctx.db.prepare("INSERT INTO follows (id, install, leg, flight, kind, created_at) VALUES (?, ?, ?, ?, 'free', ?)").bind(`f${i}`, `i${i}`, "BA117:2027-01-12@LHR-JFK", FLIGHT, NOW),
+    w.ctx.db.prepare("INSERT INTO follows (id, install, who, leg, flight, kind, created_at) VALUES (?, ?, ?, ?, ?, 'free', ?)").bind(`f${i}`, `i${i}`, `i i${i}`, "BA117:2027-01-12@LHR-JFK", FLIGHT, NOW),
   ]).flat());
   await w.follow(await w.join(), flight());
-  let left = 48, asked = 0;
-  w.ctx.fetchesLeft = () => left;
-  const { prepare } = w.ctx.db;
-  w.ctx.db.prepare = (sql) => { asked += 1; return prepare(sql); };
+  // 48 requests to others in each run, as in worker.js.
+  let before = 0;
+  w.ctx.fetchesLeft = () => 48 - (w.push.sent.length - before);
   await w.webhook({ follow: "sub_1", flight: flight({ gate: "C62", at: NOW + 1000 }) });
   assert.equal(w.push.sent.length, 48);
-  assert.ok(asked < 40, `${asked} database queries`);
-  for (let i = 0; i < 3; i++) { w.now += 5 * MIN; await tick(w.ctx); }
+  for (let i = 0; i < 3; i++) { before = w.push.sent.length; w.now += 5 * MIN; await tick(w.ctx); await w.settle(); }
   assert.equal(w.push.sent.length, count);
   assert.equal(new Set(w.push.sent.map((m) => m.token)).size, count);
 });

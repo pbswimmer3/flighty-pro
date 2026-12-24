@@ -57,25 +57,33 @@ export function flightByte({ key, webhookSecret, fetch }) {
 
     /**
      * Changes to one leg arrive as webhooks until it has landed. Costs one
-     * follow, also if the answer is lost and it is asked for again: the key
-     * names the leg, and the same key gets the same follow.
+     * follow. Its documentation says that the same key gets the same follow,
+     * "safe to retry", but not whether a repeat is charged, so `find` comes first.
      */
     async follow(snapshot, webhookURL) {
       const { code, number, day, from, to } = snapshot;
+      let made;
       try {
-        const made = await call("POST", "/v1/subscriptions", {
+        made = await call("POST", "/v1/subscriptions", {
           carrier: code, flightNumber: number, date: day, origin: from.iata, destination: to.iata,
           webhookUrl: webhookURL, secret: webhookSecret, delayThresholdMinutes: 5,
         }, { "idempotency-key": await sha256(utf8(`${webhookURL} ${snapshot.leg}`)) });
-        if (made?.id) return made.id;
       } catch (error) {
         if (error.status !== 409) throw error;
         // It has it already, and says so instead of naming it.
-        const list = await call("GET", `/v1/subscriptions?carrier=${encodeURIComponent(code)}&flightNumber=${encodeURIComponent(number)}&date=${encodeURIComponent(day)}`);
-        const same = (list?.data ?? []).find((s) => s.webhookUrl === webhookURL && String(s.flightKey).endsWith(`@${from.iata}-${to.iata}`));
-        if (same?.id) return same.id;
+        made = { id: await this.find(snapshot, webhookURL) };
       }
-      throw new SourceError("failed");
+      if (made === undefined) throw new SourceError("refused", { status: 404 });
+      if (!made?.id) throw new SourceError("unreadable");
+      return made.id;
+    },
+
+    async find({ code, number, day, from, to }, webhookURL) {
+      const list = await call("GET", `/v1/subscriptions?carrier=${encodeURIComponent(code)}&flightNumber=${encodeURIComponent(number)}&date=${encodeURIComponent(day)}`);
+      const ours = Array.isArray(list?.data) ? list.data.filter((one) => one?.webhookUrl === webhookURL) : null;
+      // "Not there" has to be certain: the next step may be to pay for it.
+      if (!ours || ours.some((one) => !one.id || typeof one.flightKey !== "string")) throw new SourceError("unreadable");
+      return ours.find((one) => one.flightKey.endsWith(`@${from.iata}-${to.iata}`))?.id ?? null;
     },
 
     pause: (id) => call("POST", `/v1/subscriptions/${encodeURIComponent(id)}/pause`),

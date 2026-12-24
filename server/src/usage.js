@@ -18,19 +18,27 @@ export function monthPeriod(now, startDay) {
   return { name: `from ${new Date(begin(year, month)).toISOString().slice(0, 10)}`, until: begin(year, month + 1) };
 }
 
+/** The month a flight leaves in, by the date on the ticket: "2027-01". */
+export function flightMonth(day) {
+  const [year, month] = day.split("-").map(Number);
+  const until = Date.UTC(year, month, 1);
+  return { name: day.slice(0, 7), until, next: new Date(until).toISOString().slice(0, 10) };
+}
+
+const adding = (db, who, period, kind, limit) => db.prepare(
+  `INSERT INTO usage (who, period, kind, used, until) VALUES (?, ?, ?, 1, ?)
+   ON CONFLICT (who, period, kind) DO UPDATE SET used = used + 1 WHERE used < ?`)
+  .bind(who, period.name, kind, period.until, limit);
+
 /** Counts one more, unless that would go over. */
 export async function take(db, who, period, kind, limit) {
   if (limit <= 0) return false;
-  const result = await db.prepare(
-    `INSERT INTO usage (who, period, kind, used, until) VALUES (?, ?, ?, 1, ?)
-     ON CONFLICT (who, period, kind) DO UPDATE SET used = used + 1 WHERE used < ?`)
-    .bind(who, period.name, kind, period.until, limit).run();
-  return result.meta.changes > 0;
+  return (await adding(db, who, period, kind, limit).run()).meta.changes > 0;
 }
 
-export async function giveBack(db, who, period, kind) {
-  await db.prepare("UPDATE usage SET used = MAX(used - 1, 0) WHERE who = ? AND period = ? AND kind = ?").bind(who, period.name, kind).run();
-}
+export const givingBack = (db, who, period, kind) =>
+  db.prepare("UPDATE usage SET used = MAX(used - 1, 0) WHERE who = ? AND period = ? AND kind = ?").bind(who, period.name, kind);
+export const giveBack = (...all) => givingBack(...all).run();
 
 export async function used(db, who, period, kind) {
   const row = await db.prepare("SELECT used FROM usage WHERE who = ? AND period = ? AND kind = ?").bind(who, period.name, kind).first();
@@ -46,46 +54,55 @@ export async function takeFromPerson(ctx, person, kind, limit) {
 
 // MARK: Money
 
-async function isOn(ctx, name) {
-  const row = await ctx.db.prepare("SELECT value, until FROM switches WHERE name = ?").bind(name).first();
-  return !(row?.value === "off" && (row.until === null || row.until > ctx.now()));
-}
+const NOTHING = { name: "none", follows: 0, lookups: 0, perDay: 0, startDay: 1 };
 
-/** Whether paid calls may be made at all right now. */
-export async function paidIsOn(ctx) {
-  return ctx.cfg.paidCalls && Boolean(ctx.paid?.isReady) && isOn(ctx, "paid");
+/**
+ * What the owner allows and what is paused, as it is this moment. It is asked
+ * each time, so `node deploy.js paid off` works at once, whatever version of
+ * the server is running.
+ */
+export async function money(ctx) {
+  const { results } = await ctx.db.prepare("SELECT name, value, until FROM switches").all();
+  const row = Object.fromEntries(results.map((one) => [one.name, one]));
+  const isPaused = (name) => row[name]?.until > ctx.now();
+  const plan = row.plan ? JSON.parse(row.plan.value) : NOTHING;
+  const isAllowed = row.paid?.value === "on";
+  return {
+    plan, isAllowed, month: monthPeriod(ctx.now(), plan.startDay),
+    address: row.address?.value ?? "",
+    isOn: isAllowed && Boolean(ctx.paid?.isReady) && !isPaused("pause"),
+    isFull: isPaused("full"),
+  };
 }
 
 /**
  * Stops something for a while: the source said no, and asking again is no use.
- * @param name "paid" for every paid call, "follows" for new follows only
+ * @param name "pause" for every paid call, "full" for new follows only
  */
 export async function pause(ctx, name, forMS) {
   await ctx.db.prepare(
-    `INSERT INTO switches (name, value, until) VALUES (?, 'off', ?)
-     ON CONFLICT (name) DO UPDATE SET value = 'off', until = MAX(until, excluded.until) WHERE until IS NOT NULL OR value != 'off'`)
-    .bind(name, ctx.now() + forMS).run();
+    `INSERT INTO switches (name, value, until) VALUES (?, 'yes', ?)
+     ON CONFLICT (name) DO UPDATE SET until = MAX(COALESCE(until, 0), excluded.until)`).bind(name, ctx.now() + forMS).run();
 }
 
+/** Counts a lookup before it is made, in everybody's day and month. */
 export async function takeLookup(ctx) {
-  if (!(await paidIsOn(ctx))) throw new Refusal(503, "paused");
+  const { isOn, plan, month } = await money(ctx);
+  if (!isOn) throw new Refusal(503, "paused");
   const today = dayPeriod(ctx.now());
-  const month = monthPeriod(ctx.now(), ctx.cfg.budgetDay);
-  if (!(await take(ctx.db, "all", today, "lookup", ctx.cfg.lookupsPerDay))) throw new Refusal(503, "budget_used");
-  if (await take(ctx.db, "all", month, "lookup", ctx.cfg.lookupsPerMonth)) return;
-  await giveBack(ctx.db, "all", today, "lookup");
+  const limits = [[today, plan.perDay], [month, plan.lookups]];
+  if (limits.some(([, limit]) => limit <= 0)) throw new Refusal(503, "budget_used");
+  const taken = await ctx.db.batch(limits.map(([period, limit]) => adding(ctx.db, "all", period, "lookup", limit)));
+  const got = limits.filter((_, i) => taken[i].meta.changes > 0);
+  if (got.length === limits.length) return;
+  if (got.length) await giveBack(ctx.db, "all", got[0][0], "lookup");
   throw new Refusal(503, "budget_used");
 }
 
-export const takeFollow = async (ctx) => (await isOn(ctx, "follows"))
-  && take(ctx.db, "all", monthPeriod(ctx.now(), ctx.cfg.budgetDay), "follow", ctx.cfg.followsPerMonth);
-export const giveBackFollow = (ctx) => giveBack(ctx.db, "all", monthPeriod(ctx.now(), ctx.cfg.budgetDay), "follow");
-
 /** What the app's Settings line says: working, paused, or full for this month. */
-export async function serviceState(ctx) {
-  if (!(await paidIsOn(ctx))) return "paused";
-  if (!(await isOn(ctx, "follows"))) return "full";
-  const month = monthPeriod(ctx.now(), ctx.cfg.budgetDay);
-  if ((await used(ctx.db, "all", month, "follow")) >= ctx.cfg.followsPerMonth) return "full";
+export async function serviceState(ctx, now) {
+  const { isOn, isFull, plan, month } = now ?? await money(ctx);
+  if (!isOn) return "paused";
+  if (isFull || (await used(ctx.db, "all", month, "follow")) >= plan.follows) return "full";
   return "working";
 }

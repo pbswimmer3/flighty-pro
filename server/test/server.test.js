@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pretendFlight } from "../local/pretend.js";
+import { localD1 } from "../local/d1.js";
 import { tick } from "../src/timer.js";
+import { money } from "../src/usage.js";
 import { DAY, FLIGHT, HOUR, MIN, NOW, world } from "./helpers.js";
 
 const ba = (extra = {}) => pretendFlight({ code: "BA", number: "117", from: "LHR", to: "JFK", departs: NOW + 5 * HOUR, gate: "B36", at: NOW, ...extra });
@@ -98,7 +100,7 @@ test("a lost answer doesn't cost a second follow", async () => {
   const w = world({ flights: [ba()] });
   const who = await w.join();
   w.source.losesAnswers = true;
-  assert.equal((await w.follow(who, ba())).status, 503);
+  assert.equal((await w.follow(who, ba())).status, 200);
   w.source.losesAnswers = false;
   assert.equal((await w.follow(who, ba())).status, 200);
   assert.equal(w.source.follows.size, 1);
@@ -210,9 +212,10 @@ test("the switch stops every paid call", async () => {
   assert.equal(w.source.hosts.size, 0);
 });
 
-test("paid calls are off unless they are switched on", () => {
-  assert.equal(world({ env: { PAID_CALLS: undefined } }).ctx.cfg.paidCalls, false);
-  assert.equal(world({ env: { PAID_CALLS: "true" } }).ctx.cfg.paidCalls, false);
+test("paid calls are off unless they are switched on", async () => {
+  assert.equal((await money({ ...world({ flights: [ba()] }).ctx, db: localD1() })).isOn, false, "nothing was ever said about it");
+  for (const paid of ["off", "true", ""]) assert.equal((await money(world({ env: { PAID_CALLS: paid } }).ctx)).isOn, false, paid);
+  assert.equal((await money(world().ctx)).isOn, true);
 });
 
 test("401, 402, 403 and 429 from the source pause it, and none of its text gets out", async () => {

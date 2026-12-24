@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { deploy, PLANS } from "../deploy.js";
+import { allow, localD1 } from "../local/d1.js";
+import { RUNS } from "../src/timer.js";
+import { money, pause } from "../src/usage.js";
 import { world } from "./helpers.js";
 
 // The script against a stand-in for Cloudflare's tool. Nothing goes online.
@@ -11,7 +15,15 @@ import { world } from "./helpers.js";
 const ADDRESS = "https://flightdash-live.made-up.workers.dev";
 const APPLE = "-----BEGIN PRIVATE KEY-----\nmade up apple key\n-----END PRIVATE KEY-----\n";
 
-function owner({ hasFlightByte = true } = {}) {
+/** Cloudflare, as far as the script uses it: one account, however many folders and Macs. */
+function cloudflare() {
+  const w = world();
+  // Nothing is in the database but its tables.
+  w.ctx.db = localD1();
+  return { w, signedIn: true, databases: [], secrets: {}, vars: null, deploys: 0, asked: [], refuse: null };
+}
+
+function owner({ hasFlightByte = true, cloud = cloudflare(), today = new Date(2027, 0, 12) } = {}) {
   const root = mkdtempSync(join(tmpdir(), "deploy-"));
   const dir = join(root, "server"), home = join(root, "home");
   for (const folder of [dir, join(home, ".secrets/flightbyte"), join(root, "FlightDeck.xcodeproj")]) mkdirSync(folder, { recursive: true });
@@ -20,8 +32,7 @@ function owner({ hasFlightByte = true } = {}) {
   if (hasFlightByte) writeFileSync(join(home, ".secrets/flightbyte/api_key"), "made-up flightbyte key\n");
   writeFileSync(join(home, "AuthKey_ABCDE12345.p8"), APPLE);
 
-  const cloud = { signedIn: true, databases: [], secrets: {}, vars: null, deploys: 0, asked: [], refuse: null };
-  const w = world();
+  const { w } = cloud;
   const wrangler = (args, input) => {
     cloud.asked.push({ args, input });
     const line = args.join(" ");
@@ -30,33 +41,48 @@ function owner({ hasFlightByte = true } = {}) {
     if (line === "whoami") return good(cloud.signedIn ? "You are logged in" : "You are not authenticated. Please run `wrangler login`.");
     if (line === "d1 list --json") return good(JSON.stringify(cloud.databases));
     if (line.startsWith("d1 create")) { cloud.databases.push({ name: args[2], uuid: "0000-made-up" }); return good("a drawing, not JSON"); }
-    if (line.startsWith("d1 ")) return good();
+    if (args[0] === "d1") {
+      // Cloudflare finds the database by the id in the settings file.
+      assert.match(readFileSync(join(dir, "wrangler.live.toml"), "utf8"), /database_id = "0000-made-up"/);
+      assert.ok(line.startsWith("d1 migrations apply flightdash-live --remote ") || line.startsWith("d1 execute flightdash-live --remote "), line);
+      if (args[1] === "migrations") return good();
+      const sql = args[args.indexOf("--command") + 1];
+      if (cloud.ignoresWrites && !/^SELECT/.test(sql)) return good(JSON.stringify([{ results: [], success: true }]));
+      return good(`[WARNING] a notice [1]\n${JSON.stringify(sql.split(";").filter((one) => one.trim()).map((one) => ({ results: w.ctx.db.query(one), success: true, meta: {} })))}`);
+    }
     if (line.startsWith("secret list")) return good(`notice\n${JSON.stringify(Object.keys(cloud.secrets).map((name) => ({ name, type: "secret_text" })))}`);
     if (line.startsWith("secret bulk")) { Object.assign(cloud.secrets, JSON.parse(input)); w.ctx.secrets.check = cloud.secrets.CHECK_SECRET; return good("done"); }
     if (args[0] === "deploy") {
       cloud.deploys += 1;
       const text = readFileSync(join(dir, args.includes("--dry-run") ? "wrangler.toml" : "wrangler.live.toml"), "utf8");
       cloud.vars = Object.fromEntries([...text.matchAll(/^(\w+) = "(.*)"$/gm)].map(([, name, value]) => [name, value]));
-      w.ctx.cfg.publicURL = cloud.vars.PUBLIC_URL;
-      w.ctx.cfg.paidCalls = cloud.vars.PAID_CALLS === "on";
       return good(`Uploaded flightdash-live\n  ${ADDRESS}\n`);
     }
     assert.fail(`unknown command: ${line}`);
   };
   const lines = [];
-  const run = (...argv) => deploy(argv, {
-    dir, home, wrangler, print: (line) => lines.push(line), sleep: async () => {}, today: new Date(2027, 0, 12),
-    fetch: (url, options) => w.send(new Request(url, { method: options.method, headers: options.headers, body: options.body }))
+  const o = { cloud, lines, w, home, dir, today };
+  o.run = (...argv) => deploy(argv, {
+    dir, home, wrangler, print: (line) => lines.push(line), sleep: async () => {}, today: o.today,
+    fetch: (url, options) => (cloud.isDown ? Promise.reject(new TypeError("no connection")) : w.send(new Request(url, { method: options.method, headers: options.headers, body: options.body })))
       .then(({ status, text }) => new Response(status === 204 ? null : text, { status })),
   });
-  const files = () => readdirSync(dir).map((name) => readFileSync(join(dir, name), "utf8")).join("\n");
-  return { cloud, lines, run, w, home, dir, files, said: () => lines.join("\n"), done: () => rmSync(root, { recursive: true }) };
+  // What the server itself goes by, whatever any folder thinks.
+  o.money = async () => {
+    const { isAllowed, plan, address } = await money(w.ctx);
+    return { isAllowed, plan: plan.name, follows: plan.follows, startDay: plan.startDay, address };
+  };
+  o.files = () => readdirSync(dir).map((name) => readFileSync(join(dir, name), "utf8")).join("\n");
+  o.said = () => lines.join("\n");
+  o.done = () => rmSync(root, { recursive: true });
+  return o;
 }
 
 test("the first time: online, with its own address, its keys, and nothing it could spend", async () => {
   const o = owner();
   assert.equal(await o.run("up", "--apple-key", join(o.home, "AuthKey_ABCDE12345.p8")), 0, o.said());
-  assert.deepEqual([o.cloud.vars.PUBLIC_URL, o.cloud.vars.database_id, o.cloud.vars.PAID_CALLS, o.cloud.vars.FOLLOWS_PER_MONTH], [ADDRESS, "0000-made-up", "off", "3"]);
+  assert.equal(o.cloud.vars.database_id, "0000-made-up");
+  assert.deepEqual(await o.money(), { isAllowed: false, plan: "none", follows: 0, startDay: 1, address: ADDRESS });
   assert.deepEqual(Object.keys(o.cloud.secrets).sort(), ["APNS_KEY", "APNS_KEY_ID", "APPLE_TEAM_ID", "CHECK_SECRET", "DEVICECHECK_KEY", "DEVICECHECK_KEY_ID",
     "FLIGHTBYTE_KEY", "FLIGHTBYTE_WEBHOOK_SECRET", "SESSION_SECRET"]);
   assert.equal(o.cloud.secrets.FLIGHTBYTE_KEY, "made-up flightbyte key");
@@ -86,9 +112,9 @@ test("again: nothing is made twice, and who has paid stays known", async () => {
   assert.equal(o.cloud.secrets.SESSION_SECRET, first);
   assert.notEqual(o.cloud.secrets.CHECK_SECRET, check);
 
-  // Even if this Mac has forgotten everything.
-  for (const name of ["live.json", "wrangler.live.toml"]) rmSync(join(o.dir, name));
-  assert.equal(await o.run("up"), 0);
+  // Even from another folder, or a Mac that knows nothing about it.
+  const other = owner({ cloud: o.cloud });
+  assert.equal(await other.run("up"), 0);
   assert.equal(o.cloud.secrets.SESSION_SECRET, first);
   assert.equal(o.cloud.databases.length, 1);
 
@@ -107,15 +133,122 @@ test("switching paid calls on takes a plan and working keys, and off is off", as
   await assert.rejects(o.run("paid", "on", "--plan", "toString"), /Which plan/);
   o.w.source.refuse = 401;
   await assert.rejects(o.run("paid", "on", "--plan", "hobby"), /Not switched on/);
-  assert.equal(o.cloud.vars.PAID_CALLS, "off");
+  assert.equal((await o.money()).isAllowed, false);
   o.w.source.refuse = null;
-  assert.equal(await o.run("paid", "on", "--plan", "hobby"), 0);
-  assert.deepEqual([o.cloud.vars.PAID_CALLS, o.cloud.vars.FOLLOWS_PER_MONTH, o.cloud.vars.LOOKUPS_PER_DAY, o.cloud.vars.BUDGET_DAY], ["on", "100", "400", "12"]);
-  await o.run("up");
-  assert.equal(o.cloud.vars.PAID_CALLS, "on", "bringing it up to date leaves the switch alone");
+  assert.equal(await o.run("paid", "on", "--plan", "hobby"), 0, o.said());
+  assert.deepEqual(await o.money(), { isAllowed: true, plan: "hobby", follows: PLANS.hobby.follows, startDay: 12, address: ADDRESS });
   assert.equal(await o.run("paid", "off"), 0);
-  assert.deepEqual([o.cloud.vars.PAID_CALLS, o.cloud.vars.PUBLIC_URL], ["off", ADDRESS]);
+  assert.deepEqual(await o.money(), { isAllowed: false, plan: "hobby", follows: PLANS.hobby.follows, startDay: 12, address: ADDRESS });
+  await assert.rejects(o.run("paid"), /on or off/);
   o.done();
+});
+
+// MARK: What the review of 23 December found
+
+test("off in one folder stays off, whatever any other folder does next", async () => {
+  const first = owner();
+  await first.run("up");
+  await first.run("paid", "on", "--plan", "pack");
+  // A folder that has never seen this server.
+  const second = owner({ cloud: first.cloud });
+  assert.equal(await second.run("paid", "off"), 0, second.said());
+  assert.equal((await first.money()).isAllowed, false);
+  assert.equal(await first.run("up"), 0);
+  assert.equal((await first.money()).isAllowed, false, "bringing it up to date never switches it on");
+  assert.match(first.lines.at(-1), /Paid calls are off/);
+  for (const o of [first, second]) { assert.doesNotMatch(o.files(), /undefined/); assert.ok(!existsSync(join(o.dir, "live.json"))); o.done(); }
+});
+
+test("bringing it up to date from anywhere leaves the switch, the plan and its month alone", async () => {
+  const first = owner();
+  await first.run("up");
+  await first.run("paid", "on", "--plan", "starter");
+  const before = await first.money();
+  const second = owner({ cloud: first.cloud, today: new Date(2027, 0, 20) });
+  assert.equal(await second.run("up"), 0);
+  assert.deepEqual(await first.money(), before);
+  assert.match(second.said(), /Paid calls are ON/);
+  first.done(); second.done();
+});
+
+test("switching off says so loudly if it didn't work", async () => {
+  const o = owner();
+  await assert.rejects(o.run("paid", "off"), /NOT SWITCHED OFF[^]*isn't in this Cloudflare account[^]*FlightByte/);
+  await o.run("up");
+  await o.run("paid", "on", "--plan", "pack");
+  for (const [name, change] of Object.entries({
+    "Cloudflare refuses": { refuse: /d1 execute/ }, "not signed in": { signedIn: false }, "it can't be found": { databases: [] },
+    "it says yes and does nothing": { ignoresWrites: true } })) {
+    const was = { refuse: null, signedIn: true, databases: o.cloud.databases, ignoresWrites: false };
+    Object.assign(o.cloud, change);
+    await assert.rejects(o.run("paid", "off"), /NOT SWITCHED OFF[^]*FlightByte/, name);
+    Object.assign(o.cloud, was);
+    assert.equal((await o.money()).isAllowed, true, name);
+  }
+  // It goes by what the server says, not only by what was written.
+  const { ctx } = o.w, { db } = ctx;
+  const another = localD1();
+  allow(another, { paid: "on" });
+  o.cloud.w.send = ((send) => async (request) => { ctx.db = another; try { return await send(request); } finally { ctx.db = db; } })(o.cloud.w.send);
+  await assert.rejects(o.run("paid", "off"), /NOT SWITCHED OFF[^]*still says/);
+  // A server that doesn't answer can't spend anything either, but that is said too.
+  o.cloud.isDown = true;
+  assert.equal(await o.run("paid", "off"), 0);
+  assert.match(o.lines.at(-1), /doesn't answer/);
+  assert.equal((await o.money()).isAllowed, false);
+  o.done();
+});
+
+test("a script that failed ends with an error, so nobody takes silence for off", () => {
+  const root = mkdtempSync(join(tmpdir(), "deploy-"));
+  const tool = join(root, "stand-in");
+  writeFileSync(tool, "#!/bin/sh\necho no >&2\nexit 1\n");
+  chmodSync(tool, 0o755);
+  const { status, stderr } = spawnSync(process.execPath, [new URL("../deploy.js", import.meta.url).pathname, "paid", "off"], { env: { ...process.env, FLIGHTDASH_WRANGLER: tool }, encoding: "utf8" });
+  assert.equal(status, 1);
+  assert.match(stderr, /NOT SWITCHED OFF/);
+  rmSync(root, { recursive: true });
+});
+
+test("saying it again doesn't start the month's count again", async () => {
+  const o = owner();
+  await o.run("up");
+  await o.run("paid", "on", "--plan", "hobby");
+  o.today = new Date(2027, 0, 20);
+  await o.run("paid", "on", "--plan", "hobby");
+  await o.run("paid", "off");
+  await o.run("paid", "on", "--plan", "hobby");
+  assert.equal((await o.money()).startDay, 12);
+  // Another plan is another purchase, and the owner can always say which day.
+  await o.run("paid", "on", "--plan", "starter");
+  assert.equal((await o.money()).startDay, 20);
+  await o.run("paid", "on", "--plan", "starter", "--day", "3");
+  assert.equal((await o.money()).startDay, 3);
+  await assert.rejects(o.run("paid", "on", "--plan", "starter", "--day", "tomorrow"), /1 to 31/);
+  await o.run("paid", "on", "--plan", "pack");
+  assert.equal((await o.money()).startDay, 1, "a pack has no month of its own");
+  o.done();
+});
+
+test("switching on ends a pause the server made by itself", async () => {
+  const o = owner();
+  await o.run("up");
+  await o.run("paid", "on", "--plan", "free");
+  const now = o.w.now;
+  await pause(o.w.ctx, "pause", 6 * 3_600_000);
+  await pause(o.w.ctx, "full", 6 * 3_600_000);
+  assert.equal((await money(o.w.ctx)).isOn, false);
+  assert.equal(await o.run("check"), 1);
+  assert.match(o.said(), /WRONG {2}The server has paused/);
+  await o.run("paid", "on", "--plan", "pack");
+  const { isOn, isFull } = await money(o.w.ctx);
+  assert.deepEqual([isOn, isFull, o.w.now], [true, false, now]);
+  o.done();
+});
+
+test("both halves of the timer are set, and the server knows them", () => {
+  const [, list] = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8").match(/^crons = (\[.*\])$/m);
+  assert.deepEqual(JSON.parse(list), Object.keys(RUNS));
 });
 
 test("what isn't ready is said in words, and stops it", async () => {
@@ -142,7 +275,6 @@ test("run for real, it hands keys over through a pipe", async () => {
   const tool = join(root, "stand-in"), log = join(root, "log");
   writeFileSync(tool, `#!/bin/sh\necho "$@" >> '${log}'\ncat >> '${log}.input'\necho built\n`);
   chmodSync(tool, 0o755);
-  const { spawnSync } = await import("node:child_process");
   const script = new URL("../deploy.js", import.meta.url);
   const done = spawnSync(process.execPath, [script.pathname, "try"], { env: { ...process.env, FLIGHTDASH_WRANGLER: tool }, encoding: "utf8" });
   assert.equal(done.status, 0, done.stderr);

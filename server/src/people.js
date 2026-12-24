@@ -1,9 +1,10 @@
 import { hmac, randomID, same, utf8 } from "./bytes.js";
-import { DAY } from "./config.js";
+import { DAY, KEEP_UNUSED } from "./config.js";
 import { DeviceCheckError } from "./apple/devicecheck.js";
 import { peek, verifyAppleJWS } from "./apple/jws.js";
 import { Refusal } from "./http.js";
-import { takeFromPerson } from "./usage.js";
+import { alone, HOLDS } from "./lock.js";
+import { flightMonth, take, takeFromPerson } from "./usage.js";
 
 // Who is asking. Not a name or an account: a random number for one copy of the
 // app, handed out once Apple has vouched for the iPhone or for a purchase.
@@ -61,38 +62,26 @@ function deviceRefusal(error) {
 /** The person behind a request, or a refusal. Counts the request. */
 export async function person(ctx, request) {
   const id = await readPass(ctx, (request.headers.get("authorization") ?? "").replace(/^Bearer /i, ""));
-  const install = id && await ctx.db.prepare("SELECT * FROM installs WHERE id = ?").bind(id).first();
+  // The latest payment decides: the ones before it are over, refunded or not.
+  const install = id && await ctx.db.prepare(
+    `SELECT i.*, c.expires_at, c.revoked_at FROM installs i LEFT JOIN charges c ON c.buyer = i.buyer WHERE i.id = ? ORDER BY c.expires_at DESC LIMIT 1`).bind(id).first();
   if (!install) throw new Refusal(401, "no_pass");
-  const buyer = install.buyer && await ctx.db.prepare("SELECT * FROM buyers WHERE id = ?").bind(install.buyer).first();
-  const isBuyer = Boolean(buyer && !buyer.revoked_at && buyer.expires_at + GRACE > ctx.now());
+  const buyer = install.expires_at !== null && { id: install.buyer, expires_at: install.expires_at };
+  const isBuyer = Boolean(buyer && !install.revoked_at && buyer.expires_at + GRACE > ctx.now());
   // Several iPhones on one subscription share its limits.
   const who = { id, install, buyer: buyer || null, isBuyer, key: isBuyer ? `b ${buyer.id}` : `i ${id}` };
   await takeFromPerson(ctx, who.key, "request", ctx.cfg.requestsPerPerson);
   return who;
 }
 
-/**
- * Does one thing at a time for one copy of the app. Two taps on Follow, or a
- * second try while the first is still under way, must not count twice.
- */
-export async function alone(ctx, who, work) {
-  for (let i = 0; i < 20; i++) {
-    const now = ctx.now(), until = now + 60_000;
-    const mine = await ctx.db.prepare("UPDATE installs SET busy_until = ? WHERE id = ? AND busy_until <= ?").bind(until, who.id, now).run();
-    if (mine.meta.changes) {
-      try { return await work(); }
-      finally { await ctx.db.prepare("UPDATE installs SET busy_until = 0 WHERE id = ? AND busy_until = ?").bind(who.id, until).run(); }
-    }
-    await ctx.sleep(500);
-  }
-  throw new Refusal(503, "busy", { retryAfter: 5 });
-}
-
-export const freeLeft = (ctx, install) => Math.max(ctx.cfg.freeFlights - install.free_used + install.free_credit, 0);
+/** A count that Apple saved without anybody getting a flight for it is owed. */
+const isOwed = (install, used) => install.free_unsure !== null && used >= install.free_unsure;
+export const freeLeft = (ctx, install) =>
+  Math.max(ctx.cfg.freeFlights - install.free_used + install.free_credit + (isOwed(install, install.free_used) ? 1 : 0), 0);
 
 // MARK: - Purchases
 
-/** Checks a purchase and remembers until when it runs. Returns its id here. */
+/** Checks a purchase and remembers until when it runs. Returns the subscription's id here. */
 export async function readPurchase(ctx, jws) {
   let transaction;
   try {
@@ -110,14 +99,20 @@ export async function readPurchase(ctx, jws) {
 }
 
 async function keepPurchase(ctx, transaction) {
-  const id = await hmac(ctx.secrets.session, utf8(`${transaction.environment} ${transaction.originalTransactionId}`));
-  // Only newer news counts: an old renewal must not undo a refund.
+  const id = (name) => hmac(ctx.secrets.session, utf8(`${transaction.environment} ${name}`));
+  const buyer = await id(transaction.originalTransactionId);
+  const expires = Number(transaction.expiresDate) || 0;
+  // Over so long ago that it was deleted here. It isn't written down again.
+  if (expires < ctx.now() - KEEP_UNUSED) return null;
+  // Only newer news about the same payment counts: an old message must not
+  // undo a refund.
   await ctx.db.prepare(
-    `INSERT INTO buyers (id, expires_at, revoked_at, told_at) VALUES (?, ?, ?, ?)
+    `INSERT INTO charges (id, buyer, expires_at, revoked_at, told_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET expires_at = excluded.expires_at, revoked_at = excluded.revoked_at, told_at = excluded.told_at
      WHERE excluded.told_at >= told_at`)
-    .bind(id, Number(transaction.expiresDate) || 0, Number(transaction.revocationDate) || null, Number(transaction.signedDate) || 0).run();
-  return id;
+    .bind(await id(`payment ${transaction.transactionId ?? transaction.originalTransactionId}`), buyer, expires,
+      Number(transaction.revocationDate) || null, Number(transaction.signedDate) || 0).run();
+  return buyer;
 }
 
 /** App Store Server Notifications: renewals, expiries and refunds, as they happen. */
@@ -136,38 +131,67 @@ export async function readAppleNotice(ctx, { signedPayload }) {
   }
 }
 
-// MARK: - Free flights
+// MARK: - Counting flights
 
 /**
- * Takes one free flight for this leg, on Apple's count, or refuses. Once per
- * leg: stopping and starting the same flight again is one flight. Only inside
- * `alone`, or two at once would both read the same count.
+ * Takes one free flight for this leg, on Apple's count, or refuses.
+ *
+ * Apple doesn't say which iPhone it is, and one iPhone can have any number of
+ * passes. So reading the count, writing it, and noting it here are done by one
+ * request at a time on the whole server, not one per person.
  */
 export async function takeFree(ctx, who, leg, device) {
-  if (await ctx.db.prepare("SELECT 1 FROM taken WHERE install = ? AND leg = ?").bind(who.id, leg).first()) return;
-  const taken = ctx.db.prepare("INSERT INTO taken (install, leg) VALUES (?, ?)").bind(who.id, leg);
-  const { free_credit: credit } = await ctx.db.prepare("SELECT free_credit FROM installs WHERE id = ?").bind(who.id).first();
-  if (credit > 0) {
+  const taken = ctx.db.prepare("INSERT OR IGNORE INTO taken (who, leg) VALUES (?, ?)").bind(who.key, leg);
+  const install = await ctx.db.prepare("SELECT free_credit, free_unsure FROM installs WHERE id = ?").bind(who.id).first();
+  if (install.free_credit > 0) {
     await ctx.db.batch([ctx.db.prepare("UPDATE installs SET free_credit = free_credit - 1 WHERE id = ?").bind(who.id), taken]);
     return;
   }
   if (typeof device !== "string" || !device) throw new Refusal(401, "no_proof");
-  const count = (used) => ctx.db.prepare("UPDATE installs SET free_used = ? WHERE id = ?").bind(used, who.id);
-  try {
-    const used = await ctx.deviceCheck.used(device);
-    if (used >= ctx.cfg.freeFlights) {
-      await count(used).run();
-      throw new Refusal(402, "trial_used");
+  await alone(ctx, "free flights", async (holder) => {
+    const counted = (used) => ctx.db.prepare("UPDATE installs SET free_used = ?, free_unsure = NULL WHERE id = ?").bind(used, who.id);
+    try {
+      const used = await ctx.deviceCheck.used(device);
+      if (isOwed(install, used)) return void await ctx.db.batch([counted(used), taken]);
+      if (used >= ctx.cfg.freeFlights) {
+        await counted(used).run();
+        throw new Refusal(402, "trial_used");
+      }
+      // Written down first: if the answer is lost, Apple may have saved it.
+      const isStillOurs = await ctx.db.prepare(`UPDATE installs SET free_unsure = ? WHERE id = ? AND ${HOLDS}`).bind(used + 1, who.id, "free flights", holder).run();
+      if (!isStillOurs.meta.changes) throw new Refusal(503, "busy", { retryAfter: 5 });
+      await ctx.deviceCheck.setUsed(device, used + 1).catch(async (error) => {
+        if (error.message === "not_a_device" || (await ctx.deviceCheck.used(device)) <= used) throw error;
+      });
+      await ctx.db.batch([counted(used + 1), taken]);
+    } catch (error) {
+      throw error instanceof Refusal ? error : deviceRefusal(error);
     }
-    await ctx.deviceCheck.setUsed(device, used + 1);
-    await ctx.db.batch([count(used + 1), taken]);
-  } catch (error) {
-    throw error instanceof Refusal ? error : deviceRefusal(error);
-  }
+  });
 }
 
-/** A free flight that never got its live updates isn't used up. */
-export async function giveBackFree(ctx, install, leg) {
-  const gone = await ctx.db.prepare("DELETE FROM taken WHERE install = ? AND leg = ?").bind(install, leg).run();
-  if (gone.meta.changes) await ctx.db.prepare("UPDATE installs SET free_credit = free_credit + 1 WHERE id = ?").bind(install).run();
+/** Takes a place in the subscription's month for this leg, or says when there are more. */
+export async function takeFromMonth(ctx, who, leg, day) {
+  const month = flightMonth(day);
+  if (!(await take(ctx.db, who.key, month, "flight", ctx.cfg.flightsPerBuyer))) {
+    throw new Refusal(429, "month_limit", { limit: ctx.cfg.flightsPerBuyer, month: month.name, again: month.next });
+  }
+  await ctx.db.prepare("INSERT OR IGNORE INTO taken (who, leg) VALUES (?, ?)").bind(who.key, leg).run();
+}
+
+/**
+ * After a follow is deleted: what was counted for it, if its live updates never
+ * began and no other iPhone of the same subscription follows the flight.
+ */
+export function givingBackTaken(db, { install, who, leg }) {
+  const which = `who = ?1 AND leg = ?2 AND NOT EXISTS (SELECT 1 FROM follows WHERE who = ?1 AND leg = ?2)
+    AND NOT EXISTS (SELECT 1 FROM flights WHERE leg = ?2 AND upstream_state != 'none')`;
+  const isTaken = `EXISTS (SELECT 1 FROM taken WHERE ${which})`;
+  const [, day] = leg.match(/:(\d{4}-\d\d-\d\d)@/);
+  return [
+    who.startsWith("b ")
+      ? db.prepare(`UPDATE usage SET used = MAX(used - 1, 0) WHERE who = ?1 AND period = ?3 AND kind = 'flight' AND ${isTaken}`).bind(who, leg, flightMonth(day).name)
+      : db.prepare(`UPDATE installs SET free_credit = free_credit + 1 WHERE id = ?3 AND ${isTaken}`).bind(who, leg, install),
+    db.prepare(`DELETE FROM taken WHERE ${which}`).bind(who, leg),
+  ];
 }

@@ -7,7 +7,7 @@ import { handle } from "../src/app.js";
 import { randomID } from "../src/bytes.js";
 import { tick } from "../src/timer.js";
 import { context } from "../src/worker.js";
-import { localD1 } from "./d1.js";
+import { allow, localD1 } from "./d1.js";
 import { pretendDeviceCheck, pretendFlight, pretendSource, pretendWebhook } from "./pretend.js";
 
 // The server on this Mac, for the app in the Simulator.
@@ -42,11 +42,7 @@ const bits = pretendDeviceCheck();
 const env = {
   SESSION_SECRET: randomID(), FLIGHTBYTE_WEBHOOK_SECRET: secret,
   FLIGHTBYTE_KEY: isReal ? readFileSync(join(homedir(), ".secrets/flightbyte/api_key"), "utf8").trim() : "made-up",
-  PAID_CALLS: process.env.PAID_CALLS ?? "on",
-  LOOKUPS_PER_MONTH: isReal ? "5" : process.env.LOOKUPS_PER_MONTH ?? "1000", LOOKUPS_PER_DAY: isReal ? "5" : "1000",
-  FOLLOWS_PER_MONTH: process.env.FOLLOWS_PER_MONTH ?? "1000",
-  // With no address to be told at, the server never makes a follow.
-  PUBLIC_URL: isReal ? "" : "https://made-up.example",
+  FLIGHTS_PER_BUYER: process.env.FLIGHTS_PER_BUYER,
   ALLOW_SIMULATOR: "1", ALLOW_XCODE_PURCHASES: "1", CHECK_SECRET: process.env.CHECK_SECRET,
 };
 
@@ -70,13 +66,19 @@ const ctx = context(env, {
   ...(isReal ? {} : { free: [] }),
 });
 
+const plan = { name: "local", follows: Number(process.env.FOLLOWS_PER_MONTH ?? 1000), lookups: isReal ? 5 : Number(process.env.LOOKUPS_PER_MONTH ?? 1000), perDay: isReal ? 5 : 1000, startDay: 1 };
+allow(ctx.db, { paid: process.env.PAID_CALLS ?? "on", plan,
+  // With no address to be told at, the server never makes a follow.
+  address: isReal ? "" : "https://made-up.example" });
+
 let isDown = false;
 
 /** For tests and walk-throughs: make something happen. */
 async function control(path, body) {
   if (path === "/local/down") { isDown = body.down !== false; return { isDown }; }
-  if (path === "/local/paid") { env.PAID_CALLS = ctx.cfg.paidCalls = body.on !== false; return { paid: ctx.cfg.paidCalls }; }
-  if (path === "/local/follows-per-month") { ctx.cfg.followsPerMonth = body.limit; return {}; }
+  if (path === "/local/paid") { allow(ctx.db, { paid: body.on === false ? "off" : "on" }); return { paid: body.on !== false }; }
+  if (path === "/local/follows-per-month") { allow(ctx.db, { plan: { ...plan, follows: body.limit } }); return {}; }
+  if (path === "/local/flights-per-buyer") { ctx.cfg.flightsPerBuyer = body.limit; return {}; }
   if (path === "/local/free-used") { bits.bits.clear(); for (const [token, used] of Object.entries(body)) bits.bits.set(token, used); return {}; }
   if (path === "/local/state") {
     return { lookups: source.lookups, follows: [...source.follows.values()].filter((f) => !f.isPaused).map((f) => `${f.carrier}${f.flightNumber}`),

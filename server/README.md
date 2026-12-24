@@ -52,6 +52,10 @@ node deploy.js           what it can do: try, up, check, paid on, paid off
   lands. `src/log.js` can only write a fixed list of words and numbers, so a
   flight number or a person can't end up in a log.
 
+A free Worker gets 10 ms of computing per request. The heaviest step, checking a
+purchase against Apple's certificates, takes about 1.3 ms on a Mac, a status
+question 0.2 ms.
+
 ## Errors the app has to know
 
 | Status | `error.code` | Meaning |

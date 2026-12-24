@@ -56,7 +56,7 @@ final class LiveTests: XCTestCase {
                                         "follows": follows.map { ["id": $0.id, "flight": $0.flight, "kind": "free", "state": "live"] }])
             }
             if request.httpMethod == "DELETE" {
-                follows.removeAll { url.path().hasSuffix($0.id) }
+                follows.removeAll { url.path() == "/v1/me" || url.path().hasSuffix($0.id) }
                 return try answer(204)
             }
             if let refusal { return try answer(refusal.status, ["error": ["code": refusal.code]]) }
@@ -454,8 +454,9 @@ final class LiveTests: XCTestCase {
         let ahead = [try flight(hoursAhead: 30), try flight(hoursAhead: 300)]
         store.seedScreenshotFlights(ahead + [past, sample])
         await live.use(proof("1"), isActive: true)
-        XCTAssertEqual(server.asked.first?.body["purchase"] as? String, "a.1.c")
+        XCTAssertTrue(server.asked.isEmpty, "nothing is sent before there is a flight to follow")
         await live.refresh(flights: store.flights)
+        XCTAssertEqual(server.asked.first?.body["purchase"] as? String, "a.1.c")
         XCTAssertEqual(Set(live.follows.keys), Set(ahead.map(\.id)))
         XCTAssertTrue(store.flights.first { $0.id == ahead[0].id }?.isLiveData == true)
 

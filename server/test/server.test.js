@@ -318,3 +318,18 @@ test("someone can have everything about them deleted", async () => {
   assert.equal((await w.ctx.db.prepare("SELECT COUNT(*) AS n FROM installs").first()).n, 0);
   assert.equal((await w.look(who, ba())).status, 401);
 });
+
+test("whether it takes on flights, and what a subscription includes, anyone may ask without becoming known", async () => {
+  const about = async (env) => {
+    const w = world({ env });
+    const { status, body } = await w.call("GET", "/v1/service");
+    assert.equal(status, 200);
+    assert.equal((await w.ctx.db.prepare("SELECT COUNT(*) AS n FROM installs").first()).n, 0, "somebody was written down");
+    assert.equal(w.source.lookups, 0);
+    return body;
+  };
+  assert.deepEqual(await about({}), { service: "working", plan: { flightsPerMonth: 10 } });
+  assert.deepEqual(await about({ FLIGHTS_PER_BUYER: "12" }), { service: "working", plan: { flightsPerMonth: 12 } });
+  assert.equal((await about({ FOLLOWS_PER_MONTH: "0" })).service, "full");
+  assert.equal((await about({ PAID_CALLS: "off" })).service, "paused");
+});

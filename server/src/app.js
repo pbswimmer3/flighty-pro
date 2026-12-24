@@ -5,7 +5,7 @@ import { alone } from "./lock.js";
 import { person, readAppleNotice, startSession } from "./people.js";
 import { check } from "./check.js";
 import { oneRun } from "./run.js";
-import { money } from "./usage.js";
+import { money, serviceState } from "./usage.js";
 
 /** Everything the server does, given its database, sources and clock. */
 export async function handle(request, server) {
@@ -27,6 +27,10 @@ async function answer(request, ctx, path, query) {
     if (path === "/v1/health" && is("GET", "health")) {
       // `paid off` asks here whether it worked, so it needs no key.
       return [route, json(200, { ok: true, paidCalls: (await money(ctx)).isAllowed })];
+    }
+    if (path === "/v1/service" && is("GET", "service")) {
+      // For the page that sells the subscription. Looking at it makes nobody known here.
+      return [route, json(200, { service: await serviceState(ctx), plan: { flightsPerMonth: ctx.cfg.flightsPerBuyer } })];
     }
 
     if ((match = path.match(/^\/flights\/number\/([^/]{2,12})\/([^/]{1,12})$/)) && is("GET", "lookup")) {

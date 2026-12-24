@@ -24,6 +24,7 @@ node deploy.js           what it can do: try, up, check, paid on, paid off
 | `GET /flights/number/{number}/{date}?from&to` | The flight, in the format from [live-service.md](../docs/live-service.md). Live details only for flights this person follows |
 | `POST /v1/follows`, `DELETE /v1/follows/{id}` | Follow a flight live, or stop |
 | `GET /v1/status` | Free flights left, the subscription, what is followed |
+| `GET /v1/service` | Whether new flights are taken on, and what a subscription includes. Needs no pass, so that the subscription page can be looked at without the server hearing of anyone |
 | `PUT /v1/push` | Where alerts go, and which ones |
 | `DELETE /v1/me` | Deletes everything about this copy of the app |
 | `POST /v1/webhooks/flights`, `/v1/webhooks/apple` | Changes from the data source; renewals and refunds from Apple |

@@ -78,6 +78,8 @@ allow(ctx.db, { paid: process.env.PAID_CALLS ?? "on", plan,
   address: isReal ? "" : "https://made-up.example" });
 
 let isDown = false;
+/** Requests from the app. One after an alert means that iOS woke it. */
+let asked = 0;
 
 /** For tests and walk-throughs: make something happen. */
 async function control(path, body) {
@@ -87,7 +89,7 @@ async function control(path, body) {
   if (path === "/local/flights-per-buyer") { ctx.cfg.flightsPerBuyer = body.limit; return {}; }
   if (path === "/local/free-used") { bits.bits.clear(); for (const [token, used] of Object.entries(body)) bits.bits.set(token, used); return {}; }
   if (path === "/local/state") {
-    return { lookups: source.lookups, follows: [...source.follows.values()].filter((f) => !f.isPaused).map((f) => `${f.carrier}${f.flightNumber}`),
+    return { asked, lookups: source.lookups, follows: [...source.follows.values()].filter((f) => !f.isPaused).map((f) => `${f.carrier}${f.flightNumber}`),
       paidFor: source.follows.size, freeUsed: [...bits.bits.values()] };
   }
   if (path === "/local/tick") { await tick(ctx); return {}; }
@@ -115,6 +117,7 @@ createServer(async (incoming, outgoing) => {
   for await (const chunk of incoming) chunks.push(chunk);
   const body = Buffer.concat(chunks);
   const url = `http://127.0.0.1:${port}${incoming.url}`;
+  if (!incoming.url.startsWith("/local/")) asked++;
   let response;
   if (incoming.url.startsWith("/local/")) {
     const done = await control(incoming.url, body.length ? JSON.parse(body) : {}).catch((error) => ({ error: error.message }));

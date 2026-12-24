@@ -94,6 +94,9 @@ async function forgetPerson(ctx, who) {
     ctx.db.prepare("DELETE FROM outbox WHERE install = ?").bind(who.id),
     ctx.db.prepare("DELETE FROM usage WHERE who = ?").bind(`i ${who.id}`),
     ctx.db.prepare("DELETE FROM taken WHERE who = ?").bind(`i ${who.id}`),
+    // The subscription's month stays counted, but not with which flights, except
+    // those another iPhone of its owner still follows.
+    ctx.db.prepare("DELETE FROM taken WHERE who = ? AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.who = taken.who AND f.leg = taken.leg)").bind(`b ${who.buyer?.id ?? ""}`),
     ctx.db.prepare("DELETE FROM installs WHERE id = ?").bind(who.id),
   ]);
 }

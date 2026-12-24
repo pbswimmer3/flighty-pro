@@ -428,6 +428,24 @@ test("stopping doesn't bring one back once it has begun, a second iPhone doesn't
   assert.equal(w.source.follows.size, 10);
 });
 
+test("deleting everything leaves a number for the month, and nothing that says which flights", async () => {
+  const flights = month(3);
+  const w = world({ flights, appleRoot: apple.root });
+  const purchase = await buy();
+  const [one, two] = [await w.join("one", { purchase }), await w.join("two", { purchase })];
+  const { body } = await w.follow(one, flights[0]);
+  await w.call("DELETE", `/v1/follows/${body.id}`, { pass: one.pass });
+  await w.follow(one, flights[1]);
+  await w.follow(two, flights[1]);
+  await w.follow(two, flights[2]);
+  await w.call("DELETE", "/v1/me", { pass: one.pass });
+  const kept = () => ask(w, "SELECT leg FROM taken ORDER BY leg").then((rows) => rows.map(({ leg }) => leg.split(":")[0]));
+  assert.deepEqual(await kept(), ["BA601", "BA602"], "what the other iPhone follows");
+  await w.call("DELETE", "/v1/me", { pass: two.pass });
+  assert.deepEqual(await kept(), []);
+  assert.deepEqual((await ask(w, "SELECT used FROM usage WHERE who LIKE 'b %' AND kind = 'flight'")).map(({ used }) => used), [3]);
+});
+
 test("a flight far ahead that is dropped before it begins gives its place back, unless the other iPhone has it", async () => {
   const at = Date.UTC(2027, 2, 9, 12), flight = ba(117, { departs: at });
   const w = world({ flights: [flight], appleRoot: apple.root });

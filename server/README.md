@@ -33,23 +33,37 @@ node deploy.js           what it can do: try, up, check, paid on, paid off
   replaced without an app update. FlightByte is the paid one. Norway's airports
   publish their boards for free, and those improve what FlightByte says.
 - **Limits** (`src/usage.js`, sizes in `src/config.js`): searches and follows
-  per person per day; lookups and follows for everyone per month. Each is taken
-  before the call is made, in one database statement, so ten requests at once
-  can't pass a limit of nine.
+  per person per day; live flights per subscription per month; lookups and
+  follows for everyone per month. Each is taken before the call is made, in one
+  database statement, so ten requests at once can't pass a limit of nine. One
+  is given back only after a clear refusal. No answer means it may have
+  happened, so it stays counted.
 - **One flight, one payment** (`src/follows.js`): however many people follow a
-  flight, the source is asked to follow it once, under a key that makes asking
-  twice harmless. When the last person leaves, that follow is paused, not
+  flight, the source is asked to follow it once, under a key of its own. If the
+  answer gets lost, the source's list of follows is read before anything is
+  asked for again. When the last person leaves, that follow is paused, not
   deleted, so someone who comes back doesn't cost a second one.
-- **The two free flights** are counted at Apple, per iPhone. Stopping a flight
-  and following it again doesn't use another one.
-- **The switch**: paid calls happen only while `PAID_CALLS` is `on`. If the
-  source refuses the key or runs out, the server also pauses by itself.
+- **The two free flights** are counted at Apple, per iPhone. Nobody can tell two
+  passes of one iPhone apart, so reading and writing that count is done by one
+  request at a time for the whole server (`src/lock.js`). Stopping a flight and
+  following it again doesn't use another one.
+- **A subscription's month** (`FLIGHTS_PER_BUYER` in `wrangler.toml`): a flight
+  counts in the month it leaves, once per subscription.
+- **The switch, the plan and its month** are rows in the table `switches`, set
+  by `deploy.js`, not settings of a version. No row means off. If the source
+  refuses the key or runs out, the server also pauses by itself.
+- **The timer** (`src/timer.js`) has two halves, a few minutes apart. Every
+  request and every half is written for a free Worker: `src/run.js` counts its
+  database queries, and it stops for the next run before 50. Cloudflare's page
+  says 1,000 on the free plan (read on 2026-12-23); the tests fail above 50. A
+  flight that fails doesn't hold up the others, and is tried again later and
+  later.
 - **What the limits don't stop**: DeviceCheck says that an iPhone is real, not
   which one it is. Someone with a changed app could ask for pass after pass and
   use up the day's lookups for everyone. It can't cost more than the limits.
 - **What is kept**: a random number per copy of the app, the flights it
-  follows, and where to send alerts. A flight is deleted two days after it
-  lands. `src/log.js` can only write a fixed list of words and numbers, so a
+  follows, where to send alerts, and for a subscription the end of each payment.
+  A flight is deleted two days after it lands. `src/log.js` can only write a fixed list of words and numbers, so a
   flight number or a person can't end up in a log.
 
 A free Worker gets 10 ms of computing per request. The heaviest step, checking a
@@ -63,8 +77,9 @@ question 0.2 ms.
 | 401 | `no_pass`, `no_proof` | Ask for a new pass; Apple doesn't vouch for this iPhone |
 | 402 | `trial_used` | Both free flights are used and there is no subscription |
 | 404 | `not_found`, `out_of_reach` | No such flight; too far ahead for anyone to know |
-| 429 | `daily_limit`, `too_many` | This person's limit, with `Retry-After` |
-| 503 | `busy` | The same copy of the app is still following or stopping something |
+| 429 | `daily_limit`, `too_many` | This person's limit for a day, with `Retry-After`; as many flights as one person may follow at a time |
+| 429 | `month_limit` | The subscription's flights for that month are used: `limit`, `month`, and `again`, the first day that has more |
+| 503 | `busy` | The same copy of the app is still following or stopping something, or many people are starting a free flight |
 | 503 | `budget_used`, `paused`, `source_down`, `apple_down` | Nothing to do with this person. The app uses its own data |
 
 ## Trying things out
@@ -75,6 +90,7 @@ While `npm start` runs:
 curl -d '{"number":"BA117","delay":45}' http://127.0.0.1:8787/local/change
 curl -d '{"number":"BA117","gate":"C62"}' http://127.0.0.1:8787/local/change
 curl -d '{"down":true}' http://127.0.0.1:8787/local/down
+curl -d '{"limit":1}' http://127.0.0.1:8787/local/flights-per-buyer
 curl http://127.0.0.1:8787/local/state
 ```
 

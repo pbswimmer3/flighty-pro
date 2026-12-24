@@ -35,6 +35,7 @@ const flights = [
   pretendFlight({ code: "JL", number: "73", from: "HNL", to: "HND", departs: soon + 3 * HOUR, minutes: 510, terminal: "2", gate: "C1", tail: "JA873J", model: "Boeing 787-9", arrTerminal: "3" }),
   pretendFlight({ code: "NH", number: "183", from: "HNL", to: "NRT", departs: soon + 3 * HOUR, minutes: 525, terminal: "2", gate: "C4", tail: "JA381A", model: "Airbus A380-800", arrTerminal: "1" }),
   pretendFlight({ code: "KE", number: "54", from: "HNL", to: "ICN", departs: soon + 3 * HOUR, minutes: 580, terminal: "2", gate: "C7", tail: "HL8081", model: "Boeing 787-9", arrTerminal: "2" }),
+  pretendFlight({ code: "OZ", number: "231", from: "HNL", to: "ICN", departs: soon + 4 * HOUR, minutes: 585, terminal: "2", gate: "C9", tail: "HL8078", model: "Airbus A350-900", arrTerminal: "1" }),
 ];
 const source = pretendSource(flights);
 const bits = pretendDeviceCheck();

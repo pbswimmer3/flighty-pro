@@ -1,8 +1,8 @@
-import { deliver } from "./alerts.js";
 import { improve, store } from "./flights.js";
 import { follow, lookup, parseDay, parseNumber, status, unfollow, drop } from "./follows.js";
 import { json, readJSON, Refusal, refusal } from "./http.js";
-import { person, readAppleNotice, startSession } from "./people.js";
+import { alone, person, readAppleNotice, startSession } from "./people.js";
+import { check } from "./check.js";
 
 /** Everything the server does, given its database, sources and clock. */
 export async function handle(request, ctx) {
@@ -41,9 +41,11 @@ async function answer(request, ctx, path, query) {
       return [route, json(200, { on: await setPush(ctx, await person(ctx, request), await readJSON(request)) })];
     }
     if (path === "/v1/me" && is("DELETE", "forget")) {
-      await forgetPerson(ctx, await person(ctx, request));
+      const who = await person(ctx, request);
+      await alone(ctx, who, () => forgetPerson(ctx, who));
       return [route, json(204, null)];
     }
+    if (path === "/v1/check" && is("POST", "check")) return [route, json(200, await check(ctx, request))];
 
     if (path === "/v1/webhooks/flights" && is("POST", "flight_webhook")) return [route, await flightWebhook(ctx, request)];
     if (path === "/v1/webhooks/apple" && is("POST", "apple_webhook")) {
@@ -81,6 +83,7 @@ async function forgetPerson(ctx, who) {
   await ctx.db.batch([
     ctx.db.prepare("DELETE FROM outbox WHERE install = ?").bind(who.id),
     ctx.db.prepare("DELETE FROM usage WHERE who = ?").bind(`i ${who.id}`),
+    ctx.db.prepare("DELETE FROM taken WHERE install = ?").bind(who.id),
     ctx.db.prepare("DELETE FROM installs WHERE id = ?").bind(who.id),
   ]);
 }
@@ -93,14 +96,13 @@ async function flightWebhook(ctx, request) {
   const row = await ctx.db.prepare("SELECT leg FROM flights WHERE upstream_id = ?").bind(news.followID).first();
   // Neither is a fault, and an error would only bring it back again.
   if (seen || !row) return json(200, { ok: true });
+  const upstream = news.isLast ? "done" : news.isStopped ? "paused" : null;
   if (news.snapshot) {
     // The leg keeps the name people followed it under, wherever it ends up.
     const snapshot = await improve(ctx, { ...news.snapshot, leg: row.leg });
-    await store(ctx, snapshot, { eventID: news.eventID, upstreamDone: news.isLast });
-  } else if (news.isLast) {
-    await ctx.db.prepare("UPDATE flights SET upstream_state = 'done' WHERE leg = ?").bind(row.leg).run();
+    await store(ctx, snapshot, { eventID: news.eventID, upstream });
+  } else if (upstream) {
+    await ctx.db.prepare("UPDATE flights SET upstream_state = ? WHERE leg = ?").bind(upstream, row.leg).run();
   }
   return json(200, { ok: true });
 }
-
-export { deliver };

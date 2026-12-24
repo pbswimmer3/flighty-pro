@@ -1,4 +1,4 @@
-import { hmac, same, utf8 } from "../bytes.js";
+import { hmac, same, sha256, utf8 } from "../bytes.js";
 import { HOUR, MINUTE } from "../config.js";
 import { legID } from "../snapshot.js";
 import { SourceError } from "./index.js";
@@ -13,12 +13,12 @@ const HOST = "https://api.flightbyte.dev";
 const PHASES = new Set(["scheduled", "boarding", "departed", "en_route", "landed", "arrived", "cancelled", "diverted"]);
 
 export function flightByte({ key, webhookSecret, fetch }) {
-  async function call(method, path, body) {
+  async function call(method, path, body, extra = {}) {
     let response;
     try {
       response = await fetch(new Request(HOST + path, {
         method,
-        headers: { "x-api-key": key, accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) },
+        headers: { "x-api-key": key, accept: "application/json", ...(body ? { "content-type": "application/json" } : {}), ...extra },
         body: body && JSON.stringify(body),
         redirect: "manual",
         signal: AbortSignal.timeout(8_000),
@@ -28,6 +28,9 @@ export function flightByte({ key, webhookSecret, fetch }) {
     }
     if (response.ok) return response.status === 204 ? null : response.json().catch(() => { throw new SourceError("unreadable"); });
     if (response.status === 404) return undefined;
+    // No new follows left in the plan. Lookups and the follows it has go on, and
+    // the refused one isn't charged, so asking again now and then is free.
+    if (response.status === 402 && method === "POST") throw new SourceError("no_follows_left", { status: 402, full: 6 * HOUR });
     // Neither is over in a minute: no key, no credit, or a closed account.
     if ([401, 402, 403].includes(response.status)) throw new SourceError("refused", { status: response.status, pause: 6 * HOUR });
     if (response.status === 429) {
@@ -52,19 +55,38 @@ export function flightByte({ key, webhookSecret, fetch }) {
       return { legs: [snapshot], others: [...new Set(others)] };
     },
 
-    /** Changes to one leg arrive as webhooks until it has landed. Costs one follow. */
+    /**
+     * Changes to one leg arrive as webhooks until it has landed. Costs one
+     * follow, also if the answer is lost and it is asked for again: the key
+     * names the leg, and the same key gets the same follow.
+     */
     async follow(snapshot, webhookURL) {
-      const made = await call("POST", "/v1/subscriptions", {
-        carrier: snapshot.code, flightNumber: snapshot.number, date: snapshot.day,
-        origin: snapshot.from.iata, destination: snapshot.to.iata,
-        webhookUrl: webhookURL, secret: webhookSecret, delayThresholdMinutes: 5,
-      });
-      if (!made?.id) throw new SourceError("failed");
-      return made.id;
+      const { code, number, day, from, to } = snapshot;
+      try {
+        const made = await call("POST", "/v1/subscriptions", {
+          carrier: code, flightNumber: number, date: day, origin: from.iata, destination: to.iata,
+          webhookUrl: webhookURL, secret: webhookSecret, delayThresholdMinutes: 5,
+        }, { "idempotency-key": await sha256(utf8(`${webhookURL} ${snapshot.leg}`)) });
+        if (made?.id) return made.id;
+      } catch (error) {
+        if (error.status !== 409) throw error;
+        // It has it already, and says so instead of naming it.
+        const list = await call("GET", `/v1/subscriptions?carrier=${encodeURIComponent(code)}&flightNumber=${encodeURIComponent(number)}&date=${encodeURIComponent(day)}`);
+        const same = (list?.data ?? []).find((s) => s.webhookUrl === webhookURL && String(s.flightKey).endsWith(`@${from.iata}-${to.iata}`));
+        if (same?.id) return same.id;
+      }
+      throw new SourceError("failed");
     },
 
-    async unfollow(id) {
-      await call("DELETE", `/v1/subscriptions/${encodeURIComponent(id)}`);
+    pause: (id) => call("POST", `/v1/subscriptions/${encodeURIComponent(id)}/pause`),
+    resume: (id) => call("POST", `/v1/subscriptions/${encodeURIComponent(id)}/resume`),
+    unfollow: (id) => call("DELETE", `/v1/subscriptions/${encodeURIComponent(id)}`),
+
+    /** For the check after deploying. Asks for the list of follows, which is free. */
+    async check() {
+      if (!key) return "not set";
+      try { return (await call("GET", "/v1/subscriptions?limit=1")) ? "ok" : "answered 404"; }
+      catch (error) { return error.reason === "refused" ? "key refused" : error.status ? `answered ${error.status}` : "unreachable"; }
     },
 
     /** Checks who sent a webhook and turns it into facts. `null` if it isn't theirs. */
@@ -78,11 +100,14 @@ export function flightByte({ key, webhookSecret, fetch }) {
       let body;
       try { body = JSON.parse(new TextDecoder().decode(raw)); } catch { return null; }
       if (typeof body?.id !== "string" || typeof body.subscriptionId !== "string") return null;
+      const snapshot = body.flight ? read(body.flight, body.flight.date) : null;
+      // It puts messages in order, so one without it can't be left at zero.
+      if (snapshot) snapshot.toldAt ||= Date.parse(body.createdAt) || sentAt;
       return {
-        eventID: body.id,
-        followID: body.subscriptionId,
-        isLast: body.type === "subscription.completed" || body.type === "subscription.suspended",
-        snapshot: body.flight ? read(body.flight, body.flight.date) : null,
+        eventID: body.id, followID: body.subscriptionId, snapshot,
+        isLast: body.type === "subscription.completed",
+        // Too many of its messages didn't get through. It can be resumed.
+        isStopped: body.type === "subscription.suspended",
       };
     },
   };

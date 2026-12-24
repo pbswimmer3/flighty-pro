@@ -1,8 +1,9 @@
 import { DAY, HOUR, MINUTE } from "./config.js";
 import { Refusal } from "./http.js";
 import { queueAlerts } from "./alerts.js";
+import { changesBetween } from "./changes.js";
 import { arrival, departure, endsAt, goodFor } from "./snapshot.js";
-import { pausePaid, takeLookup } from "./usage.js";
+import { pause, takeLookup } from "./usage.js";
 
 // The shared cache. Everyone asking about a leg gets the same copy, and only
 // one of them causes a lookup.
@@ -67,7 +68,13 @@ export async function current(ctx, leg) {
       const fresh = found.legs.find((other) => other.to.iata === known.to.iata) ?? found.legs[0];
       // It was there before. One empty answer is no reason to forget it.
       if (!fresh) { await ctx.db.prepare("UPDATE flights SET checked_at = ? WHERE leg = ?").bind(ctx.now(), leg).run(); return better; }
-      return store(ctx, await improve(ctx, { ...fresh, leg }));
+      const news = await improve(ctx, { ...fresh, leg });
+      // It should have told us. Resuming a follow costs nothing and mends one
+      // that stopped; the timer does that.
+      if (row.upstream_state === "on" && changesBetween(known, news).length) {
+        await ctx.db.prepare("UPDATE flights SET upstream_state = 'paused' WHERE leg = ? AND upstream_state = 'on'").bind(leg).run();
+      }
+      return store(ctx, news);
     }, async () => better);
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
@@ -93,8 +100,9 @@ async function ask(ctx, asked) {
 
 export async function sourceFailed(ctx, error) {
   ctx.log("source_failed", { source: ctx.paid?.name, reason: error.reason ?? "bug", status: error.status });
-  if (error.pause) await pausePaid(ctx, error.pause);
-  throw new Refusal(503, error.pause ? "paused" : "source_down");
+  if (error.pause) await pause(ctx, "paid", error.pause);
+  if (error.full) await pause(ctx, "follows", error.full);
+  throw new Refusal(503, error.full ? "budget_used" : error.pause ? "paused" : "source_down");
 }
 
 export async function improve(ctx, snapshot) {
@@ -129,8 +137,9 @@ async function turn(ctx, id, work, otherwise) {
 /**
  * Keeps what a source said and tells the people following it what changed.
  * @param eventID the webhook it came in, so a repeat changes nothing
+ * @param upstream what became of the source's follow, if the message says so
  */
-export async function store(ctx, snapshot, { eventID, upstreamDone = false } = {}) {
+export async function store(ctx, snapshot, { eventID, upstream } = {}) {
   const now = ctx.now();
   const row = await legRow(ctx, snapshot.leg);
   const old = parse(row);
@@ -143,8 +152,8 @@ export async function store(ctx, snapshot, { eventID, upstreamDone = false } = {
   statements.push(ctx.db.prepare(
     `INSERT INTO flights (leg, designator, day, data, told_at, checked_at, departs_at, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (leg) DO UPDATE SET data = excluded.data, told_at = excluded.told_at, checked_at = excluded.checked_at,
-       departs_at = excluded.departs_at, ends_at = excluded.ends_at${upstreamDone ? ", upstream_state = 'done'" : ""}`)
-    .bind(kept.leg, `${kept.code}${kept.number}`, kept.day, JSON.stringify(kept), kept.toldAt, now, departure(kept), endsAt(kept)));
+       departs_at = excluded.departs_at, ends_at = excluded.ends_at, upstream_state = COALESCE(?, upstream_state)`)
+    .bind(kept.leg, `${kept.code}${kept.number}`, kept.day, JSON.stringify(kept), kept.toldAt, now, departure(kept), endsAt(kept), upstream ?? null));
   const alerts = old && isNews ? await queueAlerts(ctx, old, snapshot, eventID ?? `${snapshot.leg} ${now}`) : [];
   // All or nothing: an event is only "seen" once its alerts are written down.
   await ctx.db.batch([...statements, ...alerts]);

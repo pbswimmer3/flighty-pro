@@ -33,7 +33,12 @@ async function readPass(ctx, token, slack = 0) {
  */
 export async function startSession(ctx, { device, purchase, pass }) {
   const buyer = purchase ? await readPurchase(ctx, purchase) : null;
-  const used = typeof device === "string" && device ? await freeUsed(ctx, device) : null;
+  let used = null;
+  if (typeof device === "string" && device) {
+    // Someone who has paid gets in without the count of free flights.
+    try { used = await ctx.deviceCheck.used(device); }
+    catch (error) { if (!buyer) throw deviceRefusal(error); }
+  }
   if (!buyer && used === null) throw new Refusal(401, "no_proof");
 
   const old = await readPass(ctx, pass, PASS_RENEWABLE);
@@ -46,11 +51,6 @@ export async function startSession(ctx, { device, purchase, pass }) {
     .bind(id, ctx.now(), used ?? 0, buyer, used === null ? 0 : 1).run();
   const made = await makePass(ctx, id);
   return { pass: made.token, until: new Date(made.until).toISOString() };
-}
-
-async function freeUsed(ctx, device) {
-  try { return await ctx.deviceCheck.used(device); }
-  catch (error) { throw deviceRefusal(error); }
 }
 
 function deviceRefusal(error) {
@@ -69,6 +69,23 @@ export async function person(ctx, request) {
   const who = { id, install, buyer: buyer || null, isBuyer, key: isBuyer ? `b ${buyer.id}` : `i ${id}` };
   await takeFromPerson(ctx, who.key, "request", ctx.cfg.requestsPerPerson);
   return who;
+}
+
+/**
+ * Does one thing at a time for one copy of the app. Two taps on Follow, or a
+ * second try while the first is still under way, must not count twice.
+ */
+export async function alone(ctx, who, work) {
+  for (let i = 0; i < 20; i++) {
+    const now = ctx.now(), until = now + 60_000;
+    const mine = await ctx.db.prepare("UPDATE installs SET busy_until = ? WHERE id = ? AND busy_until <= ?").bind(until, who.id, now).run();
+    if (mine.meta.changes) {
+      try { return await work(); }
+      finally { await ctx.db.prepare("UPDATE installs SET busy_until = 0 WHERE id = ? AND busy_until = ?").bind(who.id, until).run(); }
+    }
+    await ctx.sleep(500);
+  }
+  throw new Refusal(503, "busy", { retryAfter: 5 });
 }
 
 export const freeLeft = (ctx, install) => Math.max(ctx.cfg.freeFlights - install.free_used + install.free_credit, 0);
@@ -121,34 +138,36 @@ export async function readAppleNotice(ctx, { signedPayload }) {
 
 // MARK: - Free flights
 
-/** Takes one free flight, on Apple's count, or refuses. */
-export async function takeFree(ctx, who, device) {
+/**
+ * Takes one free flight for this leg, on Apple's count, or refuses. Once per
+ * leg: stopping and starting the same flight again is one flight. Only inside
+ * `alone`, or two at once would both read the same count.
+ */
+export async function takeFree(ctx, who, leg, device) {
+  if (await ctx.db.prepare("SELECT 1 FROM taken WHERE install = ? AND leg = ?").bind(who.id, leg).first()) return;
+  const taken = ctx.db.prepare("INSERT INTO taken (install, leg) VALUES (?, ?)").bind(who.id, leg);
+  const { free_credit: credit } = await ctx.db.prepare("SELECT free_credit FROM installs WHERE id = ?").bind(who.id).first();
+  if (credit > 0) {
+    await ctx.db.batch([ctx.db.prepare("UPDATE installs SET free_credit = free_credit - 1 WHERE id = ?").bind(who.id), taken]);
+    return;
+  }
   if (typeof device !== "string" || !device) throw new Refusal(401, "no_proof");
-  const now = ctx.now();
-  // Two taps at once would both read the same count.
-  const mine = await ctx.db.prepare("UPDATE installs SET busy_until = ? WHERE id = ? AND busy_until <= ?").bind(now + 15_000, who.id, now).run();
-  if (!mine.meta.changes) throw new Refusal(429, "busy", { retryAfter: 5 });
+  const count = (used) => ctx.db.prepare("UPDATE installs SET free_used = ? WHERE id = ?").bind(used, who.id);
   try {
-    const install = await ctx.db.prepare("SELECT * FROM installs WHERE id = ?").bind(who.id).first();
-    if (install.free_credit > 0) {
-      await ctx.db.prepare("UPDATE installs SET free_credit = free_credit - 1 WHERE id = ?").bind(who.id).run();
-      return;
-    }
     const used = await ctx.deviceCheck.used(device);
     if (used >= ctx.cfg.freeFlights) {
-      await ctx.db.prepare("UPDATE installs SET free_used = ? WHERE id = ?").bind(used, who.id).run();
+      await count(used).run();
       throw new Refusal(402, "trial_used");
     }
     await ctx.deviceCheck.setUsed(device, used + 1);
-    await ctx.db.prepare("UPDATE installs SET free_used = ? WHERE id = ?").bind(used + 1, who.id).run();
+    await ctx.db.batch([count(used + 1), taken]);
   } catch (error) {
-    if (error instanceof Refusal) throw error;
-    throw deviceRefusal(error);
-  } finally {
-    await ctx.db.prepare("UPDATE installs SET busy_until = 0 WHERE id = ?").bind(who.id).run();
+    throw error instanceof Refusal ? error : deviceRefusal(error);
   }
 }
 
 /** A free flight that never got its live updates isn't used up. */
-export const giveBackFree = (ctx, install) =>
-  ctx.db.prepare("UPDATE installs SET free_credit = free_credit + 1 WHERE id = ?").bind(install).run();
+export async function giveBackFree(ctx, install, leg) {
+  const gone = await ctx.db.prepare("DELETE FROM taken WHERE install = ? AND leg = ?").bind(install, leg).run();
+  if (gone.meta.changes) await ctx.db.prepare("UPDATE installs SET free_credit = free_credit + 1 WHERE id = ?").bind(install).run();
+}

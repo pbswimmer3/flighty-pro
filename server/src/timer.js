@@ -1,13 +1,16 @@
-import { DAY, HOUR, KEEP_AFTER, LIVE_LEAD, MINUTE } from "./config.js";
+import { DAY, HOUR, KEEP_AFTER, LIVE_LEAD, MINUTE, STUCK } from "./config.js";
 import { current, isInReach, legRow, search, store, improve } from "./flights.js";
 import { drop, start } from "./follows.js";
 import { Refusal } from "./http.js";
 import { paidIsOn } from "./usage.js";
 
 // Runs every five minutes. Each part does a little and leaves the rest for
-// next time, because a free Worker gets 10 ms of computing per run.
+// next time, because a free Worker gets 10 ms of computing and 50 requests to
+// others per run.
 
 export async function tick(ctx) {
+  // The check after deploying reads this: is the timer running at all?
+  await ctx.db.prepare("INSERT INTO switches (name, value, until) VALUES ('timer', 'ran', ?) ON CONFLICT (name) DO UPDATE SET until = excluded.until").bind(ctx.now()).run();
   for (const part of [endExpired, findWaiting, beginFollows, checkQuiet, () => ctx.deliver(), forget]) {
     try { await part(ctx); }
     catch (error) { if (!(error instanceof Refusal)) ctx.log("timer_failed", { reason: part.name || "deliver" }); }
@@ -44,11 +47,14 @@ async function findWaiting(ctx) {
 }
 
 async function beginFollows(ctx) {
+  if (!(await paidIsOn(ctx))) return;
   const now = ctx.now();
+  // The ones already paid for first: they go on even in a month that is full.
   const due = await all(ctx,
-    `SELECT DISTINCT d.leg FROM flights d JOIN follows f ON f.leg = d.leg
-     WHERE d.upstream_state = 'none' AND d.data IS NOT NULL AND d.departs_at < ? AND d.ends_at > ? ORDER BY d.departs_at LIMIT 5`,
-    now + LIVE_LEAD, now);
+    `SELECT DISTINCT d.leg, d.upstream_state FROM flights d JOIN follows f ON f.leg = d.leg
+     WHERE (d.upstream_state IN ('none', 'paused') OR (d.upstream_state = 'starting' AND d.upstream_at < ?))
+       AND d.data IS NOT NULL AND d.departs_at < ? AND d.ends_at > ? ORDER BY d.upstream_state != 'paused', d.departs_at LIMIT 5`,
+    now - STUCK, now + LIVE_LEAD, now);
   for (const { leg } of due) await start(ctx, leg);
 }
 
@@ -73,12 +79,18 @@ async function checkQuiet(ctx) {
 /** Nothing about where anyone flew is kept for more than two days after landing. */
 async function forget(ctx) {
   const now = ctx.now();
+  // Once an hour. It reads whole tables, and a free database allows 5 million rows a day.
+  if (now % HOUR >= 5 * MINUTE) return;
   const old = now - KEEP_AFTER;
   // A free flight that never showed up in anyone's records isn't used up.
   const never = await all(ctx,
     "SELECT f.* FROM follows f JOIN flights d ON d.leg = f.leg WHERE d.data IS NULL AND d.ends_at < ? LIMIT 10", now);
   for (const made of never) await drop(ctx, made);
+  // A paused follow would wait at the source for good.
+  const paused = await all(ctx, "SELECT upstream_id FROM flights WHERE upstream_state = 'paused' AND upstream_id IS NOT NULL AND ends_at < ? LIMIT 5", old);
+  if (await paidIsOn(ctx)) for (const { upstream_id: id } of paused) ctx.later(ctx.paid.unfollow(id).catch(() => {}));
   await ctx.db.batch([
+    ctx.db.prepare("DELETE FROM taken WHERE leg IN (SELECT leg FROM flights WHERE ends_at < ?)").bind(old),
     ctx.db.prepare("DELETE FROM follows WHERE leg IN (SELECT leg FROM flights WHERE ends_at < ?)").bind(old),
     ctx.db.prepare("DELETE FROM flights WHERE ends_at < ?").bind(old),
     ctx.db.prepare("DELETE FROM searches WHERE good_until < ? AND busy_until < ?").bind(old, old),
@@ -86,6 +98,7 @@ async function forget(ctx) {
     ctx.db.prepare("DELETE FROM events WHERE seen_at < ?").bind(old),
     ctx.db.prepare("DELETE FROM usage WHERE until < ?").bind(now - DAY),
     ctx.db.prepare("DELETE FROM boards WHERE fetched_at < ?").bind(now - DAY),
+    ctx.db.prepare("DELETE FROM tokens WHERE until < ?").bind(now),
     ctx.db.prepare("DELETE FROM installs WHERE seen_at < ? AND id NOT IN (SELECT install FROM follows)").bind(now - 400 * DAY),
     ctx.db.prepare("DELETE FROM buyers WHERE expires_at < ? AND id NOT IN (SELECT buyer FROM installs WHERE buyer IS NOT NULL)").bind(now - 400 * DAY),
   ]);

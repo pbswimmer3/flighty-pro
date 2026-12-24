@@ -46,19 +46,25 @@ export async function takeFromPerson(ctx, person, kind, limit) {
 
 // MARK: Money
 
-/** Whether paid calls may be made at all right now. */
-export async function paidIsOn(ctx) {
-  if (!ctx.cfg.paidCalls || !ctx.paid?.isReady) return false;
-  const row = await ctx.db.prepare("SELECT value, until FROM switches WHERE name = 'paid'").first();
+async function isOn(ctx, name) {
+  const row = await ctx.db.prepare("SELECT value, until FROM switches WHERE name = ?").bind(name).first();
   return !(row?.value === "off" && (row.until === null || row.until > ctx.now()));
 }
 
-/** Stops paid calls for a while: the source said no, and asking again is no use. */
-export async function pausePaid(ctx, forMS) {
+/** Whether paid calls may be made at all right now. */
+export async function paidIsOn(ctx) {
+  return ctx.cfg.paidCalls && Boolean(ctx.paid?.isReady) && isOn(ctx, "paid");
+}
+
+/**
+ * Stops something for a while: the source said no, and asking again is no use.
+ * @param name "paid" for every paid call, "follows" for new follows only
+ */
+export async function pause(ctx, name, forMS) {
   await ctx.db.prepare(
-    `INSERT INTO switches (name, value, until) VALUES ('paid', 'off', ?)
+    `INSERT INTO switches (name, value, until) VALUES (?, 'off', ?)
      ON CONFLICT (name) DO UPDATE SET value = 'off', until = MAX(until, excluded.until) WHERE until IS NOT NULL OR value != 'off'`)
-    .bind(ctx.now() + forMS).run();
+    .bind(name, ctx.now() + forMS).run();
 }
 
 export async function takeLookup(ctx) {
@@ -71,12 +77,14 @@ export async function takeLookup(ctx) {
   throw new Refusal(503, "budget_used");
 }
 
-export const takeFollow = (ctx) => take(ctx.db, "all", monthPeriod(ctx.now(), ctx.cfg.budgetDay), "follow", ctx.cfg.followsPerMonth);
+export const takeFollow = async (ctx) => (await isOn(ctx, "follows"))
+  && take(ctx.db, "all", monthPeriod(ctx.now(), ctx.cfg.budgetDay), "follow", ctx.cfg.followsPerMonth);
 export const giveBackFollow = (ctx) => giveBack(ctx.db, "all", monthPeriod(ctx.now(), ctx.cfg.budgetDay), "follow");
 
 /** What the app's Settings line says: working, paused, or full for this month. */
 export async function serviceState(ctx) {
   if (!(await paidIsOn(ctx))) return "paused";
+  if (!(await isOn(ctx, "follows"))) return "full";
   const month = monthPeriod(ctx.now(), ctx.cfg.budgetDay);
   if ((await used(ctx.db, "all", month, "follow")) >= ctx.cfg.followsPerMonth) return "full";
   return "working";

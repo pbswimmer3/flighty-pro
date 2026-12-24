@@ -137,6 +137,53 @@ test("when the source's messages stop, the server looks for itself and still tel
   assert.equal(w.source.lookups, 2, "over is over");
 });
 
+test("a follow the source stopped, or that missed something, is resumed at no cost", async () => {
+  const { w } = await followed();
+  const state = async () => (await w.ctx.db.prepare("SELECT upstream_state AS s FROM flights").first()).s;
+  await w.webhook({ follow: "sub_1", type: "subscription.suspended", flight: flight({ at: NOW + 1000 }) });
+  assert.equal(await state(), "paused");
+  await tick(w.ctx);
+  assert.equal(await state(), "on");
+
+  // Its messages stopped without a word. Looking finds the change; then it is resumed.
+  w.source.follows.get("sub_1").isPaused = true;
+  w.now = DEPARTS - 3 * HOUR;
+  w.source.flights[0] = flight({ gate: "C62", at: w.now });
+  await tick(w.ctx);
+  await tick(w.ctx);
+  assert.deepEqual([await state(), w.source.running, w.source.follows.size], ["on", 1, 1]);
+  assert.equal(w.push.sent.length, 1);
+});
+
+test("a message without the time its facts are from still counts", async () => {
+  const { w } = await followed();
+  const change = flight({ gate: "C62" });
+  delete change.fetchedAt;
+  w.now += MIN;
+  await w.webhook({ follow: "sub_1", flight: change });
+  assert.equal(w.push.sent.length, 1);
+});
+
+test("a hundred people on one flight are all told, once each, within what Cloudflare allows", async () => {
+  const w = world({ flights: [flight()] });
+  const count = 100;
+  await w.ctx.db.batch(Array.from({ length: count }, (_, i) => [
+    w.ctx.db.prepare("INSERT INTO installs (id, seen_at, push_token, push_env, push_prefs) VALUES (?, ?, ?, 'production', '{}')").bind(`i${i}`, NOW, `token${i}`),
+    w.ctx.db.prepare("INSERT INTO follows (id, install, leg, flight, kind, created_at) VALUES (?, ?, ?, ?, 'free', ?)").bind(`f${i}`, `i${i}`, "BA117:2027-01-12@LHR-JFK", FLIGHT, NOW),
+  ]).flat());
+  await w.follow(await w.join(), flight());
+  let left = 48, asked = 0;
+  w.ctx.fetchesLeft = () => left;
+  const { prepare } = w.ctx.db;
+  w.ctx.db.prepare = (sql) => { asked += 1; return prepare(sql); };
+  await w.webhook({ follow: "sub_1", flight: flight({ gate: "C62", at: NOW + 1000 }) });
+  assert.equal(w.push.sent.length, 48);
+  assert.ok(asked < 40, `${asked} database queries`);
+  for (let i = 0; i < 3; i++) { w.now += 5 * MIN; await tick(w.ctx); }
+  assert.equal(w.push.sent.length, count);
+  assert.equal(new Set(w.push.sent.map((m) => m.token)).size, count);
+});
+
 test("the last message ends it, and nobody can turn alerts on with nonsense", async () => {
   const { w, who } = await followed();
   await w.webhook({ follow: "sub_1", type: "subscription.completed", flight: flight({ phase: "arrived", belt: "4", depAct: DEPARTS, arrAct: DEPARTS + 8 * HOUR, at: NOW + 1000 }) });

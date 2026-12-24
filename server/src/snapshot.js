@@ -30,8 +30,9 @@ export const endsAt = (s) => arrival(s) + 2 * HOUR;
  */
 export function goodFor(s, now, hasWebhook = false) {
   if (isOver(s) || now > endsAt(s)) return 12 * HOUR;
-  if (hasWebhook) return 45 * MINUTE;
   const wait = departure(s) - now;
+  // The plan has 40 lookups for each flight followed.
+  if (hasWebhook) return wait > 6 * HOUR ? 2 * HOUR : 45 * MINUTE;
   if (wait > DAY) return HOUR;
   if (wait > 3 * HOUR) return 15 * MINUTE;
   return 4 * MINUTE;

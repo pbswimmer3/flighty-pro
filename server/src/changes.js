@@ -13,10 +13,19 @@ const delays = (s) => ({
   arr: minutes(s.arr.scheduled, s.arr.actual ?? s.arr.estimated ?? s.arr.scheduled),
 });
 
+// Making one takes longer than everything else here together.
+const clocks = new Map();
 function clock(ms, zone, is24h) {
-  const options = { hour: is24h ? "2-digit" : "numeric", minute: "2-digit", hourCycle: is24h ? "h23" : "h12" };
-  try { return new Intl.DateTimeFormat("en-US", { ...options, timeZone: zone }).format(ms); }
-  catch { return `${new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(ms)} UTC`; }
+  const name = `${zone} ${is24h}`;
+  if (!clocks.has(name)) {
+    const options = { hour: is24h ? "2-digit" : "numeric", minute: "2-digit", hourCycle: is24h ? "h23" : "h12" };
+    let format, suffix = "";
+    try { format = new Intl.DateTimeFormat("en-US", { ...options, timeZone: zone }); }
+    catch { [format, suffix] = [new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }), " UTC"]; }
+    if (clocks.size > 200) clocks.clear();
+    clocks.set(name, (at) => format.format(at) + suffix);
+  }
+  return clocks.get(name)(ms);
 }
 
 function late(by) {

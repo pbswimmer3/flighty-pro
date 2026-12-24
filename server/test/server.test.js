@@ -76,7 +76,54 @@ test("the source's follow ends only when the last person leaves", async () => {
   await w.call("DELETE", `/v1/follows/${first}`, { pass: a.pass });
   assert.equal(w.source.follows.size, 1);
   await w.call("DELETE", `/v1/follows/${second}`, { pass: b.pass });
-  assert.equal(w.source.follows.size, 0);
+  assert.equal(w.source.running, 0);
+});
+
+test("someone who comes after the last one left costs no second follow, and gets messages again", async () => {
+  const w = world({ flights: [ba()] });
+  const [a, b] = [await w.join(), await w.join()];
+  const { id } = (await w.follow(a, ba())).body;
+  await w.call("DELETE", `/v1/follows/${id}`, { pass: a.pass });
+  assert.equal(w.source.running, 0);
+  assert.equal((await w.follow(b, ba())).status, 200);
+  assert.deepEqual([w.source.follows.size, w.source.running], [1, 1]);
+  await w.call("DELETE", `/v1/follows/${(await w.follow(b, ba())).body.id}`, { pass: b.pass });
+  w.now = Math.ceil((NOW + 13 * HOUR + 3 * DAY) / HOUR) * HOUR;
+  await tick(w.ctx);
+  await w.settle();
+  assert.equal(w.source.follows.size, 0, "nothing is left waiting at the source");
+});
+
+test("a lost answer doesn't cost a second follow", async () => {
+  const w = world({ flights: [ba()] });
+  const who = await w.join();
+  w.source.losesAnswers = true;
+  assert.equal((await w.follow(who, ba())).status, 503);
+  w.source.losesAnswers = false;
+  assert.equal((await w.follow(who, ba())).status, 200);
+  assert.equal(w.source.follows.size, 1);
+  assert.equal(w.device.bits.get(who.device), 1);
+
+  // The same when the server itself stopped half-way.
+  await w.ctx.db.prepare("UPDATE flights SET upstream_state = 'starting', upstream_id = NULL, upstream_at = ?").bind(w.now).run();
+  w.now += 6 * MIN;
+  await tick(w.ctx);
+  const state = async () => (await w.ctx.db.prepare("SELECT upstream_state AS s FROM flights").first()).s;
+  assert.equal(await state(), "starting", "it may still be under way");
+  w.now += 6 * MIN;
+  await tick(w.ctx);
+  assert.equal(await state(), "on");
+  assert.equal(w.source.follows.size, 1);
+});
+
+test("a source that names a follow it already has, instead of giving it, is understood", async () => {
+  const w = world({ flights: [ba()] });
+  const real = w.source.fetch;
+  await w.follow(await w.join(), ba());
+  await w.ctx.db.prepare("UPDATE flights SET upstream_state = 'none', upstream_id = NULL").run();
+  w.source.fetch = (request) => (request.method === "POST" ? new Response("{}", { status: 409 }) : real(request));
+  await w.follow(await w.join(), ba());
+  assert.equal((await w.ctx.db.prepare("SELECT upstream_id AS id FROM flights").first()).id, "sub_1");
 });
 
 test("no such flight is remembered, and a far-off day costs nothing", async () => {
@@ -182,6 +229,24 @@ test("401, 402, 403 and 429 from the source pause it, and none of its text gets 
   }
 });
 
+test("a plan with no follows left refuses new ones only; the rest goes on", async () => {
+  const flights = [ba(), ba({ number: "175" }), ba({ number: "179" })];
+  const w = world({ flights });
+  w.source.followsLeft = 1;
+  const first = await w.join(), second = await w.join();
+  assert.equal((await w.follow(first, flights[0])).status, 200);
+  const refused = await w.follow(second, flights[1]);
+  assert.deepEqual([refused.status, refused.body.error.code], [503, "budget_used"]);
+  assert.ok(!refused.text.includes("SECRET"));
+  const { body } = await w.call("GET", "/v1/status", { pass: second.pass });
+  assert.deepEqual([body.service, body.free.left], ["full", 2], "and no free flight is gone");
+  assert.equal((await w.look(second, flights[2], false)).status, 200, "looking still works");
+  assert.equal((await w.follow(second, flights[0])).status, 200, "so does one that is followed already");
+  w.source.followsLeft = 3;
+  w.now += 6 * HOUR + MIN;
+  assert.equal((await w.call("GET", "/v1/status", { pass: (await w.join()).pass })).body.service, "working", "a bigger plan is noticed");
+});
+
 test("a source that is down is a 503, and asked again next time", async () => {
   const w = world({ flights: [ba()] });
   w.source.refuse = "down";
@@ -245,7 +310,8 @@ test("someone can have everything about them deleted", async () => {
   await w.follow(who, ba());
   await w.allowPush(who);
   assert.equal((await w.call("DELETE", "/v1/me", { pass: who.pass })).status, 204);
-  assert.equal(w.source.follows.size, 0);
+  assert.equal(w.source.running, 0);
+  assert.equal((await w.ctx.db.prepare("SELECT COUNT(*) AS n FROM taken").first()).n, 0);
   assert.equal((await w.ctx.db.prepare("SELECT COUNT(*) AS n FROM installs").first()).n, 0);
   assert.equal((await w.look(who, ba())).status, 401);
 });

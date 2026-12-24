@@ -4,6 +4,8 @@ import { pretendFlight } from "../local/pretend.js";
 import { deviceCheck } from "../src/apple/devicecheck.js";
 import { applePush } from "../src/apple/push.js";
 import { verifyAppleJWS } from "../src/apple/jws.js";
+import { appleTokens } from "../src/apple/token.js";
+import { localD1 } from "../local/d1.js";
 import { tick } from "../src/timer.js";
 import { DAY, HOUR, NOW, pretendApple, world } from "./helpers.js";
 
@@ -20,6 +22,7 @@ before(async () => { apple = await pretendApple(); });
 const buy = (extra = {}) => apple.sign({
   bundleId: "com.personal.flightdeck", productId: PRODUCT, environment: "Production", originalTransactionId: "1000", transactionId: "1000",
   purchaseDate: NOW - DAY, expiresDate: NOW + 100 * DAY, signedDate: LATER(10), ...extra });
+const signs = () => appleTokens({ db: localD1(), now: () => NOW, teamID: "TEAM", keyID: "KEY", key: apple.p8 });
 const shop = (options = {}) => world({ flights: four, appleRoot: apple.root, ...options });
 
 // MARK: Free flights
@@ -58,6 +61,48 @@ test("two taps at once can't take one free flight twice", async () => {
   const both = await Promise.all([w.follow(who, four[1]), w.follow(who, four[2])]);
   assert.equal(both.filter((r) => r.status === 200).length, 1);
   assert.equal(w.device.bits.get("phone"), 2);
+});
+
+test("two taps on the same flight take one free flight, also when the first is slow", async () => {
+  const w = shop();
+  const who = await w.join("phone");
+  const both = await Promise.all([w.follow(who, four[0]), w.follow(who, four[0]), w.follow(who, four[0])]);
+  assert.deepEqual(both.map((r) => r.status), [200, 200, 200]);
+  assert.equal(new Set(both.map((r) => r.body.id)).size, 1);
+  assert.equal(w.device.bits.get("phone"), 1);
+});
+
+test("stopping a flight and following it again is still one free flight", async () => {
+  const w = shop();
+  const who = await w.join("phone");
+  for (let i = 0; i < 3; i++) {
+    const { body } = await w.follow(who, four[0]);
+    await w.call("DELETE", `/v1/follows/${body.id}`, { pass: who.pass });
+  }
+  assert.equal((await w.call("GET", "/v1/status", { pass: who.pass })).body.free.left, 1);
+  assert.equal((await w.follow(who, four[1])).status, 200);
+  assert.equal((await w.follow(who, four[0])).status, 200, "still the first one");
+  assert.equal((await w.follow(who, four[2])).status, 402);
+  assert.equal(w.source.follows.size, 2);
+});
+
+test("being refused doesn't use up the day's follows, and says why each time", async () => {
+  const w = shop({ env: { FOLLOWS_PER_PERSON: "3" } });
+  const who = await w.join("phone");
+  await w.follow(who, four[0]);
+  await w.follow(who, four[1]);
+  for (let i = 0; i < 5; i++) assert.equal((await w.follow(who, four[2])).body.error.code, "trial_used");
+});
+
+test("Apple being away in the middle takes nothing", async () => {
+  const w = shop();
+  const who = await w.join("phone");
+  w.device.isDown = true;
+  assert.equal((await w.follow(who, four[0])).body.error.code, "apple_down");
+  w.device.isDown = false;
+  assert.equal((await w.call("GET", "/v1/status", { pass: who.pass })).body.free.left, 2);
+  assert.equal((await w.follow(who, four[0])).status, 200);
+  assert.equal(w.device.bits.get("phone"), 1);
 });
 
 test("a flight that couldn't be followed costs nothing", async () => {
@@ -116,6 +161,23 @@ test("a subscriber follows more than two, and no free flight is taken", async ()
   const { body } = await w.call("GET", "/v1/status", { pass: who.pass });
   assert.equal(body.subscription.active, true);
   assert.equal(body.free.left, 2);
+});
+
+test("a subscriber with two iPhones has one set of limits, and one flight on both counts once", async () => {
+  const w = shop({ env: { OPEN_FOLLOWS: "2", FOLLOWS_PER_PERSON: "2" } });
+  const purchase = await buy();
+  const [a, b] = [await w.join("one", { purchase }), await w.join("two", { purchase })];
+  for (const phone of [a, b]) for (const f of [four[0], four[1]]) assert.equal((await w.follow(phone, f)).status, 200);
+  assert.equal((await w.follow(b, four[2])).body.error.code, "too_many");
+  assert.equal(w.source.follows.size, 2);
+});
+
+test("someone who has paid gets in while Apple's count of free flights is away", async () => {
+  const w = shop();
+  w.device.isDown = true;
+  const { status, body } = await w.call("POST", "/v1/session", { body: { device: "phone", purchase: await buy() } });
+  assert.equal(status, 200);
+  assert.equal((await w.follow({ pass: body.pass, device: "phone" }, four[0])).body.kind, "paid");
 });
 
 test("purchases that aren't Apple's, aren't ours, or are only tests don't count", async () => {
@@ -183,7 +245,7 @@ test("a refund ends it at once, and an older message can't undo that", async () 
   assert.equal((await notice({ revocationDate: NOW, signedDate: LATER(20) }, "REFUND")).status, 200);
   await tick(w.ctx);
   await w.settle();
-  assert.equal(w.source.follows.size, 0);
+  assert.equal(w.source.running, 0);
   await notice({ signedDate: LATER(5) }, "DID_RENEW");
   assert.equal((await w.call("GET", "/v1/status", { pass: who.pass })).body.subscription.active, false);
   const { status } = await w.call("POST", "/v1/webhooks/apple", { body: { signedPayload: "a.b.c" } });
@@ -209,7 +271,7 @@ test("the certificate check accepts the right chain", async () => {
 test("DeviceCheck: the requests, the two bits and an iPhone nobody has seen", async () => {
   const asked = [];
   let answer = "Failed to find bit state";
-  const check = deviceCheck({ teamID: "TEAM", keyID: "KEY", key: apple.p8, now: () => NOW, fetch: async (request) => {
+  const check = deviceCheck({ token: signs(), now: () => NOW, fetch: async (request) => {
     asked.push([request.url, await request.json(), request.headers.get("authorization")]);
     return new Response(answer);
   } });
@@ -224,9 +286,29 @@ test("DeviceCheck: the requests, the two bits and an iPhone nobody has seen", as
   assert.deepEqual([head, body], [{ alg: "ES256", kid: "KEY" }, { iss: "TEAM", iat: NOW / 1000 }]);
 });
 
+test("one token for Apple, shared by every request for 40 minutes", async () => {
+  const db = localD1();
+  let now = NOW;
+  const server = () => appleTokens({ db, now: () => now, teamID: "TEAM", keyID: "KEY", key: apple.p8 });
+  const first = await server().get();
+  assert.equal(await server().get(), first, "another request, maybe on another machine");
+  now += 41 * 60_000;
+  const second = await server().get();
+  assert.notEqual(second, first);
+  await server().drop();
+  assert.notEqual(await server().get(), second);
+  assert.equal(appleTokens({ db }).isReady, false);
+});
+
+test("without a key for Apple, nothing is asked and nobody is let in free", async () => {
+  const check = deviceCheck({ token: appleTokens({ db: localD1(), now: () => NOW }), now: () => NOW, fetch: () => assert.fail("asked") });
+  await assert.rejects(check.used("token"), /not set up/);
+  assert.equal(await check.check(), "not set");
+});
+
 test("push: headers, a dead address and a failure", async () => {
   let request, status = 200, reason;
-  const push = applePush({ teamID: "TEAM", keyID: "KEY", key: apple.p8, topic: "com.personal.flightdeck", now: () => NOW,
+  const push = applePush({ token: signs(), topic: "com.personal.flightdeck",
     fetch: async (r) => { request = r; return new Response(status === 200 ? null : JSON.stringify({ reason }), { status }); } });
   const send = (env) => push.send({ token: "ab", env, payload: { aps: {} }, collapse: "x", expires: NOW + 1000 });
   assert.equal(await send("production"), "sent");
@@ -238,6 +320,9 @@ test("push: headers, a dead address and a failure", async () => {
   assert.equal(request.url, "https://api.sandbox.push.apple.com/3/device/ab");
   [status, reason] = [400, "BadDeviceToken"];
   assert.equal(await send("production"), "gone");
+  assert.equal(await push.check("production"), "ok", "a made-up address, and Apple took the key");
   [status, reason] = [503, "ServiceUnavailable"];
   assert.equal(await send("production"), "failed");
+  [status, reason] = [403, "InvalidProviderToken"];
+  assert.equal(await push.check("production"), "key refused: InvalidProviderToken");
 });

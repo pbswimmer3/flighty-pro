@@ -31,7 +31,8 @@ export function config(env) {
     // Set only by local/serve.js. A deployed server must never have these.
     allowSimulator: env.ALLOW_SIMULATOR === "1",
     allowXcodePurchases: env.ALLOW_XCODE_PURCHASES === "1",
-    // TestFlight purchases say "Sandbox". On for a test server, off for the real one.
+    // Purchases in TestFlight and by App Review say "Sandbox". Nobody who has the
+    // app from the App Store can make one.
     allowSandboxPurchases: env.ALLOW_SANDBOX_PURCHASES === "1",
   };
 }
@@ -42,5 +43,7 @@ export const DAY = 24 * HOUR;
 
 // The data source has live records from this long before departure.
 export const LIVE_LEAD = 48 * HOUR;
+// A follow that has been starting for this long never got an answer.
+export const STUCK = 10 * MINUTE;
 // Kept this long after landing, then deleted.
 export const KEEP_AFTER = 48 * HOUR;

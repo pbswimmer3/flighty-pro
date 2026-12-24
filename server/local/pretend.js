@@ -39,7 +39,9 @@ export function pretendFlight({ code = "BA", number = "117", from = "LHR", to = 
 
 /** api.flightbyte.dev, answering from `flights`. Remembers what it was asked. */
 export function pretendSource(flights = [], { now = Date.now } = {}) {
-  const me = { flights, lookups: 0, follows: new Map(), refuse: null, keys: new Set(), hosts: new Set() };
+  // `follows` are the ones paid for; `running` leaves out those that are paused.
+  const me = { flights, lookups: 0, follows: new Map(), refuse: null, followsLeft: Infinity, losesAnswers: false, keys: new Set(), hosts: new Set(),
+    get running() { return [...this.follows.values()].filter((f) => !f.isPaused).length; } };
   me.fetch = async (request) => {
     const url = new URL(request.url);
     me.hosts.add(url.host);
@@ -48,12 +50,26 @@ export function pretendSource(flights = [], { now = Date.now } = {}) {
     if (me.refuse === "down") throw new TypeError("no connection");
     const say = (status, body, headers) => new Response(JSON.stringify(body), { status, headers });
     if (me.refuse) return say(me.refuse, { statusCode: me.refuse, message: "SECRET upstream text" }, me.refuse === 429 ? { "retry-after": "120" } : {});
+    const [, , , named, act] = url.pathname.split("/");
+    if (request.method === "POST" && act) {
+      const known = me.follows.get(named);
+      if (!known) return say(404, { statusCode: 404 });
+      if (known.isPaused === (act === "pause")) return say(400, { statusCode: 400 });
+      known.isPaused = act === "pause";
+      return say(200, { id: named });
+    }
     if (request.method === "POST") {
+      const key = request.headers.get("idempotency-key");
+      const again = [...me.follows].find(([, f]) => f.key === key);
+      if (again) return say(200, { id: again[0], status: "active" });
+      if (me.follows.size >= me.followsLeft) return say(402, { statusCode: 402, code: "watched_flight_limit", message: "SECRET upstream text" });
       const id = `sub_${me.follows.size + 1}`;
-      me.follows.set(id, await request.json());
+      me.follows.set(id, { ...(await request.json()), key, isPaused: false });
+      if (me.losesAnswers) throw new TypeError("no connection");
       return say(201, { id, status: "active" });
     }
     if (request.method === "DELETE") { me.follows.delete(url.pathname.split("/").at(-1)); return new Response(null, { status: 204 }); }
+    if (url.pathname === "/v1/subscriptions") return say(200, { total: me.follows.size, data: [...me.follows].map(([id, f]) => ({ id, webhookUrl: f.webhookUrl, flightKey: `${f.carrier}${f.flightNumber}:${f.date}@${f.origin}-${f.destination}` })) });
     me.lookups += 1;
     const [, , , code, number, day] = url.pathname.split("/");
     const legs = me.flights.filter((f) => f.carrierCode === code && f.flightNumber === number && f.date === day);
@@ -81,15 +97,16 @@ export async function pretendWebhook({ secret, follow, flight, type = "flight.up
 export function pretendDeviceCheck(bits = new Map()) {
   return {
     bits, isReady: true, isDown: false,
-    check(token) {
+    verify(token) {
       if (this.isDown) throw new DeviceCheckError("unreachable");
       if (token === "fake") throw new DeviceCheckError("not_a_device");
     },
-    async used(token) { this.check(token); return bits.get(token) ?? 0; },
-    async setUsed(token, count) { this.check(token); bits.set(token, count); },
+    async used(token) { this.verify(token); return bits.get(token) ?? 0; },
+    async setUsed(token, count) { this.verify(token); bits.set(token, count); },
+    check: async () => "ok",
   };
 }
 
 export function pretendPush() {
-  return { isReady: true, sent: [], answer: "sent", async send(message) { this.sent.push(message); return this.answer; } };
+  return { isReady: true, sent: [], answer: "sent", async send(message) { this.sent.push(message); return this.answer; }, check: async () => "ok" };
 }

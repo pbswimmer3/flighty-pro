@@ -10,8 +10,10 @@ CREATE TABLE installs (
   push_token TEXT,
   push_env TEXT,
   push_prefs TEXT,
-  busy_until INTEGER NOT NULL DEFAULT 0    -- one free flight taken at a time
+  busy_until INTEGER NOT NULL DEFAULT 0    -- one follow started or stopped at a time
 );
+CREATE INDEX installs_by_push ON installs (push_token) WHERE push_token IS NOT NULL;
+CREATE INDEX installs_by_buyer ON installs (buyer) WHERE buyer IS NOT NULL;
 
 -- One subscription. The id is a keyed hash of Apple's transaction id.
 CREATE TABLE buyers (
@@ -32,7 +34,8 @@ CREATE TABLE flights (
   departs_at INTEGER NOT NULL,
   ends_at INTEGER NOT NULL,
   upstream_id TEXT,
-  upstream_state TEXT NOT NULL DEFAULT 'none'  -- none, starting, on, done
+  upstream_state TEXT NOT NULL DEFAULT 'none', -- none, starting, on, paused, done
+  upstream_at INTEGER NOT NULL DEFAULT 0   -- when it began starting
 );
 CREATE INDEX flights_by_number ON flights (designator, day);
 CREATE INDEX flights_by_upstream ON flights (upstream_id);
@@ -57,6 +60,10 @@ CREATE TABLE follows (
 );
 CREATE INDEX follows_by_leg ON follows (leg);
 
+-- Free flights already counted. Stopping and following the same one again is
+-- still one flight.
+CREATE TABLE taken (install TEXT NOT NULL, leg TEXT NOT NULL, PRIMARY KEY (install, leg));
+
 -- Counters for every limit: one person's day, everybody's day, everybody's month.
 CREATE TABLE usage (
   who TEXT NOT NULL,
@@ -79,9 +86,15 @@ CREATE TABLE outbox (
   tries INTEGER NOT NULL DEFAULT 0,
   sent_at INTEGER
 );
+CREATE INDEX outbox_waiting ON outbox (created_at) WHERE sent_at IS NULL;
 
 -- paid: 'off' stops every paid call until it is changed or runs out.
+-- follows: 'off' stops only new follows, when the plan has none left.
+-- timer: when it last ran.
 CREATE TABLE switches (name TEXT PRIMARY KEY, value TEXT NOT NULL, until INTEGER);
+
+-- What this server shows Apple to say who it is. Good for less than an hour.
+CREATE TABLE tokens (name TEXT PRIMARY KEY, value TEXT NOT NULL, until INTEGER NOT NULL);
 
 -- Free airport boards, kept for a few minutes.
 CREATE TABLE boards (airport TEXT PRIMARY KEY, body TEXT NOT NULL, fetched_at INTEGER NOT NULL);

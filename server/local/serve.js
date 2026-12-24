@@ -47,12 +47,13 @@ const env = {
   FOLLOWS_PER_MONTH: process.env.FOLLOWS_PER_MONTH ?? "1000",
   // With no address to be told at, the server never makes a follow.
   PUBLIC_URL: isReal ? "" : "https://made-up.example",
-  ALLOW_SIMULATOR: "1", ALLOW_XCODE_PURCHASES: "1",
+  ALLOW_SIMULATOR: "1", ALLOW_XCODE_PURCHASES: "1", CHECK_SECRET: process.env.CHECK_SECRET,
 };
 
 /** `simctl push` shows an alert the way Apple's service would. */
 const simulatorPush = {
   isReady: true,
+  check: async () => "ok",
   async send({ token, payload }) {
     console.log("alert:", payload.aps.alert.title, "|", payload.aps.alert.body);
     if (!has("--push") || !token.startsWith("simulator-")) return "sent";
@@ -78,7 +79,8 @@ async function control(path, body) {
   if (path === "/local/follows-per-month") { ctx.cfg.followsPerMonth = body.limit; return {}; }
   if (path === "/local/free-used") { bits.bits.clear(); for (const [token, used] of Object.entries(body)) bits.bits.set(token, used); return {}; }
   if (path === "/local/state") {
-    return { lookups: source.lookups, follows: [...source.follows.values()].map((f) => `${f.carrier}${f.flightNumber}`), freeUsed: [...bits.bits.values()] };
+    return { lookups: source.lookups, follows: [...source.follows.values()].filter((f) => !f.isPaused).map((f) => `${f.carrier}${f.flightNumber}`),
+      paidFor: source.follows.size, freeUsed: [...bits.bits.values()] };
   }
   if (path === "/local/tick") { await tick(ctx); return {}; }
   if (path === "/local/change") {
@@ -93,7 +95,7 @@ async function control(path, body) {
       arrTerminal: old.arrival.terminal, tail: old.equipment.tailNumber, model: old.equipment.name,
       ...(late ? { depEst: departs + late, arrEst: arrives + late } : {}), ...body, number: old.flightNumber });
     source.flights[i] = next;
-    const ids = [...source.follows].filter(([, f]) => f.carrier + f.flightNumber === body.number).map(([id]) => id);
+    const ids = [...source.follows].filter(([, f]) => !f.isPaused && f.carrier + f.flightNumber === body.number).map(([id]) => id);
     for (const follow of ids) await handle(await pretendWebhook({ secret, follow, flight: next }), ctx);
     return { told: ids.length };
   }

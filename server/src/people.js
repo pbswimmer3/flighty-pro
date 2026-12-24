@@ -148,22 +148,27 @@ export async function takeFree(ctx, who, leg, device) {
     return;
   }
   if (typeof device !== "string" || !device) throw new Refusal(401, "no_proof");
+  const counted = (used) => ctx.db.prepare("UPDATE installs SET free_used = ?, free_unsure = NULL WHERE id = ?").bind(used, who.id);
+  const read = async () => {
+    const used = await ctx.deviceCheck.used(device).catch((error) => { throw deviceRefusal(error); });
+    if (used < ctx.cfg.freeFlights || isOwed(install, used)) return used;
+    await counted(used).run();
+    throw new Refusal(402, "trial_used");
+  };
+  // Once before the lock: nobody without a free flight left can hold up the others.
+  await read();
   await alone(ctx, "free flights", async (holder) => {
-    const counted = (used) => ctx.db.prepare("UPDATE installs SET free_used = ?, free_unsure = NULL WHERE id = ?").bind(used, who.id);
     try {
-      const used = await ctx.deviceCheck.used(device);
+      const used = await read();
       if (isOwed(install, used)) return void await ctx.db.batch([counted(used), taken]);
-      if (used >= ctx.cfg.freeFlights) {
-        await counted(used).run();
-        throw new Refusal(402, "trial_used");
-      }
       // Written down first: if the answer is lost, Apple may have saved it.
       const isStillOurs = await ctx.db.prepare(`UPDATE installs SET free_unsure = ? WHERE id = ? AND ${HOLDS}`).bind(used + 1, who.id, "free flights", holder).run();
       if (!isStillOurs.meta.changes) throw new Refusal(503, "busy", { retryAfter: 5 });
       await ctx.deviceCheck.setUsed(device, used + 1).catch(async (error) => {
-        // A clear no: nothing was saved, and nothing is owed later.
-        if (error.message === "not_a_device") await counted(used).run();
-        else if ((await ctx.deviceCheck.used(device)) > used) return;
+        if (error.message !== "not_a_device" && (await ctx.deviceCheck.used(device)) > used) return;
+        // Nothing was saved, so nothing is owed. If Apple can't say that
+        // either, the note stays: then it may have been.
+        await counted(used).run();
         throw error;
       });
       await ctx.db.batch([counted(used + 1), taken]);

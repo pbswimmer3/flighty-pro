@@ -1,7 +1,7 @@
 // What one person may do, in one place. What the server may spend for everyone
 // together is in the table `switches`, written by deploy.js: see usage.js.
 
-const number = (value, fallback) => (Number.isFinite(Number(value)) && value !== undefined && value !== "" ? Number(value) : fallback);
+const number = (value, fallback) => (/^\d{1,9}$/.test(value ?? "") ? Number(value) : fallback);
 
 export function config(env) {
   return {
@@ -45,4 +45,7 @@ export const STUCK = 10 * MINUTE;
 // a copy of the app 400 days after its last use, a subscription 400 days after
 // its end.
 export const KEEP_AFTER = 45 * HOUR;
+// A month's count stays for as long as its last flights can still be followed
+// (`isInReach`), and a day's count for one more day.
+export const KEEP_MONTH = 4 * DAY;
 export const KEEP_UNUSED = 400 * DAY - HOUR;

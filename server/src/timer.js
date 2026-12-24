@@ -1,4 +1,4 @@
-import { DAY, HOUR, KEEP_AFTER, KEEP_UNUSED, LIVE_LEAD, MINUTE, STUCK } from "./config.js";
+import { DAY, HOUR, KEEP_AFTER, KEEP_MONTH, KEEP_UNUSED, LIVE_LEAD, MINUTE, STUCK } from "./config.js";
 import { backOff, current, improve, isInReach, legRow, search, store } from "./flights.js";
 import { dropAll, start } from "./follows.js";
 import { Refusal } from "./http.js";
@@ -134,7 +134,7 @@ async function forget(ctx) {
     run("DELETE FROM searches WHERE good_until < ? AND busy_until < ?", now, now),
     run("DELETE FROM outbox WHERE created_at < ?", now - DAY),
     run("DELETE FROM events WHERE seen_at < ?", old),
-    run("DELETE FROM usage WHERE until < ?", now - DAY),
+    run("DELETE FROM usage WHERE until < CASE kind WHEN 'flight' THEN ? ELSE ? END", now - KEEP_MONTH, now - DAY),
     run("DELETE FROM boards WHERE fetched_at < ?", now - DAY),
     run("DELETE FROM tokens WHERE until < ?", now),
     run("DELETE FROM locks WHERE until < ?", now),

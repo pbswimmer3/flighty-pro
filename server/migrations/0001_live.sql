@@ -48,6 +48,7 @@ CREATE TABLE flights (
   upstream_state TEXT NOT NULL DEFAULT 'none',
   upstream_id TEXT,
   upstream_at INTEGER NOT NULL DEFAULT 0,  -- when it was last tried
+  asks INTEGER NOT NULL DEFAULT 0,         -- in state "asked": requests that got no answer, each of them counted
   start_at INTEGER NOT NULL DEFAULT 0,     -- the timer doesn't try before this
   start_failures INTEGER NOT NULL DEFAULT 0
 );

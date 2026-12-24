@@ -92,14 +92,17 @@ export async function deploy(argv, { dir = fileURLToPath(new URL(".", import.met
     const rows = sql("SELECT name, value FROM switches WHERE name IN ('paid', 'plan', 'address')", "Reading the server's settings")[0]?.results;
     if (!Array.isArray(rows)) throw new Stop("Reading the server's settings: Cloudflare's answer can't be read.");
     const now = Object.fromEntries(rows.map((row) => [row.name, row.value]));
-    return { ...now, plan: now.plan ? JSON.parse(now.plan) : null };
+    // One that can't be read is no reason to stop: least of all for `paid off`.
+    let plan = null;
+    try { plan = JSON.parse(now.plan); } catch {}
+    return { ...now, plan, written: now };
   }
   /** Writes them, and reads them back: only what is there counts. */
   function writeSwitches(values, more = "") {
     const rows = Object.entries(values).map(([name, value]) => `(${text(name)}, ${text(value)}, NULL)`).join(", ");
     sql(`INSERT INTO switches (name, value, until) VALUES ${rows} ON CONFLICT (name) DO UPDATE SET value = excluded.value, until = NULL${more}`, "Writing the server's settings");
     const now = readSwitches();
-    for (const [name, value] of Object.entries(values)) if ((name === "plan" ? JSON.stringify(now.plan) : now[name]) !== value) throw new Stop(`Writing the server's settings: "${name}" didn't change.`);
+    for (const [name, value] of Object.entries(values)) if (now.written[name] !== value) throw new Stop(`Writing the server's settings: "${name}" didn't change.`);
     return now;
   }
 
@@ -163,13 +166,15 @@ export async function deploy(argv, { dir = fileURLToPath(new URL(".", import.met
     key(found.pushTest, "Apple takes our key for alerts in test builds");
     key(found.flightByte, "FlightByte takes our key");
     say(found.paidCalls === (settings.paid === "on"), "It goes by the switch in its database");
-    // Not a reason to refuse `paid on`, which ends the pause.
+    // These two are no reason to refuse `paid on`, which mends them.
+    const hasNoPlan = found.paidCalls && !found.month.follows[1];
+    if (hasNoPlan) print("WRONG  Paid calls are on, but how much may be spent can't be read, so nothing is. Say it again: node deploy.js paid on --plan NAME");
     const isPaused = found.paidCalls && found.service === "paused" && found.flightByte === "ok";
     if (isPaused) print("WRONG  The server has paused paid calls by itself, because FlightByte turned it away. It tries again within 6 hours, or at once after: node deploy.js paid on");
     const { month, plan } = found;
     print(`       A subscription includes ${found.flightsPerBuyer} live flights a month.`);
     print(!found.paidCalls ? "       Paid calls are off." : `       Paid calls are ON, plan "${plan}". Since ${month.from}: ${month.follows[0]} of ${month.follows[1]} flights followed, ${month.lookups[0]} of ${month.lookups[1]} lookups.`);
-    return { isWell, isPaused, found };
+    return { isWell, needsOn: isPaused || hasNoPlan, found };
   }
 
   // MARK: Commands
@@ -196,8 +201,8 @@ export async function deploy(argv, { dir = fileURLToPath(new URL(".", import.met
   }
   if (command === "check") {
     connect();
-    const { isWell, isPaused } = await check();
-    return isWell && !isPaused ? 0 : 1;
+    const { isWell, needsOn } = await check();
+    return isWell && !needsOn ? 0 : 1;
   }
   if (command === "paid" && rest[0] === "off") {
     try {
@@ -223,7 +228,7 @@ export async function deploy(argv, { dir = fileURLToPath(new URL(".", import.met
     // A plan's month starts on the day it was bought. Saying the same again
     // must not start a new month, or its limit could be used twice.
     const { plan: before } = readSwitches();
-    const startDay = day ? Number(day) : before?.name === name ? before.startDay : ["free", "pack"].includes(name) ? 1 : today.getDate();
+    const startDay = day ? Number(day) : before?.name === name && before.startDay ? before.startDay : ["free", "pack"].includes(name) ? 1 : today.getDate();
     const { follows, lookups, perDay } = PLANS[name];
     // It may have paused itself while there was nothing left.
     writeSwitches({ paid: "on", plan: JSON.stringify({ name, follows, lookups, perDay, startDay }) }, "; DELETE FROM switches WHERE name IN ('pause', 'full')");

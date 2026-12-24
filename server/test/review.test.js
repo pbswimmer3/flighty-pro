@@ -5,9 +5,9 @@ import { DeviceCheckError } from "../src/apple/devicecheck.js";
 import { tick } from "../src/timer.js";
 import { DAY, FLIGHT, HOUR, MIN, NOW, pretendApple, world } from "./helpers.js";
 
-// Everything the first independent review found, each as it was found: these
-// all failed on the server of 23 December. The ones about switching paid calls
-// on and off are in deploy.test.js.
+// Everything the two independent reviews found, each as it was found: these all
+// failed on the server as it was then. The ones about switching paid calls on
+// and off are in deploy.test.js.
 
 const ba = (number = 117, extra = {}) => pretendFlight({ code: "BA", number: String(number), departs: NOW + 5 * HOUR, at: NOW, ...extra });
 const some = (count, extra) => Array.from({ length: count }, (_, i) => ba(200 + i, extra));
@@ -61,7 +61,7 @@ test("while the list of follows can't be read either, nothing is bought", async 
   assert.deepEqual([w.source.asked, w.source.follows.size, await counted(w, "follow")], [1, 1, 1]);
 });
 
-test("one that was never made is asked for again under the count it has", async () => {
+test("one that was never made is asked for once more, and that counts as well", async () => {
   const w = world({ flights: [ba()] });
   w.source.refuse = null;
   w.source.refusesFollows = 502;
@@ -69,7 +69,93 @@ test("one that was never made is asked for again under the count it has", async 
   assert.deepEqual([w.source.follows.size, await counted(w, "follow")], [0, 1]);
   w.source.refusesFollows = null;
   for (let i = 0; i < 6; i++) { w.now += 5 * MIN; await run(w); }
-  assert.deepEqual([w.source.follows.size, await counted(w, "follow")], [1, 1]);
+  // Nobody can be sure that the first wasn't made after all.
+  assert.deepEqual([w.source.follows.size, await counted(w, "follow")], [1, 2]);
+});
+
+/** The list of follows answers with `status`, or is empty. The rest works. */
+function spoilList(w, status) {
+  const { fetch } = w.source;
+  w.source.fetch = async (request) => (request.method === "GET" && new URL(request.url).pathname === "/v1/subscriptions"
+    ? new Response(JSON.stringify(status ? {} : { total: 0, data: [] }), { status: status ?? 200, headers: { "retry-after": "60" } }) : fetch(request));
+  return () => { w.source.fetch = fetch; };
+}
+
+test("with every safeguard at the source broken, no more is bought than is counted, and no flight more than twice", async () => {
+  const flights = some(3, { departs: NOW + 40 * HOUR });
+  const w = world({ flights, env: { FOLLOWS_PER_MONTH: "5" } });
+  // Answers get lost, the list leaves the follow out, and the key protects from nothing.
+  w.source.losesAnswers = true;
+  w.source.forgetsKeys = true;
+  spoilList(w);
+  for (const flight of flights) assert.equal((await w.follow(await w.join(), flight)).status, 200);
+  for (let i = 0; i < 400; i++) { w.now += 5 * MIN; await run(w); }
+  assert.deepEqual([w.source.follows.size, await counted(w, "follow")], [5, 5]);
+});
+
+test("a list that can't be read is never a reason to buy again, whatever the number", async () => {
+  for (const status of [400, 401, 403, 404, 429, 500]) {
+    const w = world({ flights: [ba(117, { departs: NOW + 40 * HOUR })] });
+    w.source.losesAnswers = true;
+    w.source.forgetsKeys = true;
+    await w.follow(await w.join(), w.source.flights[0]);
+    w.source.losesAnswers = false;
+    const mend = spoilList(w, status);
+    for (let i = 0; i < 6; i++) { w.now += 5 * MIN; await run(w); }
+    mend();
+    for (let i = 0; i < 100; i++) { w.now += 5 * MIN; await run(w); }
+    assert.deepEqual([w.source.asked, w.source.follows.size, await counted(w, "follow")], [1, 1, 1], String(status));
+    assert.equal((await ask(w, "SELECT upstream_state AS state FROM flights"))[0].state, "on", String(status));
+  }
+});
+
+test("a clear no to the second try gives back that one only, and nobody's flight is dropped for it", async () => {
+  const w = world({ flights: [ba(117, { departs: NOW + 40 * HOUR })] });
+  const who = await w.join();
+  w.source.refusesFollows = 502;
+  await w.follow(who, w.source.flights[0]);
+  w.source.refusesFollows = 422;
+  w.now += 11 * MIN;
+  // Someone new comes at just that moment.
+  assert.equal((await w.follow(await w.join(), w.source.flights[0])).status, 200);
+  assert.deepEqual([w.source.asked, w.source.follows.size, await counted(w, "follow")], [2, 0, 1]);
+  assert.equal((await ask(w, "SELECT COUNT(*) AS n FROM follows"))[0].n, 2);
+});
+
+test("flights dropped while the timer starts others aren't bought for nobody", async () => {
+  const flights = some(5, { departs: NOW + 50 * HOUR });
+  const w = world({ flights, appleRoot: apple.root });
+  const who = await w.join("phone", { purchase: await buy() }), ids = [];
+  for (const flight of flights) ids.push((await w.follow(who, flight)).body.id);
+  w.now += 3 * HOUR;
+  const { fetch } = w.source;
+  w.source.fetch = async (request) => {
+    if (request.method === "POST") {
+      w.source.fetch = fetch;
+      for (const id of ids.slice(1)) await w.call("DELETE", `/v1/follows/${id}`, { pass: who.pass });
+    }
+    return fetch(request);
+  };
+  await run(w);
+  const [{ used }] = await ask(w, "SELECT used FROM usage WHERE who LIKE 'b %' AND kind = 'flight'");
+  assert.deepEqual([w.source.follows.size, used], [1, 1]);
+});
+
+test("whenever flights are dropped, none is bought without a place in the month", async () => {
+  const wait = (most) => new Promise((done) => setTimeout(done, Math.random() * most));
+  for (let round = 0; round < 12; round++) {
+    const flights = some(5, { departs: NOW + 50 * HOUR });
+    const w = world({ flights, appleRoot: apple.root });
+    const who = await w.join("phone", { purchase: await buy() }), ids = [];
+    for (const flight of flights) ids.push((await w.follow(who, flight)).body.id);
+    w.now += 3 * HOUR;
+    const { fetch } = w.source, { batch } = w.ctx.db;
+    w.source.fetch = async (request) => { await wait(4); return fetch(request); };
+    w.ctx.db.batch = async (all) => { await wait(2); return batch(all); };
+    await Promise.all([run(w), ...ids.map(async (id) => { await wait(25); await w.call("DELETE", `/v1/follows/${id}`, { pass: who.pass }); })]);
+    const [row] = await ask(w, "SELECT used FROM usage WHERE who LIKE 'b %' AND kind = 'flight'");
+    assert.ok(w.source.follows.size <= row.used, `${w.source.follows.size} bought, ${row.used} counted`);
+  }
 });
 
 test("a clear no is not counted, whatever the number", async () => {
@@ -110,10 +196,12 @@ test("one iPhone gets two free flights, with however many passes at once", async
 test("a free flight is only counted by whoever still holds the lock", async () => {
   const w = world({ flights: some(4) });
   const real = w.device.used;
-  // Apple takes so long that the lock has gone to someone else meanwhile.
-  w.device.used = async function used(token) { const count = await real.call(this, token); if (this.isSlow) { this.isSlow = false; w.now += 2 * MIN; await w.follow(second, w.source.flights[1]); } return count; };
+  // Apple takes so long that the lock has gone to someone else meanwhile. The
+  // first time it is asked, nobody has the lock yet.
+  let asked = -1;
+  w.device.used = async function used(token) { const count = await real.call(this, token); if (asked >= 0 && ++asked === 2) { w.now += 2 * MIN; await w.follow(second, w.source.flights[1]); } return count; };
   const first = await w.join("phone"), second = await w.join("phone");
-  w.device.isSlow = true;
+  asked = 0;
   const late = await w.follow(first, w.source.flights[0]);
   assert.deepEqual([late.status, late.body.error.code], [503, "busy"]);
   assert.equal(w.device.bits.get("phone"), 1);
@@ -128,6 +216,32 @@ test("a no from Apple while the count is written leaves nothing owed", async () 
   assert.equal((await w.follow(again, w.source.flights[1])).status, 200);
   assert.equal((await w.follow(who, w.source.flights[0])).status, 200);
   assert.equal((await w.follow(who, w.source.flights[2])).body.error.code, "trial_used");
+});
+
+test("when Apple can be read but not written, nothing is owed for it later", async () => {
+  for (const passes of [1, 10]) {
+    const flights = some(30), w = world({ flights, env: { LOOKUPS_PER_MONTH: "500", LOOKUPS_PER_DAY: "500" } });
+    const mine = await Promise.all(Array.from({ length: passes }, () => w.join("one iPhone")));
+    const { setUsed } = w.device;
+    w.device.setUsed = async () => { throw new DeviceCheckError("failed"); };
+    for (const [i, who] of mine.entries()) assert.equal((await w.follow(who, flights[i])).body.error.code, "apple_down");
+    w.device.setUsed = setUsed;
+    const plain = await w.join("one iPhone");
+    for (const flight of flights.slice(20, 24)) await w.follow(plain, flight);
+    for (const [i, who] of mine.entries()) await w.follow(who, flights[i]);
+    assert.equal(w.source.follows.size, 2, `${passes} passes`);
+  }
+});
+
+test("someone who can't have a free flight is told so without a turn at the lock", async () => {
+  const w = world({ flights: some(4) });
+  const used = await w.join("used up"), other = await w.join("visitor");
+  for (const flight of w.source.flights.slice(0, 2)) await w.follow(used, flight);
+  // Someone else holds it, for longer than anybody waits.
+  await w.ctx.db.prepare("INSERT INTO locks (name, holder, until) VALUES ('free flights', 'someone', ?)").bind(NOW + MIN).run();
+  assert.equal((await w.follow({ ...other, device: "fake" }, w.source.flights[2])).body.error.code, "no_proof");
+  assert.equal((await w.follow(used, w.source.flights[2])).body.error.code, "trial_used");
+  assert.equal((await w.follow(other, w.source.flights[2])).body.error.code, "busy");
 });
 
 // MARK: 3. Someone else's typo
@@ -444,6 +558,34 @@ test("deleting everything leaves a number for the month, and nothing that says w
   await w.call("DELETE", "/v1/me", { pass: two.pass });
   assert.deepEqual(await kept(), []);
   assert.deepEqual((await ask(w, "SELECT used FROM usage WHERE who LIKE 'b %' AND kind = 'flight'")).map(({ used }) => used), [3]);
+});
+
+test("a month counts for as long as its last flights can still be followed", async () => {
+  // Eleven leave on the evening of 31 January, a day late.
+  const noon = Date.UTC(2027, 0, 31, 12), evening = noon + 11 * HOUR;
+  const flights = Array.from({ length: 12 }, (_, i) => ba(600 + i, { departs: evening, depEst: evening + DAY, arrEst: evening + DAY + 8 * HOUR }));
+  const w = world({ flights, appleRoot: apple.root, env: { LOOKUPS_PER_MONTH: "500", LOOKUPS_PER_DAY: "500" } });
+  w.now = noon;
+  const who = await w.join("phone", { purchase: await buy() });
+  for (const flight of flights.slice(0, 10)) assert.equal((await w.follow(who, flight)).status, 200);
+  const months = async () => (await ask(w, "SELECT used FROM usage WHERE who LIKE 'b %' AND kind = 'flight'")).map(({ used }) => used);
+  for (w.now = Date.UTC(2027, 1, 1); w.now <= Date.UTC(2027, 1, 2, 3); w.now += HOUR) await run(w);
+  assert.equal((await w.follow(who, flights[10])).body.error.code, "month_limit");
+  for (; w.now < Date.UTC(2027, 1, 5); w.now += HOUR) await run(w);
+  assert.deepEqual(await months(), [10]);
+  for (; w.now <= Date.UTC(2027, 1, 5, 2); w.now += HOUR) await run(w);
+  assert.deepEqual(await months(), [], "and no longer than the privacy text says");
+});
+
+test("what stays after deleting everything is a few numbers, and for no longer than the privacy text says", async () => {
+  const w = world({ flights: month(3), appleRoot: apple.root });
+  const who = await w.join("phone", { purchase: await buy() });
+  for (const flight of w.source.flights) await w.follow(who, flight);
+  await w.call("DELETE", "/v1/me", { pass: who.pass });
+  const kinds = async () => (await ask(w, "SELECT kind FROM usage WHERE who LIKE 'b %' ORDER BY kind")).map(({ kind }) => kind);
+  assert.deepEqual(await kinds(), ["flight", "follow", "request", "search"]);
+  for (w.now = Math.ceil(NOW / HOUR) * HOUR; w.now <= NOW + 3 * DAY; w.now += HOUR) await run(w);
+  assert.deepEqual(await kinds(), ["flight"]);
 });
 
 test("a flight far ahead that is dropped before it begins gives its place back, unless the other iPhone has it", async () => {

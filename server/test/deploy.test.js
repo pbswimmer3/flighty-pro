@@ -8,7 +8,8 @@ import { deploy, PLANS } from "../deploy.js";
 import { allow, localD1 } from "../local/d1.js";
 import { RUNS } from "../src/timer.js";
 import { money, pause } from "../src/usage.js";
-import { world } from "./helpers.js";
+import { pretendFlight } from "../local/pretend.js";
+import { HOUR, world } from "./helpers.js";
 
 // The script against a stand-in for Cloudflare's tool. Nothing goes online.
 
@@ -244,6 +245,30 @@ test("switching on ends a pause the server made by itself", async () => {
   const { isOn, isFull } = await money(o.w.ctx);
   assert.deepEqual([isOn, isFull, o.w.now], [true, false, now]);
   o.done();
+});
+
+test("a damaged row stops spending, not the script", async () => {
+  for (const plan of ["{oops", "null", "{}", "[]", `{"name":"x","follows":"lots","lookups":"lots","perDay":"lots","startDay":1}`, `{"name":"x","follows":2.5,"lookups":-1,"perDay":null}`]) {
+    const o = owner();
+    await o.run("up");
+    await o.run("paid", "on", "--plan", "pack");
+    const spoil = () => o.w.ctx.db.prepare("UPDATE switches SET value = ? WHERE name = 'plan'").bind(plan).run();
+    await spoil();
+    const { plan: allowed } = await money(o.w.ctx);
+    assert.deepEqual([allowed.follows, allowed.lookups, allowed.perDay, allowed.startDay], [0, 0, 0, 1], plan);
+    o.w.source.flights = [pretendFlight({ departs: o.w.now + 5 * HOUR, at: o.w.now })];
+    assert.equal((await o.w.follow(await o.w.join(), o.w.source.flights[0])).status, 503, plan);
+    assert.deepEqual([o.w.source.lookups, o.w.source.asked], [0, 0], plan);
+    assert.equal(await o.run("up"), 0, plan);
+    assert.equal(await o.run("check"), 1, plan);
+    assert.match(o.said(), /WRONG {2}Paid calls are on, but how much may be spent can't be read/);
+    assert.equal(await o.run("paid", "off"), 0, plan);
+    assert.equal((await o.money()).isAllowed, false);
+    await spoil();
+    assert.equal(await o.run("paid", "on", "--plan", "pack"), 0, plan);
+    assert.deepEqual([(await o.money()).follows, (await o.money()).isAllowed], [100, true], plan);
+    o.done();
+  }
 });
 
 test("both halves of the timer are set, and the server knows them", () => {

@@ -14,7 +14,7 @@ build with live data goes to TestFlight testers or to App Review.
 | 3. Server online | you, 2 commands | 5 min, and a check 15 min later | $0 |
 | 4. FlightByte's safety cap, and paid calls on | you | 3 min | $0 |
 | 5. A real flight on your own iPhone | Claude makes the build | a travel day, anyone's | $0 |
-| 6. The subscription in App Store Connect | you | 15 min | $0; Apple keeps 15% of sales in the Small Business Program, else 30% |
+| 6. The subscription in App Store Connect | you | 15 min | $0; Apple keeps 15% of sales in the Small Business Program, else 30% in each subscriber's first year |
 | 7. The $20 pack | you | 3 min | **$20 once** |
 | 8. Privacy page, App Privacy, store text | texts are ready | 15 min | $0 |
 
@@ -157,6 +157,9 @@ Ten subscribers who use all their 10 flights fill a month of 100.
 | 1,000 people join in one month | Growth, $49, for that month | `--plan growth` |
 | About 50 subscribers, few new people | Hobby, $9 a month | `--plan hobby` |
 
+A monthly plan's count starts on the day you first switch it on. If you go back to a plan that is still running, add the day you bought it, such
+as `--plan hobby --day 12`.
+
 ## 8. Texts (15 min)
 
 - [privacy-policy-draft.md](privacy-policy-draft.md) → the public privacy page, **before** the version is submitted.
@@ -176,7 +179,9 @@ same month, which is the most it can be; 5 in 100 subscribe; a subscriber takes 
 
 - **The free tries are nearly all of it, once per person:** 10 cents a flight from a pack, 2 to 3 cents on Starter or Growth. That is at most 20
   cents for each person who joins.
-- Income is $19.99 less Apple's 15%, spread over 12 months: $1.42 a month per subscriber. With Apple's normal 30% it is $1.17.
+- Income is $19.99 less Apple's share, spread over 12 months: $1.42 a month per subscriber at 15%, $1.17 at 30%. Apple takes 30% in a
+  subscriber's first year and 15% after that. In the Small Business Program it takes 15% from the first day; you have to apply for it at
+  https://developer.apple.com/app-store/small-business-program/. **Do that before the subscription is on sale.** Taxes come off as well.
 - The server stops a little short of each monthly plan, at 95, 950 or 1,900 flights, so a count that is off by a few costs nothing. The
   numbers are `follows` under `PLANS` in `server/deploy.js`; `paid on` puts a changed one to work.
 - For 1,000 people joining in one month, extra flights have to be allowed at FlightByte: $3 as the cap, and `follows` for `growth` raised from
@@ -190,9 +195,9 @@ same month, which is the most it can be; 5 in 100 subscribe; a subscriber takes 
 A subscription covers **10 live flights a month**, counted in the month they leave. Later ones stay in the list with the free data, and the app
 says from which date there are more.
 
-- **The most one subscriber can cost:** 10 flights a month, $1 at a pack's 10 cents a flight. A subscription year touches 13 calendar months, so
-  130 flights, $13, against the $16.99 it brings in ($13.99 with Apple's normal 30%). After a refund that money is gone, up to $1 for each
-  month they had it.
+- **The most one subscriber can cost:** 10 flights a month, $1 at a pack's 10 cents a flight. A year bought late in a month, such as on
+  31 January, touches 14 calendar months, so 140 flights, $14. It brings in $16.99 if Apple takes 15%, and $13.99 if it takes 30%: then that
+  one subscriber costs a cent more than they pay. After a refund the money for the flights is gone, up to $1 for each month they had it.
 - **Without the limit** one subscriber could follow 10 a day: everyone's 100 would be gone in 10 days.
 - **To change it**, decide it together with the price, before the subscription is on sale. Set `FLIGHTS_PER_BUYER` in `server/wrangler.toml`, run
   `node --test test/texts.test.js` in `server`, change every place it names, then `node deploy.js up`. The app shows the server's number

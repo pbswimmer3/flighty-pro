@@ -25,14 +25,17 @@ export function flightMonth(day) {
   return { name: day.slice(0, 7), until, next: new Date(until).toISOString().slice(0, 10) };
 }
 
+/** A limit that isn't a whole number allows nothing. To the database, a word is more than any number. */
+const whole = (limit) => (Number.isSafeInteger(limit) && limit > 0 ? limit : 0);
+
 const adding = (db, who, period, kind, limit) => db.prepare(
   `INSERT INTO usage (who, period, kind, used, until) VALUES (?, ?, ?, 1, ?)
    ON CONFLICT (who, period, kind) DO UPDATE SET used = used + 1 WHERE used < ?`)
-  .bind(who, period.name, kind, period.until, limit);
+  .bind(who, period.name, kind, period.until, whole(limit));
 
 /** Counts one more, unless that would go over. */
 export async function take(db, who, period, kind, limit) {
-  if (limit <= 0) return false;
+  if (!whole(limit)) return false;
   return (await adding(db, who, period, kind, limit).run()).meta.changes > 0;
 }
 
@@ -54,7 +57,13 @@ export async function takeFromPerson(ctx, person, kind, limit) {
 
 // MARK: Money
 
-const NOTHING = { name: "none", follows: 0, lookups: 0, perDay: 0, startDay: 1 };
+/** What may be spent. A row that is missing or damaged allows nothing. */
+function readPlan(text) {
+  let plan;
+  try { plan = JSON.parse(text ?? "null"); } catch {}
+  const { name = "none", follows, lookups, perDay, startDay } = plan ?? {};
+  return { name: String(name), follows: whole(follows), lookups: whole(lookups), perDay: whole(perDay), startDay: whole(startDay) <= 31 ? whole(startDay) || 1 : 1 };
+}
 
 /**
  * What the owner allows and what is paused, as it is this moment. It is asked
@@ -65,7 +74,7 @@ export async function money(ctx) {
   const { results } = await ctx.db.prepare("SELECT name, value, until FROM switches").all();
   const row = Object.fromEntries(results.map((one) => [one.name, one]));
   const isPaused = (name) => row[name]?.until > ctx.now();
-  const plan = row.plan ? JSON.parse(row.plan.value) : NOTHING;
+  const plan = readPlan(row.plan?.value);
   const isAllowed = row.paid?.value === "on";
   return {
     plan, isAllowed, month: monthPeriod(ctx.now(), plan.startDay),

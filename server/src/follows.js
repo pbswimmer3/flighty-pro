@@ -97,15 +97,20 @@ async function describe(ctx, made) {
   };
 }
 
+/** How often a follow is asked for while the answers get lost: once, and once more. */
+const MOST_ASKS = 2;
+
 /**
  * Asks the source to tell us about this leg: once, however many people follow
  * it. One that was paused, because everyone had left, goes on at no cost.
  *
  * It is counted, and that it was asked for is written down, before the request
  * goes out. Only a clear no takes the count back. If no answer comes, the
- * follow may exist: it stays counted, and next time the source's list is read
- * before anything is asked for again. The people following the flight notice
- * nothing, because the server looks for itself until it knows.
+ * follow may exist: it stays counted, and next time the source's list is read.
+ * If it isn't there it is asked for once more, and that is counted too, because
+ * the list may be behind. After that only the list is read. The people
+ * following the flight notice nothing, because the server looks for itself
+ * until it knows.
  */
 export async function start(ctx, leg) {
   const row = await legRow(ctx, leg);
@@ -122,46 +127,62 @@ export async function start(ctx, leg) {
     if (isMade || was === "asked") return;
     throw new Refusal(503, "paused");
   }
-  const mine = await ctx.db.prepare("UPDATE flights SET upstream_state = ?, upstream_at = ? WHERE leg = ? AND upstream_state = ? AND upstream_at = ?")
-    .bind(was === "asked" ? "asked" : "starting", now, leg, was, row.upstream_at).run();
+  // Only for someone. Whoever stopped following a moment ago has their place
+  // back already; from here on, stopping doesn't give it back.
+  const mine = await ctx.db.prepare(
+    `UPDATE flights SET upstream_state = ?, upstream_at = ? WHERE leg = ? AND upstream_state = ? AND upstream_at = ?
+       AND EXISTS (SELECT 1 FROM follows f WHERE f.leg = flights.leg)`).bind(was === "asked" ? "asked" : "starting", now, leg, was, row.upstream_at).run();
   if (!mine.meta.changes) return;
 
   const later = [now + backOff(row.start_failures, 10 * MINUTE, 6 * HOUR), row.start_failures + 1];
   const become = (state, id, [startAt, failures] = [0, 0]) => ctx.db.prepare(
-    "UPDATE flights SET upstream_state = ?, upstream_id = ?, start_at = ?, start_failures = ? WHERE leg = ?").bind(state, id, startAt, failures, leg);
+    "UPDATE flights SET upstream_state = ?, upstream_id = ?, asks = 0, start_at = ?, start_failures = ? WHERE leg = ?").bind(state, id, startAt, failures, leg);
 
   if (isMade) {
     const state = await resume(ctx, row.upstream_id);
     return void await become(state, state === "none" ? null : row.upstream_id, state === "paused" ? later : undefined).run();
   }
+  // Unless a message about it arrived meanwhile, which says that it exists.
+  const stayUnsure = (asks) => ctx.db.prepare("UPDATE flights SET asks = ?, start_at = ?, start_failures = ? WHERE leg = ? AND upstream_state = 'asked'").bind(asks, ...later, leg);
   const [snapshot, hook] = [JSON.parse(row.data), `${allowed.address}/v1/webhooks/flights`];
-  let isCountedNow = false;
-  try {
-    let id = was === "asked" ? await ctx.paid.find(snapshot, hook) : null;
-    if (!id) {
-      if (was !== "asked") {
-        if (allowed.isFull || !(await take(ctx.db, "all", allowed.month, "follow", allowed.plan.follows))) {
-          await become("none", null).run();
-          throw new Refusal(503, "budget_used");
-        }
-        isCountedNow = true;
-        await ctx.db.prepare("UPDATE flights SET upstream_state = 'asked' WHERE leg = ?").bind(leg).run();
-      }
-      id = await ctx.paid.follow(snapshot, hook);
+  const isAgain = was === "asked";
+  if (isAgain) {
+    let id;
+    try { id = await ctx.paid.find(snapshot, hook); }
+    catch (error) {
+      if (!(error instanceof SourceError)) throw error;
+      // A no to this question says nothing about the follow.
+      await stayUnsure(row.asks).run();
+      return void await sourceTrouble(ctx, error);
     }
-    await become("on", id).run();
+    if (id) return void await become("on", id).run();
+    if (row.asks >= MOST_ASKS) return void await stayUnsure(row.asks).run();
+  }
+  if (allowed.isFull || !(await take(ctx.db, "all", allowed.month, "follow", allowed.plan.follows))) {
+    if (isAgain) return void await stayUnsure(row.asks).run();
+    await become("none", null).run();
+    throw new Refusal(503, "budget_used");
+  }
+  await ctx.db.prepare("UPDATE flights SET upstream_state = 'asked', asks = ? WHERE leg = ? AND upstream_state IN ('starting', 'asked')").bind(row.asks + 1, leg).run();
+  try {
+    await become("on", await ctx.paid.follow(snapshot, hook)).run();
   } catch (error) {
     if (!(error instanceof SourceError)) throw error;
     if (!error.isRefusal) {
       ctx.log("follow_unsure", { source: ctx.paid.name, reason: error.reason, status: error.status });
-      // Unless a message about it arrived meanwhile, which says that it exists.
-      await ctx.db.prepare("UPDATE flights SET start_at = ?, start_failures = ? WHERE leg = ? AND upstream_state = 'asked'").bind(...later, leg).run();
-      return;
+      return void await stayUnsure(row.asks + 1).run();
     }
-    // An earlier try without an answer keeps its count: too many is the safe side.
-    await ctx.db.batch([become("none", null, later), ...(isCountedNow ? [givingBack(ctx.db, "all", allowed.month, "follow")] : [])]);
+    // This one wasn't made, so its count goes back. An earlier one's stays.
+    await ctx.db.batch([isAgain ? stayUnsure(row.asks) : become("none", null, later), givingBack(ctx.db, "all", allowed.month, "follow")]);
+    if (isAgain) return void await sourceTrouble(ctx, error);
     await sourceFailed(ctx, error);
   }
+}
+
+/** Notes what is wrong with the source, without turning anyone away for it. */
+async function sourceTrouble(ctx, error) {
+  try { await sourceFailed(ctx, error); }
+  catch (refusal) { if (!(refusal instanceof Refusal)) throw refusal; }
 }
 
 /** Never a reason to turn anyone away: until it works, looking has to do. */

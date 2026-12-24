@@ -124,3 +124,17 @@
 | 71 | None | new | Light appearance |
 | 72 | None | new | Flight Dash Plus: one optional purchase, with restore |
 | 73 | None | new | Links from widgets, alerts and shared files open the right screen |
+
+## Built, not switched on
+
+Live updates need the server in [server/](../../server/README.md). No build has its address, so nobody sees any of this yet.
+[GO_LIVE.md](live/GO_LIVE.md) switches it on.
+
+| # | Before | Status | After |
+| --- | --- | --- | --- |
+| 74 | None | new | Follow a flight live: gate, delays, cancellation and baggage belt, also outside the US |
+| 75 | None | new | Alerts for these with the app closed; tapping one opens the flight |
+| 76 | None | new | Search finds flights the built-in timetable doesn't have |
+| 77 | None | new | Two free live flights per iPhone, also after a reinstall; then Flight Dash Live, a yearly subscription apart from Plus |
+| 78 | None | new | Settings: whether the service works, what is followed, Delete My Live Data |
+| 79 | None | new | Without the service, or when it is down, slow or full, everything above in this list works as before |

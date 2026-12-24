@@ -102,6 +102,7 @@ final class BadNetworkTests: XCTestCase {
         }
         let answer = text("The live service can't be reached right now, so there's nothing to buy yet")
         XCTAssertTrue(answer.waitForExistence(timeout: 30))
+        sleep(1)   // it can be there before the page has finished opening
         scroll(to: answer)
         picture("\(kind) 05 subscription")
         app.buttons["Close"].tap()

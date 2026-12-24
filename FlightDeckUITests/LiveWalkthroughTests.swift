@@ -261,9 +261,7 @@ final class LiveWalkthroughTests: XCTestCase {
 
         // 9. Settings, and deleting what the service holds.
         app.tabBars.buttons["Settings"].tap()
-        let forget = app.buttons["Delete My Live Data"]
-        scroll(to: forget)
-        picture("live 12 settings")
+        // The upper row first, because `scroll` only goes down.
         let row = card("Flight Dash Live")
         scroll(to: row)
         row.tap()
@@ -272,7 +270,9 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(text("Know before the board does").isHittable, "the page closed by itself")
         app.buttons["Close"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        let forget = app.buttons["Delete My Live Data"]
         scroll(to: forget)
+        picture("live 12 settings")
         forget.tap()
         // The same words in the row and in the question that follows.
         let yes = app.sheets.buttons["Delete My Live Data"].firstMatch

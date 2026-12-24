@@ -6,9 +6,9 @@ import { DeviceCheckError } from "../src/apple/devicecheck.js";
 
 const ZONES = { JFK: "America/New_York", SFO: "America/Los_Angeles", LHR: "Europe/London", CDG: "Europe/Paris", OSL: "Europe/Oslo",
   BGO: "Europe/Oslo", HNL: "Pacific/Honolulu", SEA: "America/Los_Angeles", FRA: "Europe/Berlin", HOV: "Europe/Oslo",
-  HND: "Asia/Tokyo", NRT: "Asia/Tokyo", ICN: "Asia/Seoul" };
+  HND: "Asia/Tokyo", NRT: "Asia/Tokyo", KIX: "Asia/Tokyo", ICN: "Asia/Seoul" };
 const AIRLINES = { DL: ["DAL", "Delta Air Lines"], BA: ["BAW", "British Airways"], WF: ["WIF", "Wideroe"], LH: ["DLH", "Lufthansa"], AS: ["ASA", "Alaska Airlines"],
-  JL: ["JAL", "Japan Airlines"], NH: ["ANA", "All Nippon Airways"], KE: ["KAL", "Korean Air"], OZ: ["AAR", "Asiana Airlines"] };
+  JL: ["JAL", "Japan Airlines"], NH: ["ANA", "All Nippon Airways"], KE: ["KAL", "Korean Air"] };
 const MIN = 60_000;
 
 const stamp = (ms) => (ms == null ? null : { utc: new Date(ms).toISOString(), local: "", timezone: "" });

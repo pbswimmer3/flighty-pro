@@ -202,8 +202,8 @@ final class LiveWalkthroughTests: XCTestCase {
         back()
 
         // That was the month's last one. The next stays in the list, and says why.
-        addFlight("OZ231", shows: "HNL to ICN")
-        card("OZ 231").tap()
+        addFlight("JL791", shows: "HNL to KIX")
+        card("JL 791").tap()
         let used = text("your subscription includes for")
         scroll(to: used)
         XCTAssertTrue(used.label.contains("it starts again"))
@@ -223,7 +223,7 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["Stop Live Updates"].exists)
         picture("live 11 ended")
         back()
-        for number in ["JL 73", "NH 183", "KE 54", "OZ 231"] { XCTAssertTrue(card(number).exists, "\(number) is gone") }
+        for number in ["JL 73", "NH 183", "KE 54", "JL 791"] { XCTAssertTrue(card(number).exists, "\(number) is gone") }
 
         // 9. Settings, and deleting what the service holds.
         app.tabBars.buttons["Settings"].tap()

@@ -18,7 +18,9 @@ To delete it, use Settings, then Remove All Flights (and Clear Punctuality Histo
 
 ## Live updates: what is sent to our service
 
-This happens only when you follow a flight live, or search for a flight number that isn't in the app's built-in timetable.
+This happens only when you follow a flight live, or search for a flight number that isn't in the app's built-in timetable. With a subscription, the flights ahead in your list are followed without a tap. Once you have followed a flight, the app also asks for the real times of flights you found by number before those were known.
+
+Before that, nothing about you is sent. The page about the subscription asks our service only whether it takes on new flights and how many a subscription includes.
 
 | What | Why | Kept for |
 | --- | --- | --- |

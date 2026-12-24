@@ -148,7 +148,19 @@ This allows 100 flights a month for everyone together, so **a pack lasts about t
 **also not for people who have subscribed**: the app says that live updates are full for this month and goes on with the free data. Free flights
 aren't used up by trying, and the subscription isn't for sale while it lasts. It ends when the next month begins, or at once when you
 buy a larger plan and switch to it. `node deploy.js check` shows how many of the month's flights are used; look when it has been a busy week.
-Ten subscribers who use all their 10 flights fill a month of 100.
+Ten subscribers who use all their 10 flights fill a month of 100. The subscription page says all this before anyone buys.
+
+**Keeping room for the people who pay.** The server doesn't keep any back for them, so it is up to the size of the plan:
+
+- **Rule of thumb:** 10 flights for each subscriber, and 2 for each person who joins that month. A pack's 100 a month is enough for 5 subscribers and
+  25 new people.
+- Look with `node deploy.js check` once a week, and on the day anything about the app is posted. When 70% are used and a week or more is left,
+  take the next plan and switch to it. That gives everyone room at once.
+- New people use most of it, with their free flights. Before a busy month, such as a launch, start with the larger plan.
+- If there can't be a larger plan, take the subscription off sale: App Store Connect → Subscriptions → Flight Dash Live Yearly → Availability. The
+  people who have it keep it, and nobody new pays for flights that aren't there.
+- Not built, but small: free flights could stop at, say, 80% of the month, so that the rest is left for subscribers. Ask Claude for it when there
+  are the first 5 subscribers.
 
 | When | What to do | Command |
 |---|---|---|

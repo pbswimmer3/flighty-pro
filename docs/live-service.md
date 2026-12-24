@@ -17,7 +17,9 @@ the app does what build 10 does.
 | Every other flight | The phone, as today |
 | A search by number | The phone's own timetable first. The service only for a number that isn't in it |
 
-Nothing is sent to the service before someone searches for such a number or taps Follow Live. Positions and FAA status still come
+Nothing about anyone is sent to the service before they search for such a number or tap Follow Live. The subscription page asks it only
+whether it takes on flights (`GET /v1/service`, without a pass). A flight that was found with another week's times is asked about again only
+for someone who has followed one. Positions and FAA status still come
 straight from their free sources to the phone. adsb.lol limits requests per address, so one server asking for everyone would run
 dry first.
 
@@ -49,7 +51,7 @@ ones go back to the phone's own tracking. Nothing is deleted. After a refund, li
 | 3 | An own text for each thing that can go wrong | `LiveError`, `LiveCard.explain` |
 | 4 | Ask less often | `LiveStore.isDue`: about every 5 minutes in the last 3 hours, every hour more than a day ahead, instead of every 90 seconds |
 | 5 | No scan of past dates through the service | `FlightDetailView.backfillHistory`: own key only |
-| 6 | Seat, note, operator and call sign survive an answer | `Flight.keepingOwnDetails(of:)`, for every source |
+| 6 | What an answer leaves out stays as it was | `Flight.keepingOwnDetails(of:)`, for every source |
 | 7 | A "Live data" line in Settings | `LiveSettingsSection` |
 | 8 | The address in `Config/FlightDeck-Info.plist`, https only | `LiveService.address`. Not set: this is the switch. `scripts/switch_live_on.py` sets it, with the push capability, its background mode and the privacy manifest |
 
@@ -59,7 +61,8 @@ For testing, a debug build takes the address from a launch argument: `-FDLiveSer
 
 FlightByte tells the server about a change, the server works out what is worth saying, and Apple's push service brings it. The rules
 are in `server/src/changes.js` and, for when the app itself notices, in `FlightChange.swift`. `server/test/change-cases.json` holds
-both to the same words. A phone that gets alerts from the server doesn't also announce the same change itself.
+both to the same words. A phone that gets alerts from the server doesn't also announce the same change itself, and remembers that when iOS starts the app for an alert.
+Then the app also brings its list, planned alerts and widgets up to date, and lets go of a flight that was deleted.
 
 ## The answer the app can read
 
@@ -80,7 +83,12 @@ without an app update. `200` with a list (or `{"flights": [...]}`), `404` for no
 | `credit` | no | a source that has to be named next to the data, such as `Avinor` |
 
 The date in the request is the departure airport's local day. The app checks origin and destination itself,
-because one number can fly several legs a day.
+because one number can fly several legs a day. For a flight someone follows, the same number leaving the same airport at the same time for
+another destination is shown as diverted.
+
+A field that is left out changes nothing in the app: the gate, a terminal someone typed, a landing the phone saw. The one exception is a
+new departure time. Before departure, an answer without one means that the old delay is over, because going by it is how someone misses a
+flight. A state or kind of follow that an older app doesn't know is skipped.
 
 ## "Where's my plane": tried, and left out
 

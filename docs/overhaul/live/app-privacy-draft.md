@@ -61,3 +61,4 @@ server address has them. What it writes:
 | No flight number in a log next to a person | `server/src/log.js` can only write a fixed list of fields; tested in `server/test/server.test.js` |
 | Cloudflare's own request logs are off | `[observability]` in `server/wrangler.toml` |
 | Nothing is sent before someone follows a flight live, or searches a number the phone doesn't know | `testNothingIsSentBeforeSomeoneWantsIt`, `testSearchAsksTheServiceOnlyWhenThePhoneDoesNotKnow` in `FlightDeckTests/LiveTests.swift` |
+| The subscription page and flights with another week's times don't change that | `testTheSubscriptionPageSaysNothingAboutAnyone`, `testTimesFromAnotherWeekAreLookedUpOnlyForThoseWhoFollowedLive` in `FlightDeckTests/LiveReviewTests.swift` |

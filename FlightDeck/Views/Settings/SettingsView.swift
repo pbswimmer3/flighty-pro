@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var didSendTest = false
     @State private var showsPlus = false
     @EnvironmentObject private var plus: PlusStore
+    @EnvironmentObject private var live: LiveStore
 
     private let privacyPolicyURL = URL(string: "https://pbswimmer3.github.io/flight-dash/privacy/")! // hosted from github.com/pbswimmer3/flight-dash (GitHub Pages)
 
@@ -33,6 +34,8 @@ struct SettingsView: View {
                             LabeledContent("Flight Dash Plus") { Text(plus.isUnlocked ? "On" : "See what's in it") }
                         }
                     }
+
+                    LiveSettingsSection()
 
                     // Only for people who set a key up in an earlier version.
                     if settings.hasHadOwnKey {
@@ -101,7 +104,7 @@ struct SettingsView: View {
                     } header: {
                         Text("About").foregroundStyle(Theme.textSecondary)
                     } footer: {
-                        Text("Flight Dash is an independent flight tracker. It has no account, and your flights stay on this device. Airport status comes from the FAA, weather from NOAA, live aircraft positions from the adsb.lol community network, and usual times and on-time records from the US Bureau of Transportation Statistics. Positions on maps are estimates — this is not an air-traffic-control tool and must never be used for navigation or separation. Not affiliated with any airline or data provider.").foregroundStyle(Theme.textSecondary)
+                        Text("Flight Dash is an independent flight tracker. It has no account, and your \(live.isAvailable ? "list of flights stays on this device. Only flights you follow live or look up go to Flight Dash's own service" : "flights stay on this device"). Airport status comes from the FAA, weather from NOAA, live aircraft positions from the adsb.lol community network, and usual times and on-time records from the US Bureau of Transportation Statistics. Positions on maps are estimates — this is not an air-traffic-control tool and must never be used for navigation or separation. Not affiliated with any airline or data provider.").foregroundStyle(Theme.textSecondary)
                     }
                 }
                 .listRowBackground(Theme.card)

@@ -15,6 +15,31 @@
     }
   ],
   "settings" : {},
-  "subscriptionGroups" : [],
+  "subscriptionGroups" : [
+    {
+      "id" : "F1D45A10",
+      "localizations" : [],
+      "name" : "Flight Dash Live",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "19.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "F1D45A11",
+          "introductoryOffer" : null,
+          "localizations" : [
+            { "description" : "Live gates, delays and belts", "displayName" : "Flight Dash Live", "locale" : "en_US" }
+          ],
+          "productID" : "com.personal.flightdeck.live.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Flight Dash Live Yearly",
+          "subscriptionGroupID" : "F1D45A10",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
   "version" : { "major" : 3, "minor" : 0 }
 }

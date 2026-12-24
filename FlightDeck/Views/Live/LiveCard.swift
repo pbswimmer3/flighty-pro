@@ -6,10 +6,11 @@ struct LiveCard: View {
     let flight: Flight
     @EnvironmentObject private var live: LiveStore
     @EnvironmentObject private var settings: SettingsStore
-    @EnvironmentObject private var store: FlightStore
+    @EnvironmentObject private var plans: LivePlanStore
     @State private var isWorking = false
     @State private var problem: String?
     @State private var confirmStop = false
+    @State private var showsPlan = false
 
     var body: some View {
         // Someone's own key already brings the same things.
@@ -32,17 +33,42 @@ struct LiveCard: View {
             if let problem {
                 Text(problem).scaledFont(13, weight: .medium).foregroundStyle(Theme.orange).fixedSize(horizontal: false, vertical: true)
             }
-            Button { Task { await start() } } label: {
-                Text(isWorking ? "One moment…" : "Follow Live")
-                    .scaledFont(16, weight: .semibold)
-                    .frame(maxWidth: .infinity, minHeight: 46)
-                    .foregroundStyle(Theme.onAccent)
-                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12))
+            if needsPlan {
+                button("See Flight Dash Live") { showsPlan = true }
+            } else {
+                button(isWorking ? "One moment…" : "Follow Live") { Task { await start() } }.disabled(isWorking)
             }
-            .buttonStyle(.plain)
-            .disabled(isWorking)
+            Text(price).scaledFont(13).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: $showsPlan) { LivePlanView() }
+        .closesForLinks($showsPlan)
+    }
+
+    private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .scaledFont(16, weight: .semibold)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .foregroundStyle(Theme.onAccent)
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var needsPlan: Bool { !plans.plan.isActive && live.freeLeft == 0 }
+
+    /// What a tap would cost, before the tap.
+    private var price: String {
+        if plans.plan.isActive { return "Part of your subscription." }
+        let left = switch live.freeLeft {
+        case nil: "Your first \(LiveStore.freeFlights) live flights are free."
+        case 0: "Your \(LiveStore.freeFlights) free live flights are used. Live is a yearly subscription."
+        case 1: "Uses your last free live flight."
+        case let some?: "Uses one of your \(some) free live flights."
+        }
+        guard case .ended(let date) = plans.plan else { return left }
+        return "Your subscription ended on \(date.formatted(date: .abbreviated, time: .omitted)). \(left)"
     }
 
     private func start() async {
@@ -50,9 +76,12 @@ struct LiveCard: View {
         defer { isWorking = false }
         problem = nil
         do {
-            if let first = try await live.follow(flight) { store.beginLive(first) }
+            try await live.follow(flight)
         } catch {
-            problem = Self.explain(error as? LiveError ?? .unavailable, flight: flight)
+            let reason = error as? LiveError ?? .unavailable
+            problem = reason == .trialUsed && plans.plan.isActive
+                ? "The live service couldn't confirm your subscription. Try again in a minute, or restore it in Settings."
+                : Self.explain(reason, flight: flight)
             if let problem { AccessibilityNotification.Announcement(problem).post() }
         }
     }
@@ -84,13 +113,16 @@ struct LiveCard: View {
                 Link("Flight data from \(credit)", destination: URL(string: "https://www.avinor.no")!)
                     .scaledFont(12).foregroundStyle(Theme.textSecondary)
             }
+            if follow.kind == .paid, case .ended = plans.plan {
+                Text("Your subscription has ended. This flight keeps its live updates until it lands.").scaledFont(13).foregroundStyle(Theme.textSecondary)
+            }
             Button("Stop Live Updates") { confirmStop = true }.buttonStyle(TextButtonStyle())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .confirmationDialog("Stop live updates for \(flight.displayNumber)?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop Live Updates", role: .destructive) { Task { await live.stop(flight.id) } }
         } message: {
-            Text("The flight stays in your list, and Flight Dash goes on following the aircraft's own signal.")
+            Text("The flight stays in your list, and Flight Dash goes on following the aircraft's own signal.\(live.follows[flight.id]?.kind == .free ? " A free live flight that has begun stays used." : "")")
         }
     }
 

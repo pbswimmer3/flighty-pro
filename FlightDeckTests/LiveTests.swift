@@ -21,6 +21,8 @@ final class LiveTests: XCTestCase {
         var refusesPassOnce = false
         var freeLeft = 2
         var follows: [(id: String, flight: String)] = []
+        /// What the service makes of the purchase it was shown.
+        var hasPaid = false
         var gate: String? = "B36"
         var isLive = true
         var flight: Flight!
@@ -46,10 +48,11 @@ final class LiveTests: XCTestCase {
             }
             if let refusal { return try answer(refusal.status, ["error": ["code": refusal.code]]) }
             if url.path() == "/v1/follows" {
+                guard hasPaid || freeLeft > 0 else { return try answer(402, ["error": ["code": "trial_used"]]) }
                 let id = "f\(follows.count + 1)"
                 follows.append((id, body["flight"] as? String ?? ""))
-                freeLeft -= 1
-                return try answer(200, ["id": id, "kind": "free", "state": "live", "flight": wire()])
+                if !hasPaid { freeLeft -= 1 }
+                return try answer(200, ["id": id, "kind": hasPaid ? "paid" : "free", "state": "live", "flight": wire()])
             }
             return try answer(200, [wire()])
         }
@@ -102,6 +105,7 @@ final class LiveTests: XCTestCase {
         settings.usesOwnKey = false
         settings.live = live
         let store = FlightStore(settings: settings, history: DelayHistoryStore(), fileURL: file)
+        live?.onBegin = { [weak store] in store?.beginLive($0) }
         live?.onEnd = { [weak store] in store?.endLive($0) }
         return (settings, store)
     }
@@ -140,7 +144,7 @@ final class LiveTests: XCTestCase {
         let live = live()
         let (settings, _) = app(live)
         let flight = try flight()
-        _ = try await live.follow(flight)
+        try await live.follow(flight)
         settings.aeroDataBoxKey = "made-up"
         settings.usesOwnKey = true
         defer { settings.aeroDataBoxKey = "" }
@@ -164,8 +168,7 @@ final class LiveTests: XCTestCase {
         var flight = try flight()
         flight.seat = "14A"; flight.note = "Window, please"; flight.operatedBy = "Partner Air"; flight.callSign = "PTR117"
         store.add(flight)
-        let first = try await live.follow(flight)
-        store.beginLive(try XCTUnwrap(first))
+        try await live.follow(flight)
         var kept = try XCTUnwrap(store.flights.first)
         XCTAssertEqual(kept.departureGate, "B36")
         XCTAssertTrue(kept.isLiveData)
@@ -196,7 +199,7 @@ final class LiveTests: XCTestCase {
         let flight = try flight(hoursAhead: 5)
         server.flight = flight
         XCTAssertFalse(live.isDue(flight))
-        _ = try await live.follow(flight)
+        try await live.follow(flight)
         XCTAssertFalse(live.isDue(flight))
         clock += 60
         XCTAssertFalse(live.isDue(flight))
@@ -211,7 +214,7 @@ final class LiveTests: XCTestCase {
     func testDeletingAFlightEndsItsFollowOnceUndoIsOver() async throws {
         let live = live()
         let flight = try flight()
-        _ = try await live.follow(flight)
+        try await live.follow(flight)
         await live.refresh(flights: [], removed: flight)
         XCTAssertTrue(live.isFollowing(flight))
         await live.refresh(flights: [])
@@ -222,7 +225,7 @@ final class LiveTests: XCTestCase {
     func testStoppingWhileOfflineIsMadeGoodLater() async throws {
         let live = live()
         let flight = try flight()
-        _ = try await live.follow(flight)
+        try await live.follow(flight)
         server.isDown = true
         await live.stop(flight.id)
         XCTAssertFalse(live.isFollowing(flight))
@@ -237,7 +240,7 @@ final class LiveTests: XCTestCase {
         let (_, store) = app(live)
         let flight = try flight()
         store.add(flight)
-        store.beginLive(try await live.follow(flight)!)
+        try await live.follow(flight)
         server.follows = []
         await live.refresh(flights: store.flights)
         XCTAssertFalse(live.isFollowing(flight))
@@ -266,7 +269,7 @@ final class LiveTests: XCTestCase {
         let live = live()
         let flight = try flight(hoursAhead: 2)
         server.flight = flight
-        _ = try await live.follow(flight)
+        try await live.follow(flight)
         let provider = LiveProvider(live: live, phone: Phone())
         let refusals: [(Int, String)?] = [nil, (401, "no_proof"), (404, "not_found"), (429, "daily_limit"), (503, "budget_used"), (503, "paused"), (500, "failed")]
         for refusal in refusals {
@@ -293,7 +296,7 @@ final class LiveTests: XCTestCase {
     func testAnOldPassIsRenewedOnce() async throws {
         let live = live()
         let flight = try flight()
-        _ = try await live.follow(flight)
+        try await live.follow(flight)
         server.asked = []
         server.refusesPassOnce = true
         clock += 7200
@@ -309,7 +312,7 @@ final class LiveTests: XCTestCase {
                                                  (429, "daily_limit", .limit), (404, "not_found", .notFound), (401, "no_proof", .noProof)]
         for (status, code, expected) in cases {
             server.refusal = (status, code)
-            do { _ = try await live.follow(flight); XCTFail(code) } catch { XCTAssertEqual(error as? LiveError, expected) }
+            do { try await live.follow(flight); XCTFail(code) } catch { XCTAssertEqual(error as? LiveError, expected) }
             XCTAssertFalse(live.isFollowing(flight))
             XCTAssertFalse(LiveCard.explain(expected, flight: flight).isEmpty)
         }
@@ -321,6 +324,98 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(LiveError(status: 404, code: nil), .unavailable, "a web server's own 404 isn't about the flight")
         XCTAssertEqual(LiveError(status: 502, code: nil), .unavailable)
         XCTAssertEqual(LiveError(status: 401, code: "no_pass"), .noPass)
+    }
+
+    // MARK: Free flights and the subscription
+
+    private func proof(_ id: String) -> LivePlanStore.Proof { .init(id: id, signed: "a.\(id).c") }
+
+    func testTwoFreeFlightsThenTheThirdIsRefused() async throws {
+        let live = live()
+        XCTAssertNil(live.freeLeft, "not asked before it matters")
+        for left in [1, 0] {
+            try await live.follow(try flight())
+            XCTAssertEqual(live.freeLeft, left)
+        }
+        do { try await live.follow(try flight()); XCTFail("a third free one") } catch { XCTAssertEqual(error as? LiveError, .trialUsed) }
+        XCTAssertEqual(live.follows.count, 2, "the two go on")
+    }
+
+    /// Deleted and installed again: the service knows from Apple, and says so.
+    func testAReinstallHearsThatTheFreeFlightsAreUsed() async throws {
+        server.freeLeft = 0
+        let live = live()
+        do { try await live.follow(try flight()); XCTFail("free again") } catch { XCTAssertEqual(error as? LiveError, .trialUsed) }
+        XCTAssertEqual(server.asked.first?.body["device"] as? String, "phone")
+        XCTAssertEqual(live.freeLeft, 0)
+    }
+
+    func testASubscriberGetsEveryFlightAheadFollowed() async throws {
+        server.hasPaid = true
+        server.freeLeft = 0
+        let live = live()
+        let (_, store) = app(live)
+        var past = try flight(hoursAhead: -40), sample = try flight()
+        past.phase = .arrived; sample.source = .sample
+        let ahead = [try flight(hoursAhead: 30), try flight(hoursAhead: 300)]
+        store.seedScreenshotFlights(ahead + [past, sample])
+        await live.use(proof("1"), isActive: true)
+        XCTAssertEqual(server.asked.first?.body["purchase"] as? String, "a.1.c")
+        await live.refresh(flights: store.flights)
+        XCTAssertEqual(Set(live.follows.keys), Set(ahead.map(\.id)))
+        XCTAssertTrue(store.flights.first { $0.id == ahead[0].id }?.isLiveData == true)
+
+        // One they turned off stays off.
+        await live.stop(ahead[1].id)
+        await live.refresh(flights: store.flights)
+        XCTAssertEqual(Array(live.follows.keys), [ahead[0].id])
+
+        // Shown once is enough, until it changes.
+        let sessions = server.asked.filter { $0.path == "/v1/session" }.count
+        await live.use(proof("1"), isActive: true)
+        XCTAssertEqual(server.asked.filter { $0.path == "/v1/session" }.count, sessions)
+        await live.use(proof("1 refunded"), isActive: false)
+        XCTAssertEqual(server.asked.filter { $0.path == "/v1/session" }.count, sessions + 1)
+    }
+
+    func testAfterItEndsNothingNewIsFollowedAndTheFlightsStay() async throws {
+        server.hasPaid = true
+        server.freeLeft = 0
+        let live = live()
+        let (settings, store) = app(live)
+        let soon = try flight(hoursAhead: 5), later = try flight(hoursAhead: 24 * 30)
+        store.add([soon, later])
+        await live.use(proof("1"), isActive: true)
+        await live.refresh(flights: store.flights)
+        XCTAssertEqual(live.follows.count, 2)
+
+        // It ran out; the service sees the first one through and lets the
+        // other go.
+        server.hasPaid = false
+        server.follows.removeAll { $0.flight == later.id.uuidString }
+        await live.use(proof("1"), isActive: false)
+        await live.refresh(flights: store.flights)
+        XCTAssertEqual(Array(live.follows.keys), [soon.id])
+        XCTAssertEqual(store.flights.count, 2)
+        XCTAssertTrue(settings.provider(for: later) is OnDeviceProvider)
+        XCTAssertTrue(settings.provider(for: soon) is LiveProvider)
+        do { try await live.follow(later); XCTFail("followed for nothing") } catch { XCTAssertEqual(error as? LiveError, .trialUsed) }
+    }
+
+    func testDeletingEverythingTheServiceHolds() async throws {
+        let live = live()
+        let flight = try flight()
+        try await live.follow(flight)
+        server.isDown = true
+        let failed = await live.forgetMe()
+        XCTAssertFalse(failed)
+        XCTAssertTrue(live.isFollowing(flight), "nothing half done")
+        server.isDown = false
+        let deleted = await live.forgetMe()
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(server.asked.last?.path, "/v1/me")
+        XCTAssertFalse(live.isInUse)
+        XCTAssertNil(SharedKeychain.string(for: .livePass))
     }
 
     // MARK: Search

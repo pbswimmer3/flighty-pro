@@ -8,6 +8,7 @@ struct FlightDeckApp: App {
     @StateObject private var notifications = NotificationService.shared
     @StateObject private var plus = PlusStore()
     @StateObject private var live: LiveStore
+    @StateObject private var plans: LivePlanStore
     @StateObject private var router = AppRouter()
 
     init() {
@@ -18,10 +19,14 @@ struct FlightDeckApp: App {
         let live = ScreenshotMode.isActive ? LiveStore(client: nil) : LiveStore()
         settings.live = live
         _live = StateObject(wrappedValue: live)
+        let plans = LivePlanStore(isOffered: live.isAvailable)
+        plans.onChange = { [weak live, weak plans] in await live?.use(plans?.proof, isActive: plans?.plan.isActive == true) }
+        _plans = StateObject(wrappedValue: plans)
         _settings = StateObject(wrappedValue: settings)
         _delayHistory = StateObject(wrappedValue: history)
         let store = FlightStore(settings: settings, history: history)
         ScreenshotMode.seed(store)
+        live.onBegin = { [weak store] in store?.beginLive($0) }
         live.onEnd = { [weak store] in store?.endLive($0) }
         _flightStore = StateObject(wrappedValue: store)
     }
@@ -37,6 +42,7 @@ struct FlightDeckApp: App {
                 .environmentObject(notifications)
                 .environmentObject(plus)
                 .environmentObject(live)
+                .environmentObject(plans)
                 .environmentObject(router)
                 .tint(Theme.accent)
                 .task {
@@ -75,6 +81,7 @@ struct FlightDeckApp: App {
         await notifications.refreshAuthorization()
         flightStore.syncOutside()
         await plus.refresh()
+        await plans.refresh()
         await live.refresh(flights: flightStore.flights, removed: flightStore.lastRemoved)
     }
 }

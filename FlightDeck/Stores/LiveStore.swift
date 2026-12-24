@@ -32,8 +32,19 @@ final class LiveStore: ObservableObject {
     /// A source that asks to be named next to its data, by flight.
     @Published private(set) var credits: [UUID: String] = [:]
 
+    /// Called with the first live answer about a flight.
+    var onBegin: (Flight) -> Void = { _ in }
     /// Called for a flight that is no longer followed.
     var onEnd: (UUID) -> Void = { _ in }
+
+    /// The subscription, if there is or was one. Set by the app.
+    private(set) var purchase: LivePlanStore.Proof?
+    private(set) var isSubscribed = false
+    /// Flights a subscriber chose not to follow.
+    private var declined: Set<UUID>
+    /// When a flight couldn't be followed by itself, so it isn't tried at every
+    /// opening of the app.
+    private var failedAt: [UUID: Date] = [:]
 
     private let client: LiveClient?
     private let proof: () async -> String?
@@ -58,10 +69,11 @@ final class LiveStore: ObservableObject {
         follows = defaults.data(forKey: Keys.follows).flatMap { try? JSONDecoder().decode([UUID: LiveFollow].self, from: $0) } ?? [:]
         stops = defaults.stringArray(forKey: Keys.stops) ?? []
         freeLeft = defaults.object(forKey: Keys.freeLeft) as? Int
+        declined = Set((defaults.stringArray(forKey: Keys.declined) ?? []).compactMap(UUID.init))
     }
 
     private enum Keys {
-        static let follows = "liveFollows", stops = "liveStops", freeLeft = "liveFreeLeft"
+        static let follows = "liveFollows", stops = "liveStops", freeLeft = "liveFreeLeft", declined = "liveDeclined", shown = "liveShownPurchase"
     }
 
     var isAvailable: Bool { client != nil }
@@ -79,8 +91,12 @@ final class LiveStore: ObservableObject {
 
     /// Starts live updates for a flight. Returns it with what is known now, or
     /// `nil` when that comes later.
+    @discardableResult
     func follow(_ flight: Flight) async throws -> Flight? {
         guard isAvailable else { throw LiveError.unavailable }
+        declined.remove(flight.id)
+        // A subscriber needs no free flight, and so no word from Apple. Someone
+        // whose subscription ran out unnoticed does.
         let device = await proof()
         let request = LiveClient.FollowRequest(
             number: flight.airlineCode + flight.flightNumber, day: Self.day(of: flight), from: flight.originIATA, to: flight.destinationIATA,
@@ -92,7 +108,9 @@ final class LiveStore: ObservableObject {
             await readStatus()
             guard let found = made.flight.flatMap(AeroDataBoxProvider.convert) else { return nil }
             hear(made.flight, about: flight.id)
-            return found.keepingOwnDetails(of: flight)
+            let first = found.keepingOwnDetails(of: flight)
+            onBegin(first)
+            return first
         } catch LiveError.trialUsed {
             freeLeft = 0
             save()
@@ -102,6 +120,7 @@ final class LiveStore: ObservableObject {
 
     func stop(_ id: UUID) async {
         guard let follow = follows[id] else { return }
+        declined.insert(id)
         stops.append(follow.id)
         end(id)
         await sendStops()
@@ -128,7 +147,7 @@ final class LiveStore: ObservableObject {
     /// Brings both sides in line. Called when the app opens, and does nothing
     /// for someone who has never used it.
     func refresh(flights: [Flight], removed: Flight? = nil) async {
-        guard isAvailable, !isRefreshing, isInUse || !stops.isEmpty else { return }
+        guard isAvailable, !isRefreshing, isInUse || isSubscribed || !stops.isEmpty else { return }
         isRefreshing = true
         defer { isRefreshing = false }
         // A deleted flight can be brought back for a few seconds.
@@ -140,6 +159,40 @@ final class LiveStore: ObservableObject {
             }
         }
         await sendStops()
+        await readStatus()
+        await followAll(flights)
+    }
+
+    /// A subscription covers every flight ahead, soonest first.
+    private func followAll(_ flights: [Flight]) async {
+        guard isSubscribed, isReachable, !isFull else { return }
+        let waiting = flights
+            .filter { canFollow($0) && follows[$0.id] == nil && !declined.contains($0.id) }
+            .filter { now().timeIntervalSince(failedAt[$0.id] ?? .distantPast) > 6 * 3600 }
+            .sorted { $0.scheduledDeparture < $1.scheduledDeparture }
+        for flight in waiting.prefix(Self.mostFollows - follows.count) {
+            do { try await follow(flight) }
+            catch LiveError.notFound, LiveError.outOfReach { failedAt[flight.id] = now() }
+            // Anything else would be the answer for the next one too.
+            catch { failedAt[flight.id] = now(); return }
+        }
+    }
+
+    /// The subscription began, was renewed, ended or was refunded.
+    func use(_ purchase: LivePlanStore.Proof?, isActive: Bool) async {
+        self.purchase = purchase
+        isSubscribed = isActive
+        guard let client, let purchase, defaults.string(forKey: Keys.shown) != purchase.id else { return }
+        // The pass is what the service knows the purchase by.
+        guard (try? await newPass(client)) != nil else { return }
+        failedAt = [:]
+        await readStatus()
+    }
+
+    /// Whether the service is there and taking on flights, before money is
+    /// asked for it.
+    func checkService() async {
+        guard isAvailable else { return }
         await readStatus()
     }
 
@@ -164,7 +217,9 @@ final class LiveStore: ObservableObject {
         }
         follows.keys.forEach(end)
         stops = []
+        freeLeft = nil
         save()
+        defaults.removeObject(forKey: Keys.shown)
         SharedKeychain.set(nil as String?, for: .livePass)
         return true
     }
@@ -244,8 +299,9 @@ final class LiveStore: ObservableObject {
     }
 
     private func newPass(_ client: LiveClient) async throws -> String {
-        let made = try await client.session(device: await proof(), purchase: nil, pass: SharedKeychain.string(for: .livePass))
+        let made = try await client.session(device: await proof(), purchase: purchase?.signed, pass: SharedKeychain.string(for: .livePass))
         SharedKeychain.set(made.pass, for: .livePass)
+        if let purchase { defaults.set(purchase.id, forKey: Keys.shown) }
         return made.pass
     }
 
@@ -253,6 +309,7 @@ final class LiveStore: ObservableObject {
         defaults.set(try? JSONEncoder().encode(follows), forKey: Keys.follows)
         defaults.set(stops, forKey: Keys.stops)
         defaults.set(freeLeft, forKey: Keys.freeLeft)
+        defaults.set(declined.map(\.uuidString), forKey: Keys.declined)
     }
 
     private static func day(of flight: Flight) -> String {

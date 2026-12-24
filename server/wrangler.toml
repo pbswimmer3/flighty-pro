@@ -1,0 +1,39 @@
+# Flight Dash live data. A draft: nothing has been deployed from it.
+# The steps, and what each costs, are in docs/overhaul/live/OWNER.md.
+name = "flightdash-live"
+main = "src/worker.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+
+# Request logs would put a flight number next to an IP address. Off, and only
+# src/log.js writes anything.
+[observability]
+enabled = false
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "flightdash-live"
+database_id = "set-by-the-owner"
+migrations_dir = "migrations"
+
+[vars]
+# "on" allows paid lookups and follows. Anything else stops them all.
+PAID_CALLS = "off"
+# Sized for FlightByte's free plan. See OWNER.md for each bigger plan.
+LOOKUPS_PER_MONTH = "100"
+LOOKUPS_PER_DAY = "20"
+FOLLOWS_PER_MONTH = "3"
+BUDGET_DAY = "1"
+# This server's own https address, for the source's messages.
+PUBLIC_URL = ""
+
+# Secrets, set with `wrangler secret put`, never here:
+#   SESSION_SECRET             any 32 or more random characters
+#   FLIGHTBYTE_KEY
+#   FLIGHTBYTE_WEBHOOK_SECRET  any random text; FlightByte signs with it
+#   APPLE_TEAM_ID
+#   DEVICECHECK_KEY_ID, DEVICECHECK_KEY
+#   APNS_KEY_ID, APNS_KEY

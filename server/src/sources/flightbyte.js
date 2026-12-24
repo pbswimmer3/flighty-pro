@@ -1,0 +1,150 @@
+import { hmac, same, utf8 } from "../bytes.js";
+import { HOUR, MINUTE } from "../config.js";
+import { legID } from "../snapshot.js";
+import { SourceError } from "./index.js";
+
+// FlightByte: schedules, gates, delays, belts and cancellations worldwide.
+// https://flightbyte.dev/docs
+//
+// The key goes to this host and nowhere else, whatever a caller, a setting or
+// an answer says.
+const HOST = "https://api.flightbyte.dev";
+
+const PHASES = new Set(["scheduled", "boarding", "departed", "en_route", "landed", "arrived", "cancelled", "diverted"]);
+
+export function flightByte({ key, webhookSecret, fetch }) {
+  async function call(method, path, body) {
+    let response;
+    try {
+      response = await fetch(new Request(HOST + path, {
+        method,
+        headers: { "x-api-key": key, accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) },
+        body: body && JSON.stringify(body),
+        redirect: "manual",
+        signal: AbortSignal.timeout(8_000),
+      }));
+    } catch {
+      throw new SourceError("unreachable");
+    }
+    if (response.ok) return response.status === 204 ? null : response.json().catch(() => { throw new SourceError("unreadable"); });
+    if (response.status === 404) return undefined;
+    // Neither is over in a minute: no key, no credit, or a closed account.
+    if ([401, 402, 403].includes(response.status)) throw new SourceError("refused", { status: response.status, pause: 6 * HOUR });
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get("retry-after")) || 60;
+      throw new SourceError("busy", { status: 429, pause: Math.min(seconds * 1000, 24 * HOUR) });
+    }
+    throw new SourceError("failed", { status: response.status });
+  }
+
+  return {
+    name: "flightbyte",
+    isReady: Boolean(key),
+
+    /** The legs a number flies on a day. Empty when it doesn't. One lookup. */
+    async search({ code, number, day, from }) {
+      const query = from ? `?origin=${encodeURIComponent(from)}` : "";
+      const found = await call("GET", `/v1/flights/${encodeURIComponent(code)}/${encodeURIComponent(number)}/${encodeURIComponent(day)}${query}`);
+      const snapshot = found && read(found, day);
+      if (!snapshot) return { legs: [], others: [] };
+      // The other legs come as a list of airports. Each costs its own lookup.
+      const others = (found.alternates ?? []).filter((leg) => !leg.selected && leg.departureIata).map((leg) => leg.departureIata);
+      return { legs: [snapshot], others: [...new Set(others)] };
+    },
+
+    /** Changes to one leg arrive as webhooks until it has landed. Costs one follow. */
+    async follow(snapshot, webhookURL) {
+      const made = await call("POST", "/v1/subscriptions", {
+        carrier: snapshot.code, flightNumber: snapshot.number, date: snapshot.day,
+        origin: snapshot.from.iata, destination: snapshot.to.iata,
+        webhookUrl: webhookURL, secret: webhookSecret, delayThresholdMinutes: 5,
+      });
+      if (!made?.id) throw new SourceError("failed");
+      return made.id;
+    },
+
+    async unfollow(id) {
+      await call("DELETE", `/v1/subscriptions/${encodeURIComponent(id)}`);
+    },
+
+    /** Checks who sent a webhook and turns it into facts. `null` if it isn't theirs. */
+    async readWebhook(headers, raw, now) {
+      const parts = Object.fromEntries((headers.get("x-flightbyte-signature") ?? "").split(",").map((part) => part.trim().split("=", 2)));
+      const sentAt = Number(parts.t) * 1000;
+      if (!webhookSecret || !parts.v1 || !(Math.abs(now - sentAt) <= 5 * MINUTE)) return null;
+      const signed = new Uint8Array([...utf8(`${parts.t}.`), ...raw]);
+      if (!same(await hmac(webhookSecret, signed), parts.v1.toLowerCase())) return null;
+
+      let body;
+      try { body = JSON.parse(new TextDecoder().decode(raw)); } catch { return null; }
+      if (typeof body?.id !== "string" || typeof body.subscriptionId !== "string") return null;
+      return {
+        eventID: body.id,
+        followID: body.subscriptionId,
+        isLast: body.type === "subscription.completed" || body.type === "subscription.suspended",
+        snapshot: body.flight ? read(body.flight, body.flight.date) : null,
+      };
+    },
+  };
+}
+
+const time = (value) => {
+  const ms = Date.parse(value?.utc ?? "");
+  return Number.isFinite(ms) ? ms : null;
+};
+const text = (value) => {
+  const trimmed = typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
+  return trimmed ? trimmed.slice(0, 40) : null;
+};
+
+/** "Operated by SAS Link on behalf of SAS" becomes "SAS Link". */
+const operator = (value) => text(typeof value === "string" ? value.replace(/^operated by\s+/i, "").replace(/\s+on behalf of .*$/i, "") : value?.name);
+
+/** `null` for an answer without the airports and times everything else hangs on. */
+export function read(raw, day) {
+  const [dep, arr] = [raw?.departure, raw?.arrival];
+  const [from, to] = [text(dep?.airport?.iata), text(arr?.airport?.iata)];
+  const code = text(raw?.carrier?.iata) ?? text(raw?.carrierCode);
+  const number = text(raw?.flightNumber);
+  const left = dep?.times ?? {}, came = arr?.times ?? {};
+  const scheduledOut = time(left.scheduledGate) ?? time(left.scheduledRunway);
+  const scheduledIn = time(came.scheduledGate) ?? time(came.scheduledRunway);
+  if (!from || !to || !code || !number || scheduledOut === null || scheduledIn === null) return null;
+
+  // Taxiing, from the airline's own plan where there is one.
+  const taxi = (gate, runway, usual) => {
+    const planned = Math.abs(time(runway) - time(gate));
+    return time(runway) !== null && time(gate) !== null && planned < HOUR ? planned : usual;
+  };
+  const out = taxi(left.scheduledGate, left.scheduledRunway, 12 * MINUTE);
+  const into = taxi(came.scheduledGate, came.scheduledRunway, 7 * MINUTE);
+  const shift = (value, by) => (time(value) === null ? null : time(value) + by);
+
+  const status = raw.status ?? {};
+  let phase = PHASES.has(status.phase) ? status.phase : status.phase === "redirected" ? "diverted" : "scheduled";
+  if (status.cancelled === true) phase = "cancelled";
+  else if (status.diverted === true) phase = "diverted";
+
+  return {
+    leg: legID(code, number, day, from, to),
+    code, icao: text(raw.carrier?.icao), airline: text(raw.carrier?.name) ?? code, number, day,
+    operatedBy: operator(raw.operatedBy),
+    status: phase,
+    from: { iata: from, zone: text(dep.airport.timezone) ?? "UTC" },
+    to: { iata: to, zone: text(arr.airport.timezone) ?? "UTC" },
+    dep: {
+      scheduled: scheduledOut,
+      estimated: time(left.estimatedGate) ?? shift(left.estimatedRunway, -out),
+      actual: time(left.actualGate) ?? shift(left.actualRunway, -out),
+      terminal: text(dep.terminal), gate: text(dep.gate),
+    },
+    arr: {
+      scheduled: scheduledIn,
+      estimated: time(came.estimatedGate) ?? shift(came.actualRunway, into) ?? shift(came.estimatedRunway, into),
+      actual: time(came.actualGate),
+      terminal: text(arr.terminal), gate: text(arr.gate), belt: text(arr.baggage),
+    },
+    tail: text(raw.equipment?.tailNumber), model: text(raw.equipment?.name),
+    toldAt: Date.parse(raw.fetchedAt) || 0,
+  };
+}

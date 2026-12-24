@@ -157,7 +157,16 @@ struct LiveCard: View {
         .confirmationDialog("Stop live updates for \(flight.displayNumber)?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop Live Updates", role: .destructive) { Task { await live.stop(flight.id) } }
         } message: {
-            Text("The flight stays in your list, and Flight Dash goes on following the aircraft's own signal.\(live.follows[flight.id]?.kind == .free ? " A free live flight that has begun stays used. You can follow this same flight again without using another." : "")")
+            Text("The flight stays in your list, and Flight Dash goes on following the aircraft's own signal.\(afterStopping)")
+        }
+    }
+
+    /// What stopping doesn't give back.
+    private var afterStopping: String {
+        switch live.follows[flight.id]?.kind {
+        case .free: " A free live flight that has begun stays used. You can follow this same flight again without using another."
+        case .paid where plans.plan.isActive: " It still counts as one of your live flights for \(Self.month(of: flight)). You can follow this same flight again without it counting twice."
+        default: ""
         }
     }
 

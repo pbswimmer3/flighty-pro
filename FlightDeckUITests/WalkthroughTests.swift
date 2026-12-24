@@ -68,8 +68,13 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons.containing(NSPredicate(format: "label CONTAINS 'DL 482'")).firstMatch.exists)
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'sample'")).firstMatch.exists)
+        picture("start with a flight")
         removeByLongPress(card)
         XCTAssertTrue(app.staticTexts["No flights yet"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["No flights yet"].waitForExistence(timeout: 20))
+        picture("start with nothing")
     }
 
     private func removeByLongPress(_ card: XCUIElement) {
@@ -79,8 +84,11 @@ final class WalkthroughTests: XCTestCase {
         remove.tap()
     }
 
+    func testTappingAnAlertOpensTheApp() { tapTheTestAlert(closed: false) }
+    func testTappingAnAlertOpensTheClosedApp() { tapTheTestAlert(closed: true) }
+
     /// The test alert from Settings, tapped on the Home Screen.
-    func testTappingAnAlertOpensTheApp() {
+    private func tapTheTestAlert(closed: Bool) {
         app.launchArguments = ["-hasSeenWelcome", "YES"]
         app.launch()
         app.tabBars.buttons["Settings"].tap()
@@ -94,7 +102,13 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 10))
         for _ in 0..<8 where !send.isHittable { app.swipeUp(velocity: .slow) }
         send.tap()
-        XCUIDevice.shared.press(.home)
+        if closed {
+            // The alert is handed to iOS first, a moment after the tap.
+            XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Test alert sent'")).firstMatch.waitForExistence(timeout: 5))
+            app.terminate()
+        } else {
+            XCUIDevice.shared.press(.home)
+        }
         let banner = springboard.descendants(matching: .any)["NotificationShortLookView"].firstMatch
         XCTAssertTrue(banner.waitForExistence(timeout: 20))
         banner.tap()

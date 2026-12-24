@@ -48,6 +48,49 @@ final class FlightStoreTests: XCTestCase {
         XCTAssertEqual(next.flights.map(\.id), [flight.id])
     }
 
+    /// Build 10 put samples next to real flights, and the next edit saved both.
+    func testSavedSamplesAreGoneOnceThereIsARealFlight() throws {
+        let store = store(), flight = try flight()
+        store.add(flight)
+        store.seedScreenshotFlights(DemoFlightProvider.sampleFlights())
+        store.setSeat("14A", for: flight)
+        XCTAssertEqual(FlightFile.read(from: file)?.count, 5)
+
+        let next = self.store()
+        ScreenshotMode.seed(next)
+        XCTAssertEqual(next.flights.map(\.id), [flight.id])
+        XCTAssertEqual(next.flights.first?.seat, "14A")
+        next.setSeat("15C", for: flight)
+        XCTAssertEqual(FlightFile.read(from: file)?.map(\.id), [flight.id])
+    }
+
+    /// Nothing tells a leftover from a sample trip someone wanted, so one trip
+    /// stays, and one tap on Remove ends it for good.
+    func testASavedSampleTripStaysOnceAndGoesWithOneTap() throws {
+        let store = store()
+        for start in 0..<3 {
+            store.seedScreenshotFlights(DemoFlightProvider.sampleFlights(now: .now.addingTimeInterval(Double(start) * 60)))
+        }
+        store.setSeat("1A", for: try XCTUnwrap(store.flights.first))
+        XCTAssertEqual(FlightFile.read(from: file)?.count, 12)
+
+        let next = self.store()
+        XCTAssertEqual(next.flights.map(\.displayNumber).sorted(), DemoFlightProvider.sampleFlights().map(\.displayNumber).sorted())
+        XCTAssertTrue(next.showsSamples)
+        next.removeSamples()
+        XCTAssertTrue(next.flights.isEmpty)
+        XCTAssertTrue(self.store().flights.isEmpty)
+    }
+
+    func testEveryStorePictureHasItsSamples() {
+        for scene in ScreenshotMode.Scene.allCases {
+            let store = store()
+            ScreenshotMode.seed(store, for: scene)
+            XCTAssertEqual(store.flights.filter(\.isSample).count, 4, scene.rawValue)
+            XCTAssertEqual(store.flights.count, scene == .passport || scene == .delays ? 14 : 4, scene.rawValue)
+        }
+    }
+
     func testFlightsSurviveARelaunch() throws {
         let flight = try flight()
         store().add(flight)

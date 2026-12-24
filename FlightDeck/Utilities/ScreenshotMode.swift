@@ -28,6 +28,9 @@ enum ScreenshotMode {
             case .connection, .detail, .tracking, .airports, .airportTraffic, .delays: nil
             }
         }
+
+        /// Scenes that read the logbook totals get ~10 extra past flights.
+        var showsPastFlights: Bool { self == .passport || self == .delays }
     }
 
     /// The requested scene, parsed once from the process arguments.
@@ -39,15 +42,13 @@ enum ScreenshotMode {
 
     static var isActive: Bool { scene != nil }
 
-    /// Scenes that read the logbook totals get ~10 extra past flights.
-    static var seedsPastFlights: Bool { scene == .passport || scene == .delays }
-
-    /// Call right after the store is built. In-memory only, screenshot mode only.
+    /// Call right after the store is built. In-memory only, screenshot mode only:
+    /// without a scene, every start would put made-up flights in someone's list.
     @MainActor
-    static func seed(_ store: FlightStore) {
-        guard isActive else { return }
+    static func seed(_ store: FlightStore, for scene: Scene? = ScreenshotMode.scene) {
+        guard let scene else { return }
         store.seedScreenshotFlights(DemoFlightProvider.sampleFlights())
-        guard seedsPastFlights else { return }
+        guard scene.showsPastFlights else { return }
         store.seedScreenshotFlights(DemoFlightProvider.screenshotPastFlights())
     }
 

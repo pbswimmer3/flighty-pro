@@ -61,6 +61,13 @@ final class WalkthroughTests: XCTestCase {
         picture("07 undo")
         app.buttons["Undo"].tap()
         XCTAssertTrue(card.waitForExistence(timeout: 5))
+        // Opened again, the list has this flight and nothing made up.
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(card.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons.containing(NSPredicate(format: "label CONTAINS 'DL 482'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'sample'")).firstMatch.exists)
         removeByLongPress(card)
         XCTAssertTrue(app.staticTexts["No flights yet"].waitForExistence(timeout: 5))
     }

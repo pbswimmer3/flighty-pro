@@ -40,11 +40,14 @@ were open; one flight's page kept the last one's details when a link or alert op
 The menu stayed open and a second tap worked. The likely cause is the page being redrawn while the menu is open, which
 happens every half minute and when new data comes in. With the page redrawn ten times a second, for a test, the button
 couldn't be tapped for a moment in 3 of 20 tries; without that, in none of 23. Giving the menu a view of its own didn't
-help and was taken out again. A tap on Add Flight right after a start also did nothing once. That one worked 35 times
-out of 35 since, and isn't explained.
+help and was taken out again. A tap on Add Flight right after a start also did nothing once, and worked 35 times out of
+35 since. On 25 December a tap on Settings right after a start was lost in a test, and there the simulator's log shows
+why: the test tool took its touchscreen away before the finger lifted. That may explain Add Flight too.
 
 **Follow-ups:** The scanner needs a camera, so its fix was only read in the code. The forecast still adds 35 minutes for a
 ground stop at the airport a flight leaves from, and 22 for a delay program there, though both hold flights on their way in.
+In Settings, typing your own data key makes a new row appear above it, which pushes the field behind the keyboard. Only
+people who set up a key in an early version see that field.
 
 **Not built:** live flight data from a paid service. The owner has not chosen an option; docs/live-service.md
 holds the notes.

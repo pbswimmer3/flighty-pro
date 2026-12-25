@@ -301,10 +301,10 @@ final class LiveWalkthroughTests: XCTestCase {
         try tell("free-used")
         app.launchArguments = ["-hasSeenWelcome", "YES", "-FDLiveService", Self.server]
         app.launch()
-        try tell("change", ["number": "JL73", "terminal": "2", "gate": "C1"])
-        addFlight("JL73", shows: "HNL to HND")
+        try tell("change", ["number": "JL793", "terminal": "2", "gate": "C1"])
+        addFlight("JL793", shows: "HNL to NGO")
         allowAlerts()
-        card("JL 73").tap()
+        card("JL 793").tap()
         let follow = app.buttons["Follow Live"]
         XCTAssertTrue(text("Live updates").waitForExistence(timeout: 10))
         scroll(to: follow)
@@ -324,9 +324,9 @@ final class LiveWalkthroughTests: XCTestCase {
         sleep(3)   // the phone tells the server where alerts go
         XCUIDevice.shared.press(.home)
         sleep(2)
-        try tell("change", ["number": "JL73", "terminal": "1", "gate": NSNull()])
+        try tell("change", ["number": "JL793", "terminal": "1", "gate": NSNull()])
         alert("Terminal 1, not Terminal 2", picturing: "live 15 another terminal").tap()
-        XCTAssertTrue(app.navigationBars["JL 73"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.navigationBars["JL 793"].waitForExistence(timeout: 20))
         XCTAssertTrue(labelled("Gate: C1").waitForNonExistence(timeout: 20), "the gate in the other terminal is still on the page")
 
         for gate in ["A5", "A6"] {
@@ -341,7 +341,7 @@ final class LiveWalkthroughTests: XCTestCase {
         }
         XCTAssertFalse(labelled("Gate: A5").exists)
 
-        try tell("change", ["number": "JL73", "terminal": "1", "gate": "B7"])
+        try tell("change", ["number": "JL793", "terminal": "1", "gate": "B7"])
         XCUIDevice.shared.press(.home)
         sleep(1)
         app.activate()
@@ -350,7 +350,7 @@ final class LiveWalkthroughTests: XCTestCase {
         back()
         app.tabBars.buttons["Settings"].tap()
         removeEverything()
-        try tell("change", ["number": "JL73", "terminal": "2", "gate": "C1"])
+        try tell("change", ["number": "JL793", "terminal": "2", "gate": "C1"])
     }
 
     /// iOS reads out a form's label twice in some places.
@@ -367,7 +367,7 @@ final class LiveWalkthroughTests: XCTestCase {
         let edit = app.buttons["Edit Flight"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
         edit.answer()
-        XCTAssertTrue(app.navigationBars["Edit JL 73"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Edit JL 793"].waitForExistence(timeout: 10))
         sleep(1)
     }
 

@@ -98,7 +98,7 @@ struct FlightDetailView: View {
             if let report = tracker.track?.report { store.ingest(report, for: flightID) }
         }
         .sheet(isPresented: $isEditing) {
-            FlightFormView(editing: flight)
+            FlightFormView(editing: flight, keeper: settings.keeper(of: flight))
         }
         .closesForLinks($isEditing)
         .task(id: flight.lastUpdated) {
@@ -122,7 +122,7 @@ struct FlightDetailView: View {
                     } label: {
                         Label("Refresh", systemImage: "arrow.clockwise")
                     }
-                    if !flight.isLiveData, !flight.isSample {
+                    if !flight.isSample {
                         Button { isEditing = true } label: {
                             Label("Edit Flight", systemImage: "pencil")
                         }

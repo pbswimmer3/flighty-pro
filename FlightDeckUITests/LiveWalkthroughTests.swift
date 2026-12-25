@@ -253,7 +253,15 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(try waitUntil(10) { try !followed().contains("NH183") }, "the service still follows a deleted flight")
         app.activate()
         sleep(1)
+        // Back in the app it can still be taken back, and is followed as before.
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5), "leaving the app took Undo away")
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(card("NH 183").waitForExistence(timeout: 5))
+        XCTAssertTrue(try waitUntil(15) { try followed().contains("NH183") }, "taken back, but no longer followed")
         // The app stays open, and the seconds pass.
+        delete("NH 183")
+        XCTAssertTrue(app.buttons["Undo"].waitForNonExistence(timeout: 15))
+        XCTAssertTrue(try waitUntil(10) { try !followed().contains("NH183") }, "the service still follows a deleted flight")
         delete("JL 73")
         XCTAssertTrue(app.buttons["Undo"].waitForNonExistence(timeout: 15))
         XCTAssertTrue(try waitUntil(10) { try !followed().contains("JL73") }, "the service still follows a deleted flight")
@@ -285,6 +293,78 @@ final class LiveWalkthroughTests: XCTestCase {
         try tell("flights-per-buyer", ["limit": 10])
         store.clearTransactions()
         removeEverything()
+    }
+
+    /// The airport takes the gate back and moves the flight to another terminal.
+    /// Until it names a new gate, the one the person reads off a screen counts.
+    func testAGateThatIsTakenBackGoesAndATypedOneCanBeCorrected() throws {
+        try tell("free-used")
+        app.launchArguments = ["-hasSeenWelcome", "YES", "-FDLiveService", Self.server]
+        app.launch()
+        try tell("change", ["number": "JL73", "terminal": "2", "gate": "C1"])
+        addFlight("JL73", shows: "HNL to HND")
+        allowAlerts()
+        card("JL 73").tap()
+        let follow = app.buttons["Follow Live"]
+        XCTAssertTrue(text("Live updates").waitForExistence(timeout: 10))
+        scroll(to: follow)
+        follow.tap()
+        XCTAssertTrue(app.buttons["Stop Live Updates"].waitForExistence(timeout: 15))
+        XCTAssertTrue(labelled("Gate: C1").waitForExistence(timeout: 10))
+
+        // The service's own gate isn't the person's to change, and the page says why.
+        edit()
+        XCTAssertTrue(text("tap Stop Live Updates on the flight's page first").exists)
+        XCTAssertFalse(app.datePickers.firstMatch.exists)
+        XCTAssertFalse(app.textFields["Gate"].exists)
+        XCTAssertTrue(app.textFields["Seat"].exists)
+        picture("live 14 edit, the gate is the service's")
+        app.buttons["Cancel"].tap()
+
+        sleep(3)   // the phone tells the server where alerts go
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        try tell("change", ["number": "JL73", "terminal": "1", "gate": NSNull()])
+        alert("Terminal 1, not Terminal 2", picturing: "live 15 another terminal").tap()
+        XCTAssertTrue(app.navigationBars["JL 73"].waitForExistence(timeout: 20))
+        XCTAssertTrue(labelled("Gate: C1").waitForNonExistence(timeout: 20), "the gate in the other terminal is still on the page")
+
+        for gate in ["A5", "A6"] {
+            edit()
+            let field = app.textFields["Gate"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.tap()
+            field.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + gate)
+            picture("live 16 edit, gate \(gate)")
+            app.buttons["Save"].tap()
+            XCTAssertTrue(labelled("Gate: \(gate)").waitForExistence(timeout: 10), "\(gate) isn't on the page")
+        }
+        XCTAssertFalse(labelled("Gate: A5").exists)
+
+        try tell("change", ["number": "JL73", "terminal": "1", "gate": "B7"])
+        XCUIDevice.shared.press(.home)
+        sleep(1)
+        app.activate()
+        XCTAssertTrue(labelled("Gate: B7").waitForExistence(timeout: 30), "the airport's word counts")
+        XCTAssertFalse(labelled("Gate: A6").exists)
+        back()
+        app.tabBars.buttons["Settings"].tap()
+        removeEverything()
+        try tell("change", ["number": "JL73", "terminal": "2", "gate": "C1"])
+    }
+
+    private func labelled(_ words: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    private func edit() {
+        app.buttons["Flight actions"].tap()
+        let edit = app.buttons["Edit Flight"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        sleep(1)   // the menu opens
+        edit.tap()
+        XCTAssertTrue(app.navigationBars["Edit JL 73"].waitForExistence(timeout: 10))
+        sleep(1)
     }
 
     private func followed() throws -> [String] { try tell("state")["follows"] as? [String] ?? [] }
@@ -323,7 +403,8 @@ final class LiveWalkthroughTests: XCTestCase {
         func asked() throws -> Int { try XCTUnwrap(tell("state")["asked"] as? Int) }
         let before = try asked()
         try tell("change", ["number": "JL73", "phase": "cancelled"])
-        XCTAssertTrue(try waitUntil(25) { try asked() > before }, "iOS started the app, but it asked nothing")
+        XCTAssertTrue(waitUntil(15) { app.state != .notRunning }, "iOS didn't start the app")
+        XCTAssertTrue(try waitUntil(25) { try asked() > before }, "iOS started the app, but the app asked nothing")
         XCTAssertNotEqual(app.state, .runningForeground)
         _ = alert("cancelled", picturing: "live 13 cancelled with the app closed")
 

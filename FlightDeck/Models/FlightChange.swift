@@ -121,7 +121,7 @@ struct FlightChange: Identifiable, Equatable {
         // MARK: Gates
 
         if let gate = new.departureGate, gate != old.departureGate, !(isFollowedLive && hasLeft) {
-            let terminal = new.departureTerminal.map { "Terminal \($0), " } ?? ""
+            let terminal = new.departureTerminal.map { "Terminal \(GroundDetails.plain($0)), " } ?? ""
             changes.append(FlightChange(
                 alert: .gateChange,
                 title: old.departureGate == nil
@@ -129,6 +129,15 @@ struct FlightChange: Identifiable, Equatable {
                     : "\(number) gate change",
                 body: old.departureGate.map { "\(terminal)gate \(gate) — moved from \($0)." }
                     ?? "\(terminal)gate \(gate) at \(new.originIATA)."))
+        }
+        // Often moved hours before there is a gate, and a long way to walk.
+        else if let terminal = new.departureTerminal, let before = old.departureTerminal,
+                GroundDetails.plain(terminal) != GroundDetails.plain(before), !hasLeft, new.phase != .cancelled {
+            changes.append(FlightChange(
+                alert: .gateChange,
+                title: "\(number) terminal change",
+                body: "Now leaving \(new.originIATA) from Terminal \(GroundDetails.plain(terminal)), not Terminal \(GroundDetails.plain(before)). "
+                    + (new.departureGate.map { "The gate is \($0)." } ?? "It has no gate yet.")))
         }
         if let gate = new.arrivalGate, gate != old.arrivalGate, old.arrivalGate != nil {
             changes.append(FlightChange(

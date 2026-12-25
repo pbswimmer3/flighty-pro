@@ -15,6 +15,8 @@ final class FlightStore: ObservableObject {
 
     /// The flight just deleted, while it can still be taken back.
     @Published private(set) var lastRemoved: Flight?
+    /// It was followed live until the app left the screen.
+    private var letGo: UUID?
 
     private let settings: SettingsStore
     private let history: DelayHistoryStore
@@ -152,6 +154,15 @@ final class FlightStore: ObservableObject {
         await Task { await syncLive() }.value
     }
 
+    /// The app is leaving the screen, and with it closed nothing would end a
+    /// deleted flight's alerts. It is no longer followed, but it can still be
+    /// taken back, with everything typed into it.
+    func letGoOfRemoved() async {
+        guard isLoaded, let live = settings.live, let removed = lastRemoved, live.isFollowing(removed) else { return }
+        letGo = removed.id
+        await Task { [flights] in await live.refresh(flights: flights) }.value
+    }
+
     /// Tells the live service what became of the list. Not before the list is
     /// read: that would end every follow.
     func syncLive() async {
@@ -220,6 +231,10 @@ final class FlightStore: ObservableObject {
     func restore(_ flight: Flight) {
         lastRemoved = nil
         add(flight)
+        guard letGo == flight.id else { return }
+        letGo = nil
+        settings.live?.wantBack(flight.id)
+        Task { await syncLive() }
     }
 
     func clearAll() {
@@ -365,6 +380,7 @@ final class FlightStore: ObservableObject {
     /// Live updates ended. What is known stays, but from here on it is only as
     /// good as the day it was heard, and can be edited like any other.
     func endLive(_ id: UUID) {
+        if let removed = lastRemoved, removed.id == id, !removed.hasFlown() { lastRemoved?.isLiveData = false }
         guard let idx = flights.firstIndex(where: { $0.id == id }), flights[idx].isLiveData, !flights[idx].hasFlown() else { return }
         flights[idx].isLiveData = false
         save()

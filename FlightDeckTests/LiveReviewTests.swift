@@ -386,4 +386,298 @@ extension LiveTests {
         XCTAssertTrue(live.isFollowing(flight))
         XCTAssertEqual(live.freeLeft, 0)
     }
+
+    // MARK: - The second look
+
+    // MARK: A. A gate that isn't true any more
+
+    private func gates(_ flight: Flight?) -> [String?] {
+        [flight?.departureTerminal, flight?.departureGate, flight?.arrivalTerminal, flight?.arrivalGate, flight?.baggageClaim]
+    }
+
+    func testAGateGoesWithItsTerminal() async throws {
+        let live = live()
+        let (_, store) = app(live)
+        let flight = try flight(hoursAhead: 5)
+        server.flight = flight
+        server.terminal = "5"; server.gate = "B36"
+        store.add(flight)
+        try await live.follow(flight)
+        XCTAssertEqual(gates(store.flights.first), ["5", "B36", nil, nil, nil])
+        func look() async -> [String?] {
+            clock += 1800
+            await store.refresh(store.flights[0])
+            return gates(store.flights.first)
+        }
+        server.terminal = "3"; server.gate = nil
+        var seen = await look()
+        XCTAssertEqual(seen, ["3", nil, nil, nil, nil], "B36 is in the other terminal")
+        server.gate = "12"
+        seen = await look()
+        XCTAssertEqual(seen, ["3", "12", nil, nil, nil])
+        server.gate = nil
+        seen = await look()
+        XCTAssertEqual(seen, ["3", nil, nil, nil, nil], "taken back")
+        server.terminal = nil
+        seen = await look()
+        XCTAssertEqual(seen, [nil, nil, nil, nil, nil], "taken back")
+        // Also after the app was closed, which is when it is read from the file.
+        server.gate = "14"
+        _ = await look()
+        let next = self.live()
+        let (_, again) = app(next)
+        XCTAssertEqual(again.flights.first?.departureGate, "14")
+        server.gate = nil
+        clock += 1800
+        await again.refresh(again.flights[0])
+        XCTAssertNil(again.flights.first?.departureGate)
+    }
+
+    func testWhatWasTypedStaysUntilTheServiceKnowsBetter() throws {
+        var typed = try flight(hoursAhead: 5)
+        typed.departureTerminal = "5"; typed.departureGate = "A10"; typed.arrivalGate = "12"
+        func answer(terminal: String? = nil, gate: String? = nil, arrivalGate: String? = nil) throws -> Flight {
+            var answer = try flight(hoursAhead: 5)
+            answer.isLiveData = true
+            answer.departureTerminal = terminal; answer.departureGate = gate; answer.arrivalGate = arrivalGate
+            return answer
+        }
+        XCTAssertEqual(gates(try answer().keepingOwnDetails(of: typed)), ["5", "A10", nil, "12", nil])
+        XCTAssertEqual(gates(try answer(terminal: "T5").keepingOwnDetails(of: typed)), ["T5", "A10", nil, "12", nil], "the same terminal")
+        XCTAssertEqual(gates(try answer(terminal: "3").keepingOwnDetails(of: typed)), ["3", nil, nil, "12", nil], "a gate in the other one")
+        let known = try answer(gate: "B1", arrivalGate: "12").keepingOwnDetails(of: typed)
+        XCTAssertEqual(gates(known), ["5", "B1", nil, "12", nil])
+        XCTAssertEqual(gates(try answer().keepingOwnDetails(of: known)), ["5", nil, nil, nil, nil], "only what the service had said is taken back")
+
+        // After it has left, where it left from is history, not news.
+        var gone = known
+        gone.phase = .enRoute; gone.actualDeparture = .now
+        var later = try answer()
+        later.phase = .enRoute; later.actualDeparture = .now
+        XCTAssertEqual(later.keepingOwnDetails(of: gone).departureGate, "B1")
+
+        // A schedule, for someone who doesn't follow it, says nothing about gates.
+        var schedule = try answer()
+        schedule.isLiveData = false
+        XCTAssertEqual(gates(schedule.keepingOwnDetails(of: known)), gates(known))
+
+        // Saved by a version that didn't note who said what: a live answer had
+        // replaced everything, so all of it came from there.
+        var old = typed
+        old.isLiveData = true
+        XCTAssertEqual(gates(try answer().keepingOwnDetails(of: old)), [nil, nil, nil, nil, nil])
+    }
+
+    func testATypedGateCanBeCorrectedWhileTheFlightIsFollowed() async throws {
+        let live = live()
+        let (_, store) = app(live)
+        var flight = try flight(hoursAhead: 5)
+        flight.departureGate = "A10"
+        server.flight = flight
+        server.terminal = "5"; server.gate = nil
+        store.add(flight)
+        try await live.follow(flight)
+        XCTAssertEqual(gates(store.flights.first), ["5", "A10", nil, nil, nil])
+
+        func correct(_ change: (inout FlightDraft) -> Void, meanwhile: () async -> Void = {}) async {
+            let offered = FlightDraft(editing: store.flights[0])
+            var draft = offered
+            change(&draft)
+            await meanwhile()
+            store.update(draft.groundDetails(changedFrom: offered, on: store.flights[0]))
+        }
+        await correct { $0.gate = " a11 "; $0.seat = "14a" }
+        XCTAssertEqual(gates(store.flights.first), ["5", "A11", nil, nil, nil])
+        XCTAssertEqual(store.flights.first?.seat, "14A")
+        XCTAssertTrue(live.isFollowing(flight))
+        clock += 1800
+        await store.refresh(store.flights[0])
+        XCTAssertEqual(store.flights.first?.departureGate, "A11", "nobody has said anything else")
+
+        // The service names one while the form is open.
+        await correct({ $0.gate = "A12"; $0.seat = "15A" }) {
+            server.gate = "C62"
+            clock += 1800
+            await store.refresh(store.flights[0])
+        }
+        XCTAssertEqual(store.flights.first?.departureGate, "C62")
+        XCTAssertEqual(store.flights.first?.seat, "15A")
+        await live.refresh(flights: store.flights)
+        XCTAssertEqual(server.follows.count, 1)
+    }
+
+    /// With someone's own key there is no Stop, so the page has to name the way.
+    func testWhoKeepsTheTimesIsKnown() async throws {
+        let live = live()
+        let (settings, store) = app(live)
+        let flight = try flight()
+        store.add(flight)
+        XCTAssertNil(settings.keeper(of: store.flights[0]))
+        try await live.follow(flight)
+        XCTAssertEqual(settings.keeper(of: store.flights[0]), .live)
+        settings.aeroDataBoxKey = "made-up"
+        settings.usesOwnKey = true
+        defer { settings.aeroDataBoxKey = "" }
+        XCTAssertEqual(settings.keeper(of: store.flights[0]), .ownKey)
+        // Switched off, or stopped: nobody, so everything can be edited again.
+        settings.usesOwnKey = false
+        await live.stop(flight.id)
+        XCTAssertNil(settings.keeper(of: store.flights[0]))
+        var known = store.flights[0]
+        known.isLiveData = true
+        XCTAssertNil(settings.keeper(of: known), "heard with a key that is off now")
+    }
+
+    // MARK: B. Stopped without a connection, and followed again
+
+    func testAFollowTakenUpAgainIsNotEndedByTheOldStop() async throws {
+        server.knowsLegs = true
+        let live = live()
+        let (_, store) = app(live)
+        let flight = try flight()
+        store.add(flight)
+        try await live.follow(flight)
+        server.isDown = true
+        await live.stop(flight.id)
+        XCTAssertFalse(live.isFollowing(flight))
+        server.isDown = false
+        try await live.follow(flight)
+        await live.refresh(flights: store.flights)
+        XCTAssertTrue(live.isFollowing(flight))
+        XCTAssertEqual(server.follows.count, 1)
+        XCTAssertEqual(live.freeLeft, 1)
+        let next = self.live()
+        await next.refresh(flights: store.flights)
+        XCTAssertEqual(server.follows.count, 1, "nor after the next start")
+    }
+
+    func testAFlightAddedAgainKeepsItsFollow() async throws {
+        server.knowsLegs = true
+        let live = live()
+        let (_, store) = app(live)
+        let first = try flight()
+        store.add(first)
+        try await live.follow(first)
+        // Deleted without a connection, added again and followed again.
+        server.isDown = true
+        store.remove(first)
+        await store.forgetRemoved()
+        server.isDown = false
+        let second = try flight()
+        store.add(second)
+        try await live.follow(second)
+        await store.syncLive()
+        XCTAssertEqual(server.follows.map(\.flight), [second.id.uuidString])
+        XCTAssertEqual(Array(live.follows.keys), [second.id])
+
+        // And while the deleted one can still be taken back.
+        store.remove(second)
+        let third = try flight()
+        store.add(third)
+        try await live.follow(third)
+        await store.forgetRemoved()
+        XCTAssertEqual(server.follows.map(\.flight), [third.id.uuidString])
+        XCTAssertEqual(Array(live.follows.keys), [third.id])
+    }
+
+    /// The stop is on its way when the same flight is followed again.
+    func testAStopOnItsWayDoesNotEndTheNewFollow() async throws {
+        server.knowsLegs = true
+        let live = live()
+        let (_, store) = app(live)
+        let flight = try flight()
+        store.add(flight)
+        try await live.follow(flight)
+        server.stopTakes = .milliseconds(80)
+        async let stopped: Void = live.stop(flight.id)
+        try await Task.sleep(for: .milliseconds(20))
+        try await live.follow(flight)
+        await stopped
+        await live.refresh(flights: store.flights)
+        XCTAssertTrue(live.isFollowing(flight))
+        XCTAssertEqual(server.follows.count, 1)
+        XCTAssertEqual(live.freeLeft, 1)
+    }
+
+    // MARK: C. Leaving the app right after deleting a flight
+
+    func testLeavingTheAppKeepsUndo() async throws {
+        server.knowsLegs = true
+        let live = live()
+        let (_, store) = app(live)
+        var flight = try flight()
+        flight.seat = "14A"; flight.note = "Window"; flight.departureTerminal = "5"
+        store.add(flight)
+        try await live.follow(flight)
+        store.remove(flight)
+        await store.letGoOfRemoved()
+        XCTAssertTrue(server.follows.isEmpty, "no alerts for it while the app is closed")
+
+        let removed = try XCTUnwrap(store.lastRemoved, "it can't be taken back")
+        XCTAssertFalse(removed.isLiveData)
+        store.restore(removed)
+        XCTAssertEqual([store.flights.first?.seat, store.flights.first?.note, store.flights.first?.departureTerminal], ["14A", "Window", "5"])
+        for _ in 0..<50 where !live.isFollowing(flight) { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(live.isFollowing(flight), "as it was before")
+        XCTAssertEqual(live.freeLeft, 1)
+        XCTAssertTrue(store.flights.first?.isLiveData == true)
+    }
+
+    func testUndoWithoutAConnectionFollowsItLater() async throws {
+        server.knowsLegs = true
+        let live = live()
+        let (_, store) = app(live)
+        let flight = try flight()
+        store.add(flight)
+        try await live.follow(flight)
+        store.remove(flight)
+        server.isDown = true
+        await store.letGoOfRemoved()
+        store.restore(try XCTUnwrap(store.lastRemoved))
+        await store.syncLive()
+        XCTAssertFalse(live.isFollowing(flight))
+        server.isDown = false
+        await store.syncLive()
+        XCTAssertTrue(live.isFollowing(flight))
+        XCTAssertEqual(server.follows.count, 1)
+        // Stopping it is still up to the person.
+        await live.stop(flight.id)
+        await store.syncLive()
+        XCTAssertFalse(live.isFollowing(flight))
+    }
+
+    // MARK: E. A new iPhone, and the App Store takes its time
+
+    func testFollowingWaitsToHearAboutASubscription() async throws {
+        server.knowsPurchases = true
+        let live = live()
+        let (_, store) = app(live)
+        let flight = try flight()
+        store.add(flight)
+        live.purchasesAreKnown = { [weak live, unowned self] in
+            try? await Task.sleep(for: .milliseconds(100))
+            await live?.use(self.proof("1"), isActive: true)
+        }
+        try await live.follow(flight)
+        XCTAssertEqual(live.follows[flight.id]?.kind, .paid)
+        XCTAssertEqual(server.freeLeft, 2)
+
+        // Known by now, so nobody waits again.
+        live.purchasesAreKnown = { XCTFail("asked again") }
+        try await live.follow(try self.flight(hoursAhead: 40))
+    }
+
+    func testTheAppStoreIsNotWaitedForLong() async throws {
+        let plans = LivePlanStore(isOffered: true)
+        plans.look = { try? await Task.sleep(for: .seconds(60)) }
+        let begun = ContinuousClock.now
+        await plans.settled(within: .milliseconds(300))
+        XCTAssertLessThan(ContinuousClock.now - begun, .seconds(3))
+        XCTAssertFalse(plans.isSettled)
+        // It said that there is nothing: that is an answer too.
+        plans.look = {}
+        await plans.refresh()
+        XCTAssertTrue(plans.isSettled)
+        await plans.settled(within: .seconds(60))
+    }
 }

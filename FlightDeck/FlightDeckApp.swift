@@ -29,12 +29,7 @@ struct FlightDeckApp: App {
         _delayHistory = StateObject(wrappedValue: history)
         let store = FlightStore(settings: settings, history: history)
         ScreenshotMode.seed(store)
-        LiveWiring.connect(live, to: store, settings: settings)
-        plans.onChange = { [weak live, weak plans, weak store] in
-            await live?.use(plans?.proof, isActive: plans?.plan.isActive == true)
-            // Bought a moment ago: the flights ahead are followed right away.
-            await store?.syncLive()
-        }
+        LiveWiring.connect(live, to: store, settings: settings, plans: plans)
         _flightStore = StateObject(wrappedValue: store)
     }
 
@@ -92,13 +87,11 @@ struct FlightDeckApp: App {
         }
     }
 
-    /// With the app closed nothing would end the seconds in which a deleted
-    /// flight can be taken back, and its alerts would go on coming.
     private func letGoOfRemoved() {
         guard let removed = flightStore.lastRemoved, live.isFollowing(removed) else { return }
         let time = ExtraTime()
         Task {
-            await flightStore.forgetRemoved()
+            await flightStore.letGoOfRemoved()
             time.end()
         }
     }

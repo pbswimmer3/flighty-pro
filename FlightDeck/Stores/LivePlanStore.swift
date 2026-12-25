@@ -38,6 +38,9 @@ final class LivePlanStore: ObservableObject {
     @Published private(set) var product: Product?
     @Published private(set) var isLoading = false
     private(set) var proof: Proof?
+    /// Whether the App Store has answered since the app was started, and
+    /// everyone who has to know has been told.
+    private(set) var isSettled = false
 
     /// Called when there is something new to show the service.
     var onChange: () async -> Void = {}
@@ -61,8 +64,25 @@ final class LivePlanStore: ObservableObject {
 
     deinit { updates?.cancel() }
 
+    /// Waits for the App Store's first answer, but not for long: it may not be
+    /// within reach.
+    func settled(within limit: Duration = .seconds(5)) async {
+        guard isOffered, !isSettled else { return }
+        Task { await refresh() }
+        let end = ContinuousClock.now + limit
+        while !isSettled, ContinuousClock.now < end, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
     func refresh() async {
         guard isOffered else { return }
+        await look()
+        isSettled = true
+    }
+
+    /// Replaced in tests, by an App Store that takes its time.
+    lazy var look: () async -> Void = { [weak self] in await self?.readTransactions() }
+
+    private func readTransactions() async {
         var newest = await Transaction.latest(for: Self.productID)
         // Includes the days Apple allows for a failed payment to go through.
         for await entitlement in Transaction.currentEntitlements where entitlement.unsafePayloadValue.productID == Self.productID {

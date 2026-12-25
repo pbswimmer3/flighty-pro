@@ -186,6 +186,16 @@ extension FlightDraft {
         return updated
     }
 
+    /// The terminal, gate and seat, for a flight whose route and times a service
+    /// keeps. Only what was changed, and nothing the service has named by now.
+    func groundDetails(changedFrom offered: FlightDraft, on flight: Flight) -> Flight {
+        var updated = flight
+        if terminal != offered.terminal, !flight.isHeard(\.departureTerminal, \.departureTerminal) { updated.departureTerminal = Self.cleaned(terminal) }
+        if gate != offered.gate, !flight.isHeard(\.departureGate, \.departureGate) { updated.departureGate = Self.cleaned(gate) }
+        if seat != offered.seat { updated.seat = Self.cleaned(seat) }
+        return updated
+    }
+
     /// What an import read. Missing pieces stay empty for the user to fill in.
     init(_ candidate: ItineraryParser.Candidate, source: FlightSource) {
         self.init(airlineCode: candidate.airlineCode, flightNumber: candidate.flightNumber,

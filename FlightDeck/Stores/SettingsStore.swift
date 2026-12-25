@@ -137,6 +137,16 @@ final class SettingsStore: ObservableObject {
         return LiveSearchProvider(live: liveService)
     }
 
+    /// Whoever replaces a flight's route and times with every answer. Changing
+    /// them in the app would last until the next one.
+    enum Keeper { case live, ownKey }
+
+    /// `nil` when they are the person's to change.
+    @MainActor func keeper(of flight: Flight) -> Keeper? {
+        guard flight.isLiveData else { return nil }
+        return ownService != nil ? .ownKey : liveService?.isFollowing(flight) == true ? .live : nil
+    }
+
     /// Whether something that knows more than the aircraft's position is
     /// keeping this flight up to date.
     @MainActor func isKeptUpToDate(_ flight: Flight) -> Bool {

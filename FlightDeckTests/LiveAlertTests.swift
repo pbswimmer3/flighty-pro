@@ -8,7 +8,7 @@ final class LiveAlertTests: XCTestCase {
         struct Case: Decodable { var name: String; var old: State; var new: State; var says: [[String]] }
         struct State: Decodable {
             var status: String?
-            var gate, arrGate, belt, tail, model: String?
+            var terminal, gate, arrGate, belt, tail, model: String?
             var depEst, depAct, arrEst: Double?
         }
         var cases: [Case]
@@ -20,7 +20,7 @@ final class LiveAlertTests: XCTestCase {
         var flight = Flight(airlineName: "British Airways", airlineCode: "BA", flightNumber: "117", originIATA: "LHR", destinationIATA: "JFK",
                             scheduledDeparture: leaves, scheduledArrival: lands)
         flight.isLiveData = true
-        flight.departureTerminal = "5"
+        flight.departureTerminal = state.terminal ?? "5"
         flight.departureGate = state.gate
         flight.arrivalGate = state.arrGate
         flight.baggageClaim = state.belt

@@ -53,6 +53,10 @@ final class LiveStore: ObservableObject {
     /// What it was last told about where and which.
     private var alertSetup: LiveClient.AlertSetup?
 
+    /// Waits, not for long, until the App Store has said what was bought. On a
+    /// new iPhone that takes a moment, and a subscriber would lose a free flight.
+    var purchasesAreKnown: () async -> Void = {}
+
     /// Called with the first live answer about a flight.
     var onBegin: (Flight) -> Void = { _ in }
     /// Called for a flight that is no longer followed.
@@ -63,6 +67,8 @@ final class LiveStore: ObservableObject {
     private(set) var isSubscribed = false
     /// Flights a subscriber chose not to follow.
     private var declined: Set<UUID> = []
+    /// Flights to follow again: deleted, let go of, and taken back.
+    private var wanted: Set<UUID> = []
     /// When a flight couldn't be followed by itself, so it isn't tried at every
     /// opening of the app.
     private var failedAt: [UUID: Date] = [:]
@@ -83,6 +89,8 @@ final class LiveStore: ObservableObject {
     private var isRefreshing = false
     /// Whether anything saved was found, or has been saved since.
     private var hasRead = false
+    /// The last follow or stop that was sent.
+    private var turn: Task<Void, Never>?
     /// The list changed while the last one was still being worked through.
     private var next: (flights: [Flight], removed: Flight?)?
 
@@ -144,7 +152,7 @@ final class LiveStore: ObservableObject {
     /// leaves in. One that is followed goes on, and one that was stopped may
     /// be counted already: the service knows.
     func isMonthUsed(for flight: Flight) -> Bool {
-        isSubscribed && follows[flight.id] == nil && !declined.contains(flight.id) && used(inMonthOf: flight) >= flightsPerMonth
+        isSubscribed && follows[flight.id] == nil && !declined.contains(flight.id) && !wanted.contains(flight.id) && used(inMonthOf: flight) >= flightsPerMonth
     }
     func used(inMonthOf flight: Flight) -> Int { usedInMonth[Self.month(of: flight)] ?? 0 }
     var usedThisMonth: Int { usedInMonth[String(Self.day(of: now(), in: Calendar(identifier: .gregorian)).prefix(7))] ?? 0 }
@@ -158,6 +166,9 @@ final class LiveStore: ObservableObject {
         guard isAvailable else { throw LiveError.unavailable }
         declined.remove(flight.id)
         save()
+        if !isSubscribed { await purchasesAreKnown() }
+        // A subscriber's flights are followed by themselves, this one too by now.
+        guard follows[flight.id] == nil else { return nil }
         await showPurchase()
         // A subscriber needs no free flight, and so no word from Apple. Someone
         // whose subscription ran out unnoticed does.
@@ -166,12 +177,25 @@ final class LiveStore: ObservableObject {
             number: flight.airlineCode + flight.flightNumber, day: Self.day(of: flight), from: flight.originIATA, to: flight.destinationIATA,
             flight: flight.id.uuidString, departure: flight.scheduledDeparture, arrival: flight.scheduledArrival, device: device)
         do {
-            let made = try await askToFollow(request)
-            unsure[flight.id] = nil
-            follows[flight.id] = LiveFollow(id: made.id, kind: made.kind?.value ?? (isSubscribed ? .paid : .free),
-                                            state: made.state?.value ?? (made.flight == nil ? .waiting : .live), leg: Self.leg(of: flight))
-            hasFollowed = true
-            save()
+            let made = try await inTurn { [self] in
+                let made = try await askToFollow(request)
+                // The service goes on with a follow it still has. A stop for that
+                // one, waiting for a connection, would end this.
+                stops.removeAll { $0 == made.id }
+                // The same flight, deleted a moment ago or twice in the list. It
+                // can't be followed for both: ending one would end the other.
+                for (other, follow) in follows where follow.id == made.id && other != flight.id {
+                    declined.insert(other)
+                    end(other)
+                }
+                unsure[flight.id] = nil
+                wanted.remove(flight.id)
+                follows[flight.id] = LiveFollow(id: made.id, kind: made.kind?.value ?? (isSubscribed ? .paid : .free),
+                                                state: made.state?.value ?? (made.flight == nil ? .waiting : .live), leg: Self.leg(of: flight))
+                hasFollowed = true
+                save()
+                return made
+            }
             await readStatus()
             guard let found = made.flight.flatMap(AeroDataBoxProvider.convert).flatMap({ [$0].answer(about: flight) }) else { return nil }
             hear(made.flight, about: flight.id)
@@ -200,6 +224,18 @@ final class LiveStore: ObservableObject {
         }
     }
 
+    /// One follow or stop after the other. Whichever reached the service last
+    /// would count, and that needn't be the last one asked for.
+    private func inTurn<T: Sendable>(_ work: @escaping @MainActor () async throws -> T) async throws -> T {
+        let before = turn
+        let mine = Task { await before?.value; return try await work() }
+        turn = Task { _ = try? await mine.value }
+        return try await mine.value
+    }
+
+    /// Takes a flight up again that was let go of when it was deleted.
+    func wantBack(_ id: UUID) { if isAvailable { wanted.insert(id) } }
+
     func stop(_ id: UUID) async {
         guard let follow = follows[id] else { return }
         declined.insert(id)
@@ -220,9 +256,12 @@ final class LiveStore: ObservableObject {
 
     private func sendStops() async {
         guard !stops.isEmpty else { return }
-        for id in stops {
-            do { try await ask { try await $0.stop(id, pass: $1) } } catch { return }
-            stops.removeAll { $0 == id }
+        try? await inTurn { [self] in
+            // Any of them may have been followed again meanwhile.
+            for id in stops where stops.contains(id) {
+                try await ask { try await $0.stop(id, pass: $1) }
+                stops.removeAll { $0 == id }
+            }
         }
         save()
     }
@@ -259,10 +298,11 @@ final class LiveStore: ObservableObject {
 
     /// A subscription covers every flight ahead, soonest first.
     private func waiting(in flights: [Flight]) -> [Flight] {
-        guard isSubscribed else { return [] }
+        guard isSubscribed || !wanted.isEmpty else { return [] }
         return flights
-            .filter { canFollow($0) && follows[$0.id] == nil && !declined.contains($0.id) && !isMonthUsed(for: $0) }
-            .filter { now().timeIntervalSince(failedAt[$0.id] ?? .distantPast) > 6 * 3600 }
+            .filter { canFollow($0) && follows[$0.id] == nil && !isMonthUsed(for: $0) }
+            .filter { wanted.contains($0.id) || isSubscribed && !declined.contains($0.id) }
+            .filter { wanted.contains($0.id) || now().timeIntervalSince(failedAt[$0.id] ?? .distantPast) > 6 * 3600 }
             .sorted { $0.scheduledDeparture < $1.scheduledDeparture }
     }
 
@@ -274,7 +314,11 @@ final class LiveStore: ObservableObject {
             catch LiveError.monthLimit { continue }
             catch LiveError.notFound, LiveError.outOfReach { failedAt[flight.id] = now() }
             // Anything else would be the answer for the next one too.
-            catch { failedAt[flight.id] = now(); return }
+            catch {
+                if (error as? LiveError) != .unavailable { wanted.remove(flight.id) }
+                failedAt[flight.id] = now()
+                return
+            }
         }
     }
 

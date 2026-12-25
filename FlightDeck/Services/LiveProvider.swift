@@ -108,8 +108,8 @@ extension Flight {
     }
 
     /// An answer from outside is a whole new flight. Seat and note only the
-    /// person knows. Anything else it leaves out stays as it was: typed in, seen
-    /// by the phone, or from an earlier answer.
+    /// person knows. Most of what else it leaves out stays as it was: typed in,
+    /// seen by the phone, or from an earlier answer. Gates are `keepGround`.
     func keepingOwnDetails(of old: Flight, at now: Date = .now) -> Flight {
         var updated = self
         updated.id = old.id
@@ -120,16 +120,41 @@ extension Flight {
         if airlineName.isEmpty || airlineName == airlineCode { updated.airlineName = old.airlineName }
         updated.operatedBy = operatedBy ?? old.operatedBy
         updated.callSign = callSign ?? old.callSign
-        updated.departureTerminal = departureTerminal ?? old.departureTerminal
-        updated.departureGate = departureGate ?? old.departureGate
-        updated.arrivalTerminal = arrivalTerminal ?? old.arrivalTerminal
-        updated.arrivalGate = arrivalGate ?? old.arrivalGate
-        updated.baggageClaim = baggageClaim ?? old.baggageClaim
         updated.aircraftModel = aircraftModel ?? old.aircraftModel
         updated.registration = registration ?? old.registration
         updated.inbound = inbound ?? old.inbound
         updated.keepTimes(of: old, at: now)
+        updated.keepGround(of: old, at: now)
         return updated
+    }
+
+    /// Terminals, gates and the belt. The service can take back what it said, and
+    /// showing that any longer sends someone to the wrong place. What the person
+    /// typed stays until the service names something else.
+    private mutating func keepGround(of old: Flight, at now: Date) {
+        // An answer that has been through here once knows what is its own.
+        let said = heard ?? GroundDetails(of: self), before = old.whatWasHeard
+        // Without live updates, saying nothing about gates means nothing.
+        heard = isLiveData ? said : old.heard
+
+        /// - Parameter isOver: where it left from is history once it has left,
+        ///   and stays in the logbook when the airport clears its board.
+        func kept(_ detail: KeyPath<Flight, String?>, _ place: KeyPath<GroundDetails, String?>, isOver: Bool) -> String? {
+            if let new = said[keyPath: place] { return new }
+            let isTakenBack = isLiveData && !isOver && old[keyPath: detail] == before[keyPath: place]
+            return isTakenBack ? nil : old[keyPath: detail]
+        }
+        /// A gate means nothing without its terminal, whoever named it.
+        func hasMoved(_ terminal: KeyPath<GroundDetails, String?>) -> Bool {
+            guard let new = said[keyPath: terminal], let known = GroundDetails(of: old)[keyPath: terminal] else { return false }
+            return GroundDetails.plain(new) != GroundDetails.plain(known)
+        }
+        let hasLeft = actualDeparture != nil || phase.isAirborne || phase.isComplete
+        departureTerminal = kept(\.departureTerminal, \.departureTerminal, isOver: hasLeft)
+        departureGate = hasMoved(\.departureTerminal) ? said.departureGate : kept(\.departureGate, \.departureGate, isOver: hasLeft)
+        arrivalTerminal = kept(\.arrivalTerminal, \.arrivalTerminal, isOver: phase.isComplete)
+        arrivalGate = hasMoved(\.arrivalTerminal) ? said.arrivalGate : kept(\.arrivalGate, \.arrivalGate, isOver: phase.isComplete)
+        baggageClaim = hasMoved(\.arrivalTerminal) ? said.baggageClaim : kept(\.baggageClaim, \.baggageClaim, isOver: isArchived(at: now))
     }
 
     /// The phone may have seen it leave or land before the airline says so.

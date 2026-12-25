@@ -31,9 +31,16 @@ final class LiveTests: XCTestCase {
         var knowsPurchases = false
         /// It does what it was asked, but the answer never arrives.
         var losesAnswers = false
+        /// How long a stop is on its way.
+        var stopTakes: Duration?
         /// Runs once, while the first question about the state is open.
         var meanwhile: (() async -> Void)?
         var gate: String? = "B36"
+        var terminal: String?
+        /// It knows a flight someone followed before: the same follow if that one
+        /// still runs, and never a second free flight.
+        var knowsLegs = false
+        private var legs: [String: String] = [:], begun: Set<String> = [], made = 0
         var isLive = true
         var status = "Expected"
         /// A new departure time, and what its airline is called if not by name.
@@ -54,6 +61,7 @@ final class LiveTests: XCTestCase {
             asked.append(Asked(method: request.httpMethod ?? "GET", path: url.path(), query: url.query(), body: body,
                                pass: request.value(forHTTPHeaderField: "Authorization")))
             if isDown { throw URLError(.timedOut) }
+            if let stopTakes, request.httpMethod == "DELETE" { try await Task.sleep(for: stopTakes) }
             try Task.checkCancellation()
             func answer(_ status: Int, _ object: Any = [String: Any]()) throws -> (Data, URLResponse) {
                 (try JSONSerialization.data(withJSONObject: object), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
@@ -77,7 +85,12 @@ final class LiveTests: XCTestCase {
             }
             if let refusal { return try answer(refusal.status, ["error": ["code": refusal.code]]) }
             if url.path() == "/v1/follows" {
-                guard hasPaid || freeLeft > 0 else { return try answer(402, ["error": ["code": "trial_used"]]) }
+                let leg = ["number", "day", "from", "to"].map { body[$0] as? String ?? "" }.joined(separator: " ")
+                if knowsLegs, let id = legs[leg], let place = follows.firstIndex(where: { $0.id == id }) {
+                    follows[place].flight = body["flight"] as? String ?? ""
+                    return try answer(200, ["id": id, "kind": hasPaid ? "paid" : "free", "state": state, "flight": wire()])
+                }
+                guard hasPaid || freeLeft > 0 || knowsLegs && begun.contains(leg) else { return try answer(402, ["error": ["code": "trial_used"]]) }
                 let which = body["flight"] as? String ?? ""
                 if hasPaid, !counted.contains(which) {
                     let month = String((body["day"] as? String ?? "").prefix(7))
@@ -87,9 +100,12 @@ final class LiveTests: XCTestCase {
                     months[month, default: 0] += 1
                     counted.insert(which)
                 }
-                let id = "f\(follows.count + 1)"
+                made += 1
+                let id = "f\(made)"   // never one that was used before
+                legs[leg] = id
                 follows.append((id, body["flight"] as? String ?? ""))
-                if !hasPaid { freeLeft -= 1 }
+                if !hasPaid, !(knowsLegs && begun.contains(leg)) { freeLeft -= 1 }
+                begun.insert(leg)
                 if losesAnswers { throw URLError(.timedOut) }
                 return try answer(200, ["id": id, "kind": hasPaid ? "paid" : "free", "state": state, "flight": wire()])
             }
@@ -104,6 +120,7 @@ final class LiveTests: XCTestCase {
             }
             var departure: [String: Any] = ["airport": ["iata": flight.originIATA], "scheduledTime": time(flight.scheduledDeparture)]
             if isLive, let gate { departure["gate"] = gate }
+            if isLive, let terminal { departure["terminal"] = terminal }
             if let leavesAt { departure["revisedTime"] = time(leavesAt) }
             return ["number": number, "airline": ["name": airline, "iata": "BA"], "live": isLive, "status": status,
                     "departure": departure, "arrival": ["airport": ["iata": goesTo ?? flight.destinationIATA], "scheduledTime": time(flight.scheduledArrival)]]

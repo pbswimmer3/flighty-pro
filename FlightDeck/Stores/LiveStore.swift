@@ -266,9 +266,18 @@ final class LiveStore: ObservableObject {
 
     private func letGo(_ follow: LiveFollow, of id: UUID) {
         stops.append(follow.id)
-        // The latest are enough: a flight that has landed can't be followed.
-        stopped = stopped.filter { $0.leg != follow.leg }.suffix(49) + [follow]
+        stopped.removeAll { $0.leg == follow.leg }
+        stopped.append(follow)
         end(id)
+    }
+
+    /// The service forgets a flight two days after it lands. By its first day,
+    /// that is at the latest four days later.
+    private func forgetWhatIsOver() {
+        let long = Self.day(of: now().addingTimeInterval(-4 * 86_400), in: Calendar(identifier: .gregorian))
+        guard stopped.contains(where: { Self.parts(of: $0.leg)[1] < long }) else { return }
+        stopped.removeAll { Self.parts(of: $0.leg)[1] < long }
+        save()
     }
 
     private func end(_ id: UUID) {
@@ -295,6 +304,7 @@ final class LiveStore: ObservableObject {
     /// Brings both sides in line. Called when the app opens, and does nothing
     /// for someone who has never used it.
     func refresh(flights: [Flight], removed: Flight? = nil) async {
+        forgetWhatIsOver()
         guard isAvailable, isInUse || !stops.isEmpty || !unsure.isEmpty || !waiting(in: flights).isEmpty else { return }
         guard !isRefreshing else { next = (flights, removed); return }
         isRefreshing = true

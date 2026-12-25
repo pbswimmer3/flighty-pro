@@ -716,6 +716,22 @@ extension LiveTests {
         XCTAssertTrue(LiveCard.needsPlan(flight, live: live, plan: .none), "the service no longer knows that it was followed")
     }
 
+    /// The service forgets a flight two days after it lands, and so does the app.
+    func testAStoppedFlightIsForgottenWhenItIsOver() async throws {
+        let first = live()
+        let flight = try flight()
+        try await first.follow(flight)
+        await first.stop(flight.id)
+        func noted() -> Int { defaults.data(forKey: "liveStopped").flatMap { try? JSONDecoder().decode([LiveFollow].self, from: $0) }?.count ?? 0 }
+        XCTAssertEqual(noted(), 1)
+        clock = flight.scheduledArrival + 86_400
+        await live().refresh(flights: [])
+        XCTAssertEqual(noted(), 1)
+        clock = flight.scheduledArrival + 6 * 86_400
+        await live().refresh(flights: [])
+        XCTAssertEqual(noted(), 0)
+    }
+
     /// Weeks ahead nothing has begun, so the free flight comes back, and can be
     /// used for another one.
     func testAStoppedFlightThatNeverBeganGivesItsPlaceBack() async throws {

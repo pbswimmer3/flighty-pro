@@ -52,12 +52,12 @@ struct LiveCard: View {
         if let problem {
             Text(problem).scaledFont(13, weight: .medium).foregroundStyle(Theme.orange).fixedSize(horizontal: false, vertical: true)
         }
-        if needsPlan {
+        if Self.needsPlan(flight, live: live, plan: plans.plan) {
             button("See Flight Dash Live") { showsPlan = true }
         } else {
             button(isWorking ? "One moment…" : "Follow Live") { Task { await follow() } }.disabled(isWorking)
         }
-        Text(price).scaledFont(13).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+        Text(Self.price(of: flight, live: live, plan: plans.plan)).scaledFont(13).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
@@ -71,15 +71,19 @@ struct LiveCard: View {
         .buttonStyle(.plain)
     }
 
-    private var needsPlan: Bool { !plans.plan.isActive && live.freeLeft == 0 }
+    /// Whether following this flight takes a subscription.
+    static func needsPlan(_ flight: Flight, live: LiveStore, plan: LivePlanStore.Plan) -> Bool {
+        !plan.isActive && live.freeLeft == 0 && !live.isCounted(flight)
+    }
 
     /// What a tap would cost, before the tap.
-    private var price: String {
-        if plans.plan.isActive {
+    static func price(of flight: Flight, live: LiveStore, plan: LivePlanStore.Plan) -> String {
+        if plan.isActive {
             return "Part of your subscription: \(live.used(inMonthOf: flight)) of \(live.flightsPerMonth) live flights used for \(Self.month(of: flight))."
+                + (live.isCounted(flight) ? " You've followed this flight before, so it doesn't use another one." : "")
         }
-        let left = Self.freeFlights(left: live.freeLeft)
-        guard case .ended(let date) = plans.plan else { return left }
+        let left = live.isCounted(flight) ? "You've followed this flight before, so it doesn't use another one." : Self.freeFlights(left: live.freeLeft)
+        guard case .ended(let date) = plan else { return left }
         return "Your subscription ended on \(date.formatted(date: .abbreviated, time: .omitted)). \(left)"
     }
 

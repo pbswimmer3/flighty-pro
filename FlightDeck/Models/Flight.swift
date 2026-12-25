@@ -62,6 +62,12 @@ struct GroundDetails: Codable, Hashable {
     static func plain(_ terminal: String) -> String {
         terminal.replacingOccurrences(of: "^(terminal\\s+|t(?=\\d))", with: "", options: [.regularExpression, .caseInsensitive])
     }
+
+    /// Whether both are known, and not the same.
+    static func isAnother(_ terminal: String?, than known: String?) -> Bool {
+        guard let terminal, let known else { return false }
+        return plain(terminal) != plain(known)
+    }
 }
 
 /// How a flight got into the list. Decides what the app may say about it: a
@@ -157,6 +163,10 @@ struct Flight: Identifiable, Codable, Hashable {
     /// is still the same came from there, and the service can take it back.
     /// Anything else was typed in or read off a ticket.
     var heard: GroundDetails?
+
+    /// The terminal `departureGate` was typed for, while nobody names one any
+    /// more. When a terminal is named again, it may be another.
+    var gateTerminal: String?
 
     // MARK: - Derived
 

@@ -65,6 +65,9 @@ final class LiveStore: ObservableObject {
     /// The subscription, if there is or was one. Set by the app.
     private(set) var purchase: LivePlanStore.Proof?
     private(set) var isSubscribed = false
+    /// Follows that were stopped. The service counts a flight once, so one of
+    /// these can be followed again without using another.
+    private var stopped: [LiveFollow] = []
     /// Flights a subscriber chose not to follow.
     private var declined: Set<UUID> = []
     /// Flights to follow again: deleted, let go of, and taken back.
@@ -125,6 +128,7 @@ final class LiveStore: ObservableObject {
         hasFollowed = defaults.bool(forKey: Keys.followed)
         follows = defaults.data(forKey: Keys.follows).flatMap { try? JSONDecoder().decode([UUID: LiveFollow].self, from: $0) } ?? [:]
         stops = defaults.stringArray(forKey: Keys.stops) ?? []
+        stopped = defaults.data(forKey: Keys.stopped).flatMap { try? JSONDecoder().decode([LiveFollow].self, from: $0) } ?? []
         freeLeft = defaults.object(forKey: Keys.freeLeft) as? Int
         flightsPerMonth = defaults.object(forKey: Keys.flightsPerMonth) as? Int ?? Self.usualFlightsPerMonth
         usedInMonth = defaults.dictionary(forKey: Keys.usedInMonth) as? [String: Int] ?? [:]
@@ -133,7 +137,7 @@ final class LiveStore: ObservableObject {
     }
 
     private enum Keys {
-        static let follows = "liveFollows", stops = "liveStops", freeLeft = "liveFreeLeft", declined = "liveDeclined", unsure = "liveUnsure", shown = "liveShownPurchase", alerts = "liveAlerts"
+        static let follows = "liveFollows", stops = "liveStops", stopped = "liveStopped", freeLeft = "liveFreeLeft", declined = "liveDeclined", unsure = "liveUnsure", shown = "liveShownPurchase", alerts = "liveAlerts"
         static let flightsPerMonth = "liveFlightsPerMonth", usedInMonth = "liveUsedInMonth", sends = "liveSendsAlerts", followed = "liveHasFollowed"
     }
 
@@ -152,10 +156,21 @@ final class LiveStore: ObservableObject {
     /// leaves in. One that is followed goes on, and one that was stopped may
     /// be counted already: the service knows.
     func isMonthUsed(for flight: Flight) -> Bool {
-        isSubscribed && follows[flight.id] == nil && !declined.contains(flight.id) && !wanted.contains(flight.id) && used(inMonthOf: flight) >= flightsPerMonth
+        isSubscribed && follows[flight.id] == nil && !isCounted(flight) && !declined.contains(flight.id) && !wanted.contains(flight.id) && used(inMonthOf: flight) >= flightsPerMonth
     }
     func used(inMonthOf flight: Flight) -> Int { usedInMonth[Self.month(of: flight)] ?? 0 }
     var usedThisMonth: Int { usedInMonth[String(Self.day(of: now(), in: Calendar(identifier: .gregorian)).prefix(7))] ?? 0 }
+
+    /// Whether the service has counted this flight already, so that following it
+    /// uses nothing more: it was followed before, or it is in the list twice.
+    func isCounted(_ flight: Flight) -> Bool { known(flight) != nil }
+
+    /// What it was followed as. One that never began was given back, once the
+    /// service has heard of the stop.
+    private func known(_ flight: Flight) -> LiveFollow? {
+        let leg = Self.leg(of: flight)
+        return follows.values.first { $0.covers(leg) } ?? stopped.last { $0.covers(leg) && ($0.state == .live || stops.contains($0.id)) }
+    }
 
     // MARK: - Following
 
@@ -173,8 +188,10 @@ final class LiveStore: ObservableObject {
         // A subscriber needs no free flight, and so no word from Apple. Someone
         // whose subscription ran out unnoticed does.
         let device = await proof()
+        // It goes on calling a flight by the day it was first followed for.
+        let current = Self.leg(of: flight), leg = known(flight)?.leg ?? current, name = Self.parts(of: leg)
         let request = LiveClient.FollowRequest(
-            number: flight.airlineCode + flight.flightNumber, day: Self.day(of: flight), from: flight.originIATA, to: flight.destinationIATA,
+            number: name[0], day: name[1], from: name[2], to: name[3],
             flight: flight.id.uuidString, departure: flight.scheduledDeparture, arrival: flight.scheduledArrival, device: device)
         do {
             let made = try await inTurn { [self] in
@@ -190,8 +207,9 @@ final class LiveStore: ObservableObject {
                 }
                 unsure[flight.id] = nil
                 wanted.remove(flight.id)
+                stopped.removeAll { $0.covers(current) }
                 follows[flight.id] = LiveFollow(id: made.id, kind: made.kind?.value ?? (isSubscribed ? .paid : .free),
-                                                state: made.state?.value ?? (made.flight == nil ? .waiting : .live), leg: Self.leg(of: flight))
+                                                state: made.state?.value ?? (made.flight == nil ? .waiting : .live), leg: leg, movedTo: leg == current ? nil : current)
                 hasFollowed = true
                 save()
                 return made
@@ -204,6 +222,8 @@ final class LiveStore: ObservableObject {
             onBegin(first)
             return first
         } catch {
+            // Whatever this phone remembers of it, the service has not counted it.
+            if [.trialUsed, .monthLimit].contains(error as? LiveError) { stopped.removeAll { $0.covers(current) } }
             if case LiveError.trialUsed = error { freeLeft = 0 }
             if case LiveError.monthLimit = error { usedInMonth[Self.month(of: flight)] = max(used(inMonthOf: flight), flightsPerMonth) }
             unsure[flight.id] = if case LiveError.unavailable = error { now() } else { nil }
@@ -239,10 +259,16 @@ final class LiveStore: ObservableObject {
     func stop(_ id: UUID) async {
         guard let follow = follows[id] else { return }
         declined.insert(id)
-        stops.append(follow.id)
-        end(id)
+        letGo(follow, of: id)
         await sendStops()
         await readStatus()
+    }
+
+    private func letGo(_ follow: LiveFollow, of id: UUID) {
+        stops.append(follow.id)
+        // The latest are enough: a flight that has landed can't be followed.
+        stopped = stopped.filter { $0.leg != follow.leg }.suffix(49) + [follow]
+        end(id)
     }
 
     private func end(_ id: UUID) {
@@ -284,8 +310,7 @@ final class LiveStore: ObservableObject {
         // A deleted flight can be brought back for a few seconds.
         for (id, follow) in follows where id != removed?.id {
             guard let flight = flights.first(where: { $0.id == id }), follow.covers(Self.leg(of: flight)) else {
-                stops.append(follow.id)
-                end(id)
+                letGo(follow, of: id)
                 continue
             }
         }
@@ -406,6 +431,7 @@ final class LiveStore: ObservableObject {
         declined.formUnion(follows.keys)
         follows.keys.forEach(end)
         stops = []
+        stopped = []
         unsure = [:]
         // `freeLeft` stays: Apple goes on counting the free flights of this
         // iPhone, and nobody should be promised them again.
@@ -477,8 +503,8 @@ final class LiveStore: ObservableObject {
         // Changed in the app a moment ago, so it's another flight now.
         guard let follow = follows[flight.id], follow.covers(Self.leg(of: flight)) else { throw LiveError.notFound }
         askedAt[flight.id] = now()
-        let leg = follow.leg.components(separatedBy: CharacterSet(charactersIn: " @>"))
-        guard leg.count == 4 else { throw LiveError.notFound }
+        let leg = Self.parts(of: follow.leg)
+        guard !leg[0].isEmpty else { throw LiveError.notFound }
         let found = try await ask { try await $0.flights(number: leg[0], day: leg[1], route: (from: leg[2], to: leg[3]), pass: $1) }
         let live = found.filter { $0.live == true }
         guard let updated = live.compactMap(AeroDataBoxProvider.convert).answer(about: flight) else {
@@ -554,6 +580,7 @@ final class LiveStore: ObservableObject {
         defaults.set(hasFollowed, forKey: Keys.followed)
         defaults.set(try? JSONEncoder().encode(follows), forKey: Keys.follows)
         defaults.set(stops, forKey: Keys.stops)
+        defaults.set(try? JSONEncoder().encode(stopped), forKey: Keys.stopped)
         defaults.set(freeLeft, forKey: Keys.freeLeft)
         defaults.set(flightsPerMonth, forKey: Keys.flightsPerMonth)
         defaults.set(usedInMonth, forKey: Keys.usedInMonth)
@@ -572,5 +599,11 @@ final class LiveStore: ObservableObject {
 
     private static func leg(of flight: Flight) -> String {
         "\(flight.airlineCode)\(flight.flightNumber) \(day(of: flight))@\(flight.originIATA)>\(flight.destinationIATA)"
+    }
+
+    /// Number, day, from and to, whatever a saved one looks like.
+    private static func parts(of leg: String) -> [String] {
+        let parts = leg.components(separatedBy: CharacterSet(charactersIn: " @>"))
+        return parts.count == 4 ? parts : ["", "", "", ""]
     }
 }

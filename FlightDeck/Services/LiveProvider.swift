@@ -130,7 +130,8 @@ extension Flight {
 
     /// Terminals, gates and the belt. The service can take back what it said, and
     /// showing that any longer sends someone to the wrong place. What the person
-    /// typed stays until the service names something else.
+    /// typed stays until the service names something else. A gate means nothing
+    /// without its terminal, whoever named it, so it goes when that is another one.
     private mutating func keepGround(of old: Flight, at now: Date) {
         // An answer that has been through here once knows what is its own.
         let said = heard ?? GroundDetails(of: self), before = old.whatWasHeard
@@ -144,17 +145,15 @@ extension Flight {
             let isTakenBack = isLiveData && !isOver && old[keyPath: detail] == before[keyPath: place]
             return isTakenBack ? nil : old[keyPath: detail]
         }
-        /// A gate means nothing without its terminal, whoever named it.
-        func hasMoved(_ terminal: KeyPath<GroundDetails, String?>) -> Bool {
-            guard let new = said[keyPath: terminal], let known = GroundDetails(of: old)[keyPath: terminal] else { return false }
-            return GroundDetails.plain(new) != GroundDetails.plain(known)
-        }
         let hasLeft = actualDeparture != nil || phase.isAirborne || phase.isComplete
+        let known = old.departureTerminal ?? old.gateTerminal
         departureTerminal = kept(\.departureTerminal, \.departureTerminal, isOver: hasLeft)
-        departureGate = hasMoved(\.departureTerminal) ? said.departureGate : kept(\.departureGate, \.departureGate, isOver: hasLeft)
+        departureGate = GroundDetails.isAnother(said.departureTerminal, than: known) ? said.departureGate : kept(\.departureGate, \.departureGate, isOver: hasLeft)
+        gateTerminal = departureTerminal == nil && departureGate != nil && said.departureGate == nil ? known : nil
+        let hasMoved = GroundDetails.isAnother(said.arrivalTerminal, than: old.arrivalTerminal)
         arrivalTerminal = kept(\.arrivalTerminal, \.arrivalTerminal, isOver: phase.isComplete)
-        arrivalGate = hasMoved(\.arrivalTerminal) ? said.arrivalGate : kept(\.arrivalGate, \.arrivalGate, isOver: phase.isComplete)
-        baggageClaim = hasMoved(\.arrivalTerminal) ? said.baggageClaim : kept(\.baggageClaim, \.baggageClaim, isOver: isArchived(at: now))
+        arrivalGate = hasMoved ? said.arrivalGate : kept(\.arrivalGate, \.arrivalGate, isOver: phase.isComplete)
+        baggageClaim = hasMoved ? said.baggageClaim : kept(\.baggageClaim, \.baggageClaim, isOver: isArchived(at: now))
     }
 
     /// The phone may have seen it leave or land before the airline says so.

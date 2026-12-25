@@ -32,6 +32,8 @@ struct FlightFormView: View {
     /// while the form is open, even if live updates end meanwhile: it opened
     /// without those fields, so it can't save them.
     @State private var keeper: SettingsStore.Keeper?
+    /// The service's terminal at the time the gate was typed.
+    @State private var gateIn: String?
     /// Handed the finished draft instead of adding it, for the import review.
     private let onSave: ((FlightDraft) -> Void)?
     private let onAdded: () -> Void
@@ -177,7 +179,7 @@ struct FlightFormView: View {
             if let terminal = heard(\.departureTerminal, \.departureTerminal) { LabeledContent("Terminal", value: terminal) }
             else { field("Terminal", text: $draft.terminal) }
             if let gate = heard(\.departureGate, \.departureGate) { LabeledContent("Gate", value: gate) }
-            else { field("Gate", text: $draft.gate) }
+            else { field("Gate", text: $draft.gate).onChange(of: draft.gate) { gateIn = heard(\.departureTerminal, \.departureTerminal) } }
             field("Seat", text: $draft.seat)
         } header: {
             Text(keeper == nil ? "Optional" : "Terminal, gate and seat").foregroundStyle(Theme.textSecondary)
@@ -322,7 +324,7 @@ struct FlightFormView: View {
             // The flight may have moved on while the form was open.
             let current = store.flights.first { $0.id == original.id } ?? original
             guard keeper == nil else {
-                store.update(draft.groundDetails(changedFrom: offered, on: current))
+                store.update(draft.groundDetails(changedFrom: offered, on: current, gateIn: gateIn))
                 return dismiss()
             }
             guard let updated = draft.applied(to: current) else { return }

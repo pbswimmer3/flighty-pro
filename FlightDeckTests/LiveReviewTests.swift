@@ -513,7 +513,7 @@ extension LiveTests {
             var draft = offered
             change(&draft)
             await meanwhile()
-            store.update(draft.groundDetails(changedFrom: offered, on: store.flights[0]))
+            store.update(draft.groundDetails(changedFrom: offered, on: store.flights[0], gateIn: nil))
         }
         await correct { $0.gate = " a11 "; $0.seat = "14a" }
         XCTAssertEqual(gates(store.flights.first), ["5", "A11", nil, nil, nil])
@@ -533,6 +533,99 @@ extension LiveTests {
         XCTAssertEqual(store.flights.first?.seat, "15A")
         await live.refresh(flights: store.flights)
         XCTAssertEqual(server.follows.count, 1)
+    }
+
+    /// Live says terminal 5, then none, then 3. Whoever typed a gate meant
+    /// one in terminal 5.
+    func testATypedGateStaysInItsTerminal() async throws {
+        let live = live()
+        var (_, store) = app(live)
+        let flight = try flight(hoursAhead: 5)
+        server.flight = flight
+        server.terminal = "5"; server.gate = nil
+        store.add(flight)
+        try await live.follow(flight)
+        func says(_ terminal: String?) async -> [String?] {
+            server.terminal = terminal
+            clock += 1800
+            await store.refresh(store.flights[0])
+            return Array(gates(store.flights.first).prefix(2))
+        }
+        func type(_ gate: String, in shown: String?) {
+            let offered = FlightDraft(editing: store.flights[0])
+            var draft = offered
+            draft.gate = gate
+            store.update(draft.groundDetails(changedFrom: offered, on: store.flights[0], gateIn: shown))
+        }
+        type("B36", in: "5")
+        var seen = await says(nil)
+        XCTAssertEqual(seen, [nil, "B36"], "taking back the terminal says nothing about the gate")
+        seen = await says("T5")
+        XCTAssertEqual(seen, ["T5", "B36"], "the same terminal")
+        _ = await says(nil)
+        // Also after the app was closed, and with the seat corrected meanwhile.
+        (_, store) = app(self.live())
+        var draft = FlightDraft(editing: store.flights[0])
+        draft.seat = "14A"
+        store.update(try XCTUnwrap(draft.applied(to: store.flights[0])))
+        let next = self.live()
+        (_, store) = app(next)
+        seen = await says("3")
+        XCTAssertEqual(seen, ["3", nil], "B36 is in terminal 5")
+
+        // Typed when nobody had named a terminal: it can be in any.
+        _ = await says(nil)
+        type("C2", in: nil)
+        seen = await says("3")
+        XCTAssertEqual(seen, ["3", "C2"])
+        _ = await says(nil)
+        seen = await says("1")
+        XCTAssertEqual(seen, ["1", nil], "by now it was in terminal 3")
+    }
+
+    /// The page goes on changing under an open form.
+    func testAGateTypedWhileTheTerminalMoves() async throws {
+        let live = live()
+        let (_, store) = app(live)
+        let flight = try flight(hoursAhead: 5)
+        server.flight = flight
+        server.terminal = nil; server.gate = nil
+        store.add(flight)
+        try await live.follow(flight)
+        func says(_ terminal: String?) async {
+            server.terminal = terminal
+            clock += 1800
+            await store.refresh(store.flights[0])
+        }
+        /// - Parameter shown: the terminal the form named when the gate was typed.
+        func save(_ gate: String, typed terminal: String = "", shown: String?, from before: String?, to after: String?) async -> [String?] {
+            var clean = store.flights[0]
+            clean.departureGate = nil; clean.departureTerminal = nil; clean.heard = nil
+            store.update(clean)
+            await says(before)
+            // The service's own terminal isn't in the draft, but above the field.
+            var offered = FlightDraft(editing: store.flights[0])
+            offered.terminal = ""
+            var draft = offered
+            draft.gate = gate; draft.terminal = terminal
+            await says(after)
+            store.update(draft.groundDetails(changedFrom: offered, on: store.flights[0], gateIn: shown))
+            return Array(gates(store.flights.first).prefix(2))
+        }
+        var saved = await save("B36", shown: "5", from: "5", to: "3")
+        XCTAssertEqual(saved, ["3", nil], "typed for terminal 5")
+        saved = await save("B36", shown: "3", from: "5", to: "3")
+        XCTAssertEqual(saved, ["3", "B36"], "typed after the form showed terminal 3")
+        saved = await save("B36", shown: nil, from: nil, to: "3")
+        XCTAssertEqual(saved, ["3", "B36"], "typed without a terminal")
+        saved = await save("B36", typed: "5", shown: nil, from: nil, to: "3")
+        XCTAssertEqual(saved, ["3", nil], "typed with terminal 5")
+        saved = await save("B36", typed: "t3", shown: nil, from: nil, to: "3")
+        XCTAssertEqual(saved, ["3", "B36"])
+        saved = await save("B36", shown: "5", from: "5", to: nil)
+        XCTAssertEqual(saved, [nil, "B36"])
+        await says("3")
+        XCTAssertEqual(Array(gates(store.flights.first).prefix(2)), ["3", nil], "typed for terminal 5")
     }
 
     /// With someone's own key there is no Stop, so the page has to name the way.
@@ -555,6 +648,123 @@ extension LiveTests {
         var known = store.flights[0]
         known.isLiveData = true
         XCTAssertNil(settings.keeper(of: known), "heard with a key that is off now")
+    }
+
+    // MARK: Stopped, and followed again
+
+    /// Stop promises that the same flight can be followed again without using
+    /// another one, and the page of a followed flight sends people to Stop.
+    func testAStoppedFlightCanBeFollowedAgainWhenTheFreeOnesAreUsed() async throws {
+        let first = live()
+        var (_, store) = app(first)
+        server.knowsLegs = true
+        server.freeLeft = 1
+        let flight = try flight()
+        var other = try self.flight()
+        other.flightNumber = "118"
+        store.add(flight)
+        try await first.follow(flight)
+        await first.stop(flight.id)
+        XCTAssertEqual(first.freeLeft, 0)
+        func offered(_ flight: Flight, by live: LiveStore, plan: LivePlanStore.Plan = .none) -> Bool {
+            let needsPlan = LiveCard.needsPlan(flight, live: live, plan: plan)
+            XCTAssertEqual(LiveCard.price(of: flight, live: live, plan: plan).contains("doesn't use another"), !needsPlan)
+            return !needsPlan
+        }
+        XCTAssertTrue(offered(flight, by: first), "it leads to the subscription")
+        XCTAssertTrue(offered(flight, by: first, plan: .ended(.now)))
+        XCTAssertFalse(offered(other, by: first))
+
+        // The same after the app was closed, and with the times corrected, which
+        // is what someone stops it for.
+        let next = live()
+        (_, store) = app(next)
+        var draft = FlightDraft(editing: store.flights[0])
+        draft.gate = "A10"; draft.arrival?.minute = 1
+        store.update(try XCTUnwrap(draft.applied(to: store.flights[0])))
+        XCTAssertTrue(offered(store.flights[0], by: next))
+        try await next.follow(store.flights[0])
+        XCTAssertTrue(next.isFollowing(flight))
+        XCTAssertEqual(server.freeLeft, 0)
+
+        // Deleted, and added again by hand.
+        await next.refresh(flights: [])
+        XCTAssertEqual(server.follows.count, 0)
+        XCTAssertTrue(offered(try self.flight(), by: next))
+        // On another day it is another flight.
+        var tomorrow = try self.flight()
+        tomorrow.scheduledDeparture += 86_400; tomorrow.scheduledArrival += 86_400
+        XCTAssertFalse(offered(tomorrow, by: next))
+
+        // The service has the last word, for example after a refund.
+        server.knowsLegs = false
+        let again = try self.flight()
+        do { try await next.follow(again); XCTFail("followed") } catch { XCTAssertEqual(error as? LiveError, .trialUsed) }
+        XCTAssertFalse(offered(again, by: next))
+    }
+
+    func testAfterDeletingTheLiveDataAStoppedFlightNeedsAnother() async throws {
+        let live = live()
+        server.knowsLegs = true
+        server.freeLeft = 1
+        let flight = try flight()
+        try await live.follow(flight)
+        await live.stop(flight.id)
+        XCTAssertFalse(LiveCard.needsPlan(flight, live: live, plan: .none))
+        let isDone = await live.forgetMe()
+        XCTAssertTrue(isDone)
+        XCTAssertTrue(LiveCard.needsPlan(flight, live: live, plan: .none), "the service no longer knows that it was followed")
+    }
+
+    /// Weeks ahead nothing has begun, so the free flight comes back, and can be
+    /// used for another one.
+    func testAStoppedFlightThatNeverBeganGivesItsPlaceBack() async throws {
+        let live = live()
+        server.freeLeft = 1
+        server.state = "waiting"
+        server.isLive = false
+        let flight = try flight(hoursAhead: 300)
+        try await live.follow(flight)
+        XCTAssertEqual(live.follows[flight.id]?.state, .waiting)
+        XCTAssertEqual(live.freeLeft, 0)
+        server.isDown = true
+        await live.stop(flight.id)
+        XCTAssertFalse(LiveCard.needsPlan(flight, live: live, plan: .none), "the service hasn't heard of the stop, so it still follows it")
+        server.isDown = false
+        server.freeLeft = 1
+        await live.refresh(flights: [flight])
+        XCTAssertEqual(live.freeLeft, 1)
+        XCTAssertTrue(LiveCard.price(of: flight, live: live, plan: .none).contains("last free"))
+        server.freeLeft = 0
+        await live.checkService()
+        XCTAssertTrue(LiveCard.needsPlan(flight, live: live, plan: .none))
+    }
+
+    /// The service goes on calling it by the day it was followed for.
+    func testAFlightThatMovedPastMidnightIsAskedForByItsOldDay() async throws {
+        let live = live()
+        let (_, store) = app(live)
+        server.knowsLegs = true
+        server.freeLeft = 1
+        let flight = try flight()
+        server.flight = flight
+        store.add(flight)
+        try await live.follow(flight)
+        let day = server.asked.last { $0.path == "/v1/follows" }?.body["day"] as? String
+        server.flight.scheduledDeparture += 86_400; server.flight.scheduledArrival += 86_400
+        clock += 3600
+        await store.refresh(store.flights[0])
+        XCTAssertEqual(store.flights[0].scheduledDeparture, server.flight.scheduledDeparture)
+        XCTAssertTrue(live.isFollowing(flight))
+        await live.stop(flight.id)
+        XCTAssertFalse(LiveCard.needsPlan(store.flights[0], live: live, plan: .none))
+        try await live.follow(store.flights[0])
+        XCTAssertEqual(server.asked.last { $0.path == "/v1/follows" }?.body["day"] as? String, day)
+        await live.refresh(flights: store.flights)
+        XCTAssertTrue(live.isFollowing(flight))
+        clock += 3600
+        await store.refresh(store.flights[0])
+        XCTAssertTrue(live.hasFreshNews(of: flight.id))
     }
 
     // MARK: B. Stopped without a connection, and followed again

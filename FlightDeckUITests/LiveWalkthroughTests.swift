@@ -188,6 +188,40 @@ final class LiveWalkthroughTests: XCTestCase {
         let plan = app.buttons["See Flight Dash Live"]
         scroll(to: plan)
         picture("live 07 free ones used")
+        back()
+
+        // A stopped one can be followed again, though both free ones are used.
+        // The way there starts at the form, which sends people to Stop.
+        let paidFor = try tell("state")["paidFor"] as? Int
+        card("NH 183").tap()
+        edit("NH 183")
+        XCTAssertTrue(text("tap Stop Live Updates on the flight's page first").exists)
+        app.buttons["Cancel"].tap()
+        let stop = app.buttons["Stop Live Updates"]
+        scroll(to: stop)
+        stop.tap()
+        let yes = app.sheets.buttons["Stop Live Updates"].firstMatch
+        XCTAssertTrue(yes.waitForExistence(timeout: 5))
+        XCTAssertTrue(text("follow this same flight again without using another").exists)
+        yes.tap()
+        XCTAssertTrue(follow.waitForExistence(timeout: 10), "it leads to the subscription")
+        XCTAssertTrue(text("doesn't use another one").exists)
+        XCTAssertFalse(plan.exists)
+        XCTAssertTrue(try waitUntil(10) { try !followed().contains("NH183") })
+        picture("live 07b stopped, can be followed again")
+        app.terminate()
+        app.launch()
+        card("NH 183").tap()
+        scroll(to: follow)
+        XCTAssertTrue(text("doesn't use another one").exists)
+        XCTAssertFalse(plan.exists)
+        follow.tap()
+        XCTAssertTrue(stop.waitForExistence(timeout: 15))
+        XCTAssertTrue(try followed().contains("NH183"))
+        XCTAssertEqual(try tell("state")["paidFor"] as? Int, paidFor, "it was paid for twice")
+        back()
+        card("KE 54").tap()
+        scroll(to: plan)
 
         // 7. Subscribe.
         plan.tap()
@@ -283,9 +317,9 @@ final class LiveWalkthroughTests: XCTestCase {
         picture("live 12 settings")
         forget.tap()
         // The same words in the row and in the question that follows.
-        let yes = app.sheets.buttons["Delete My Live Data"].firstMatch
-        XCTAssertTrue(yes.waitForExistence(timeout: 5))
-        yes.tap()
+        let delete = app.sheets.buttons["Delete My Live Data"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
         XCTAssertTrue(text("Deleted.").waitForExistence(timeout: 15))
         XCTAssertTrue(forget.waitForNonExistence(timeout: 5), "there is nothing left to delete")
         XCTAssertTrue(text("Free live flights left").exists, "used ones stay used")
@@ -313,7 +347,7 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(labelled("Gate: C1").waitForExistence(timeout: 10))
 
         // The service's own gate isn't the person's to change, and the page says why.
-        edit()
+        edit("JL 793")
         XCTAssertTrue(text("tap Stop Live Updates on the flight's page first").exists)
         XCTAssertFalse(app.datePickers.firstMatch.exists)
         XCTAssertFalse(field("Gate").exists)
@@ -330,7 +364,7 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(labelled("Gate: C1").waitForNonExistence(timeout: 20), "the gate in the other terminal is still on the page")
 
         for gate in ["A5", "A6"] {
-            edit()
+            edit("JL 793")
             let field = field("Gate")
             XCTAssertTrue(field.waitForExistence(timeout: 5))
             field.tap()
@@ -362,12 +396,12 @@ final class LiveWalkthroughTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
     }
 
-    private func edit() {
+    private func edit(_ name: String) {
         app.buttons["Flight actions"].tap()
         let edit = app.buttons["Edit Flight"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
         edit.answer()
-        XCTAssertTrue(app.navigationBars["Edit JL 793"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Edit \(name)"].waitForExistence(timeout: 10))
         sleep(1)
     }
 

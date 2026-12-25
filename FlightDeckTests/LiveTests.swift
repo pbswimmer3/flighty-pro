@@ -88,7 +88,7 @@ final class LiveTests: XCTestCase {
                 let leg = ["number", "day", "from", "to"].map { body[$0] as? String ?? "" }.joined(separator: " ")
                 if knowsLegs, let id = legs[leg], let place = follows.firstIndex(where: { $0.id == id }) {
                     follows[place].flight = body["flight"] as? String ?? ""
-                    return try answer(200, ["id": id, "kind": hasPaid ? "paid" : "free", "state": state, "flight": wire()])
+                    return try answer(200, ["id": id, "kind": hasPaid ? "paid" : "free", "state": state, "flight": state == "waiting" ? NSNull() as Any : wire()])
                 }
                 guard hasPaid || freeLeft > 0 || knowsLegs && begun.contains(leg) else { return try answer(402, ["error": ["code": "trial_used"]]) }
                 let which = body["flight"] as? String ?? ""
@@ -107,7 +107,7 @@ final class LiveTests: XCTestCase {
                 if !hasPaid, !(knowsLegs && begun.contains(leg)) { freeLeft -= 1 }
                 begun.insert(leg)
                 if losesAnswers { throw URLError(.timedOut) }
-                return try answer(200, ["id": id, "kind": hasPaid ? "paid" : "free", "state": state, "flight": wire()])
+                return try answer(200, ["id": id, "kind": hasPaid ? "paid" : "free", "state": state, "flight": state == "waiting" ? NSNull() as Any : wire()])
             }
             return try answer(200, [wire()])
         }
@@ -568,11 +568,22 @@ final class LiveTests: XCTestCase {
         await live.use(proof("1"), isActive: true)
         try await live.follow(try flight())
         server.refusal = (429, "month_limit")
-        let two = [try flight(), try flight()]
+        var two = [try flight(), try flight()]
+        two[0].flightNumber = "175"; two[1].flightNumber = "177"
         await live.refresh(flights: two)
-        let asked = server.asked.filter { $0.path == "/v1/follows" }.count
-        XCTAssertEqual(asked, 2)
+        func asked() -> Int { server.asked.filter { $0.path == "/v1/follows" }.count }
+        XCTAssertEqual(asked(), 2)
         XCTAssertTrue(two.allSatisfy { live.isMonthUsed(for: $0) })
+
+        // One that was followed before is tried, because it is counted already.
+        // If the service says otherwise, it is right, and isn't asked again.
+        let again = try flight()
+        XCTAssertFalse(live.isMonthUsed(for: again))
+        await live.refresh(flights: [again])
+        XCTAssertEqual(asked(), 3)
+        XCTAssertTrue(live.isMonthUsed(for: again))
+        await live.refresh(flights: [again])
+        XCTAssertEqual(asked(), 3)
     }
 
     func testAFlightAddedDuringARefreshIsFollowedToo() async throws {

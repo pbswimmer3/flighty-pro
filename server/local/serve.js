@@ -76,7 +76,9 @@ const ctx = context(env, {
   ...(isReal ? {} : { free: [] }),
 });
 
-const plan = { name: "local", follows: Number(process.env.FOLLOWS_PER_MONTH ?? 1000), lookups: isReal ? 5 : Number(process.env.LOOKUPS_PER_MONTH ?? 1000), perDay: isReal ? 5 : 1000, startDay: 1 };
+const plan = { name: "local", follows: Number(process.env.FOLLOWS_PER_MONTH ?? 1000), lookups: isReal ? 5 : Number(process.env.LOOKUPS_PER_MONTH ?? 1000), perFlight: 0, perDay: isReal ? 5 : 1000, startDay: 1 };
+plan.guests = plan.lookups;
+plan.guestsPerDay = plan.perDay;
 allow(ctx.db, { paid: process.env.PAID_CALLS ?? "on", plan,
   // With no address to be told at, the server never makes a follow.
   address: isReal ? "" : "https://made-up.example" });

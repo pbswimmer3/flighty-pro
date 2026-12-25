@@ -292,7 +292,11 @@ test("what isn't ready is said in words, and stops it", async () => {
 
 test("the limits stay under what each plan includes", () => {
   const included = { free: [3, 120], pack: [200, 8_000], hobby: [100, 4_000], starter: [1_000, 40_000], growth: [2_000, 80_000] };
-  for (const [name, plan] of Object.entries(PLANS)) assert.ok(plan.follows <= included[name][0] && plan.lookups < included[name][1], name);
+  for (const [name, plan] of Object.entries(PLANS)) {
+    assert.ok(plan.follows <= included[name][0], name);
+    // A pack's follows are for one month, and its lookups for all of them.
+    assert.ok(plan.lookups + plan.follows * (plan.perFlight + 1) < included[name][1], name);
+  }
 });
 
 test("a pack's lookups last for all of its flights, whether that takes two months or twelve", () => {
@@ -303,7 +307,8 @@ test("a pack's lookups last for all of its flights, whether that takes two month
   for (let months = 2; months <= 12; months++) {
     // The free plan's three flights a month come on top of the pack's.
     const flights = 200 + 3 * months;
-    assert.ok(months * lookups + flights * (perFlight + others) <= 200 * 40 + months * 120, `${months} months`);
+    // A search that led to a follow doesn't count among the month's.
+    assert.ok(months * lookups + flights * (perFlight + 1 + others) <= 200 * 40 + months * 120, `${months} months`);
   }
   assert.ok(follows <= 100 && perFlight >= 25);
 });

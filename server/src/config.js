@@ -14,12 +14,12 @@ export function config(env) {
     // Apple keeps two bits per iPhone, so this can't be more than 3.
     freeFlights: Math.min(number(env.FREE_FLIGHTS, 2), 3),
 
-    // One person, one day.
+    // One person, one day. Searches count as many as the lookups they take.
     requestsPerPerson: number(env.REQUESTS_PER_PERSON, 600),
     searchesPerPerson: number(env.SEARCHES_PER_PERSON, 10),
     searchesPerBuyer: number(env.SEARCHES_PER_BUYER, 40),
     // Everyone at one internet address, together, without a subscription.
-    searchesPerAddress: number(env.SEARCHES_PER_ADDRESS, 30),
+    searchesPerAddress: number(env.SEARCHES_PER_ADDRESS, 10),
     followsPerPerson: number(env.FOLLOWS_PER_PERSON, 20),
     // One person, at any moment.
     openFollows: number(env.OPEN_FOLLOWS, 20),

@@ -18,7 +18,7 @@ import { DAY, HOUR, MINUTE } from "./config.js";
 export const legID = (code, number, day, from, to) => `${code}${number}:${day}@${from}-${to}`;
 /** Where the people following it want to go. */
 export const destination = (leg) => leg.slice(leg.lastIndexOf("-") + 1);
-const origin = (leg) => leg.slice(leg.lastIndexOf("@") + 1, leg.lastIndexOf("-"));
+export const origin = (leg) => leg.slice(leg.lastIndexOf("@") + 1, leg.lastIndexOf("-"));
 
 /**
  * Whether what a source says is about this leg. One number can fly from several

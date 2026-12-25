@@ -4,7 +4,7 @@ import { alertsFor } from "./alerts.js";
 import { randomID } from "./bytes.js";
 import { changesBetween } from "./changes.js";
 import { arrival, departure, endsAt, goodFor, isAbout, isOver, under } from "./snapshot.js";
-import { pause, takeLookup } from "./usage.js";
+import { chargeSearch, pause, takeLookup } from "./usage.js";
 
 // The shared cache. Everyone asking about a leg gets the same copy, and only
 // one of them causes a lookup.
@@ -13,6 +13,9 @@ const searchID = ({ code, number, day, from }) => `${code}${number}:${day}${from
 
 const parse = (row) => (row?.data ? JSON.parse(row.data) : null);
 export const legRow = (ctx, leg) => ctx.db.prepare("SELECT * FROM flights WHERE leg = ?").bind(leg).first();
+
+/** Refusals that say "not now" about a person or a budget, not about the flight. */
+const LIMITS = new Set(["daily_limit", "network_limit", "guests_full", "budget_used"]);
 
 /** Whether the source could have this day at all. Asking about others only costs. */
 export function isInReach(day, now) {
@@ -27,24 +30,35 @@ export const backOff = (failures, first, most) => Math.min(first * 2 ** Math.min
  * Every leg a number flies on a day, or those from one airport. The schedule
  * hardly moves, so this may be hours old; `current` is for the people
  * following a leg.
- * @param charge called just before a lookup is made on this person's behalf
+ * @param who on whose behalf, if it isn't for a flight that is followed
  */
-export async function search(ctx, asked, charge = async () => {}) {
+export async function search(ctx, asked, who) {
   if (!isInReach(asked.day, ctx.now())) throw new Refusal(404, "out_of_reach");
   const remembered = await recall(ctx, asked);
   if (remembered) return remembered;
 
-  await charge();
+  if (who) await chargeSearch(ctx, who);
   const id = searchID(asked);
   return turn(ctx, id, async () => {
     // Someone else may have asked since this looked.
     const answered = await recall(ctx, asked);
     if (answered) return answered;
-    const found = await ask(ctx, asked);
-    // One number, several legs: the others are named but not described.
-    if (!asked.from) for (const from of found.others.slice(0, 3)) found.legs.push(...(await ask(ctx, { ...asked, from })).legs);
+    const found = await ask(ctx, asked, who);
+    // One number, several legs: the others are named but not described. Each is
+    // one more lookup. If that is one too many, what there is has to do for now.
+    let isWhole = true;
+    for (const from of asked.from ? [] : found.others.slice(0, 3)) {
+      try {
+        if (who) await chargeSearch(ctx, who);
+        found.legs.push(...(await ask(ctx, { ...asked, from }, who)).legs);
+      } catch (error) {
+        if (!LIMITS.has(error.code)) throw error;
+        isWhole = false;
+        break;
+      }
+    }
     for (const snapshot of found.legs) await store(ctx, await improve(ctx, snapshot));
-    const goodUntil = ctx.now() + (found.legs.length ? 6 * HOUR : 30 * MINUTE);
+    const goodUntil = ctx.now() + (found.legs.length && isWhole ? 6 * HOUR : 30 * MINUTE);
     await ctx.db.prepare("UPDATE searches SET legs = ?, good_until = ? WHERE id = ?").bind(JSON.stringify(found.legs.map((leg) => leg.leg)), goodUntil, id).run();
     return (await recall(ctx, asked)) ?? [];
   }, async () => {
@@ -122,8 +136,8 @@ export async function current(ctx, leg) {
 const staleAfter = (s, now) => (departure(s) - now > DAY ? 12 * HOUR : departure(s) - now > 3 * HOUR ? 3 * HOUR : 20 * MINUTE);
 
 /** One paid lookup, counted before it is made. */
-async function ask(ctx, asked) {
-  await takeLookup(ctx);
+async function ask(ctx, asked, who) {
+  await takeLookup(ctx, who);
   try {
     return await ctx.paid.search(asked);
   } catch (error) {

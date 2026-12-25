@@ -1,10 +1,10 @@
-import { hmac, randomID, utf8 } from "./bytes.js";
+import { randomID } from "./bytes.js";
 import { DAY, HOUR, LIVE_LEAD, MINUTE, STUCK } from "./config.js";
 import { backOff, current, isInReach, legRow, search, sourceFailed } from "./flights.js";
 import { Refusal } from "./http.js";
 import { alone } from "./lock.js";
 import { freeLeft, givingBackTaken, takeFree, takeFromMonth } from "./people.js";
-import { answer, legID } from "./snapshot.js";
+import { answer, destination, legID, origin } from "./snapshot.js";
 import { SourceError } from "./sources/index.js";
 import { dayPeriod, giveBack, givingBack, money, serviceState, take, takeFromPerson } from "./usage.js";
 
@@ -37,6 +37,9 @@ export async function follow(ctx, who, body) {
   return alone(ctx, who.key, () => followLeg(ctx, who, body, { code, number, day, from, to, leg }));
 }
 
+/** Whom a flight was counted for that this person's subscription paid for, also after it is over. */
+const paidBy = (who) => (who.buyer && !who.install.revoked_at ? `b ${who.buyer.id}` : who.key);
+
 async function followLeg(ctx, who, body, { code, number, day, from, to, leg }) {
   const already = await ctx.db.prepare("SELECT * FROM follows WHERE install = ? AND leg = ?").bind(who.id, leg).first();
   if (already) {
@@ -54,16 +57,15 @@ async function followLeg(ctx, who, body, { code, number, day, from, to, leg }) {
   // the subscription, or by a subscription that is over but was paid for. Then
   // it has to be one the source follows: a place that nobody has used yet goes
   // back when the subscription's other iPhones let go of it.
-  const paidBy = who.buyer && !who.install.revoked_at ? `b ${who.buyer.id}` : who.key;
   const { open, has, taken } = await ctx.db.prepare(
     `SELECT COUNT(DISTINCT leg) AS open, MAX(leg = ?2) AS has,
        EXISTS (SELECT 1 FROM taken WHERE leg = ?2 AND (who IN (?1, ?3)
          OR who = ?4 AND EXISTS (SELECT 1 FROM flights WHERE leg = ?2 AND upstream_state != 'none'))) AS taken FROM follows WHERE who = ?1`)
-    .bind(who.key, leg, `i ${who.id}`, paidBy).first();
+    .bind(who.key, leg, `i ${who.id}`, paidBy(who)).first();
   if (!has && open >= ctx.cfg.openFollows) throw new Refusal(429, "too_many");
 
   if (isInReach(day, ctx.now())) {
-    const found = await search(ctx, { code, number, day, from }, () => chargeSearch(ctx, who));
+    const found = await search(ctx, { code, number, day, from }, who);
     if (!found.some((s) => s.leg === leg)) throw new Refusal(404, "not_found");
   } else {
     const [departs, arrives] = [Date.parse(body.departure), Date.parse(body.arrival)];
@@ -89,30 +91,6 @@ async function followLeg(ctx, who, body, { code, number, day, from, to, leg }) {
     throw error;
   }
   return describe(ctx, made);
-}
-
-export async function chargeSearch(ctx, who) {
-  await takeFromPerson(ctx, who.key, "search", who.isBuyer ? ctx.cfg.searchesPerBuyer : ctx.cfg.searchesPerPerson);
-  // Apple doesn't say which iPhone it is, so one can have any number of passes,
-  // each with its own searches. A purchase can't be made up.
-  if (!who.isBuyer) await takeFromPerson(ctx, await home(ctx), "search", ctx.cfg.searchesPerAddress);
-}
-
-/**
- * Whoever shares an internet address today. The address itself isn't kept, and
- * tomorrow's name for it is another one. In IPv6 a home has more addresses than
- * it could ever use, all with the same first half.
- */
-async function home(ctx) {
-  const address = ctx.address.includes(":") ? firstHalf(ctx.address) : ctx.address;
-  return `a ${await hmac(ctx.secrets.session, utf8(`address ${dayPeriod(ctx.now()).name} ${address}`))}`;
-}
-
-function firstHalf(address) {
-  const [start, end = ""] = address.toLowerCase().split("::");
-  const parts = (text) => text.split(":").filter(Boolean);
-  const all = [...parts(start), ...Array(Math.max(0, 8 - parts(start).length - parts(end).length)).fill("0"), ...parts(end)];
-  return all.slice(0, 4).map((part) => part.replace(/^0+(?=.)/, "")).join(":");
 }
 
 async function describe(ctx, made) {
@@ -257,6 +235,11 @@ export async function status(ctx, who) {
   const { results } = await ctx.db.prepare(
     "SELECT f.id, f.flight, f.kind, d.data IS NOT NULL AS found FROM follows f LEFT JOIN flights d ON d.leg = f.leg WHERE f.install = ?").bind(who.id).all();
   const { results: months } = await ctx.db.prepare("SELECT period, used FROM usage WHERE who = ? AND kind = 'flight'").bind(who.key).all();
+  // As in `followLeg`. One whose live updates haven't begun is given back when it
+  // is stopped, so it isn't among them.
+  const { results: counted } = await ctx.db.prepare(
+    `SELECT DISTINCT d.designator AS number, d.day, d.leg FROM taken t JOIN flights d ON d.leg = t.leg
+     WHERE t.who IN (?, ?, ?) AND d.upstream_state != 'none'`).bind(who.key, `i ${who.id}`, paidBy(who)).all();
   return {
     service: await serviceState(ctx),
     free: { limit: ctx.cfg.freeFlights, left: freeLeft(ctx, who.install) },
@@ -267,6 +250,8 @@ export async function status(ctx, who) {
       // Live flights so far, by the month they leave in.
       months: Object.fromEntries(months.map((row) => [row.period, row.used])),
     } : null,
+    // Flights that can be stopped and followed again without using another one.
+    counted: counted.map(({ number, day, leg }) => ({ number, day, from: origin(leg), to: destination(leg) })),
     follows: results.map((row) => ({ id: row.id, flight: row.flight, kind: row.kind, state: row.found ? "live" : "waiting" })),
   };
 }
@@ -280,7 +265,7 @@ export async function lookup(ctx, who, asked, { from, to }) {
     if (snapshot) return [answer(snapshot, { live: true })];
     asked = { ...asked, from };
   }
-  const found = await search(ctx, asked, () => chargeSearch(ctx, who));
+  const found = await search(ctx, asked, who);
   if (!found.length) throw new Refusal(404, "not_found");
   return found.map((snapshot) => answer(snapshot, { live: false }));
 }

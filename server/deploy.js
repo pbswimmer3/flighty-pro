@@ -28,15 +28,26 @@ const WRANGLER = "wrangler@4.177.0";
 // FlightByte refuses lookups beyond a plan and never bills them, but then the
 // flights that are followed go without as well.
 //
-// A pack's 8,000 have to last for its 200 flights, over a year if need be. So
-// everyone's searches get a small number a month, and each flight followed adds
-// its own. test/deploy.test.js does the sum.
+// `lookups` are everyone's searches in a month. Each flight that is followed adds
+// `perFlight`, so that searches can't use up what the flights need. A pack's
+// 8,000 have to last for its 200 flights, over a year if need be.
+// test/deploy.test.js does the sum.
 export const PLANS = {
-  free: { follows: 3, lookups: 110, perDay: 60, text: "FlightByte's free plan: 3 flights a month" },
+  free: { follows: 3, lookups: 35, perFlight: 25, perDay: 60, text: "FlightByte's free plan: 3 flights a month" },
   pack: { follows: 100, lookups: 190, perFlight: 25, perDay: 400, text: "a $20 pack: 200 flights, good for 12 months" },
-  hobby: { follows: 95, lookups: 3_800, perDay: 400, text: "Hobby, $9 a month: 100 flights" },
-  starter: { follows: 950, lookups: 38_000, perDay: 3_000, text: "Starter, $19 a month: 1,000 flights" },
-  growth: { follows: 1_900, lookups: 76_000, perDay: 6_000, text: "Growth, $49 a month: 2,000 flights" },
+  hobby: { follows: 95, lookups: 1_400, perFlight: 25, perDay: 400, text: "Hobby, $9 a month: 100 flights" },
+  starter: { follows: 950, lookups: 14_000, perFlight: 25, perDay: 3_000, text: "Starter, $19 a month: 1,000 flights" },
+  growth: { follows: 1_900, lookups: 28_000, perFlight: 25, perDay: 6_000, text: "Growth, $49 a month: 2,000 flights" },
+};
+
+// This part of the searches is kept for people with a subscription. The rest is
+// for everyone, so strangers can't leave those who pay with nothing.
+const FOR_SUBSCRIBERS = 1 / 3;
+
+/** What of a plan is for people without a subscription. */
+export const guestsOf = ({ lookups, perDay }) => {
+  const share = (all) => Math.floor(all * (1 - FOR_SUBSCRIBERS));
+  return { guests: share(lookups), guestsPerDay: share(perDay) };
 };
 
 /** A reason to stop, in words for the owner. */
@@ -180,6 +191,7 @@ export async function deploy(argv, { dir = fileURLToPath(new URL(".", import.met
     const { month, plan } = found;
     print(`       A subscription includes ${found.flightsPerBuyer} live flights a month.`);
     print(!found.paidCalls ? "       Paid calls are off." : `       Paid calls are ON, plan "${plan}". Since ${month.from}: ${month.follows[0]} of ${month.follows[1]} flights followed, ${month.lookups[0]} of ${month.lookups[1]} lookups.`);
+    if (found.paidCalls) print(`       Searches: ${month.searches[0]} of ${month.searches[1]}, ${month.guests[0]} of ${month.guests[1]} by people without a subscription. The rest is kept for those who have one.`);
     return { isWell, needsOn: isPaused || hasNoPlan, found };
   }
 
@@ -235,9 +247,9 @@ export async function deploy(argv, { dir = fileURLToPath(new URL(".", import.met
     // must not start a new month, or its limit could be used twice.
     const { plan: before } = readSwitches();
     const startDay = day ? Number(day) : before?.name === name && before.startDay ? before.startDay : ["free", "pack"].includes(name) ? 1 : today.getDate();
-    const { follows, lookups, perFlight = 0, perDay } = PLANS[name];
+    const { follows, lookups, perFlight, perDay } = PLANS[name];
     // It may have paused itself while there was nothing left.
-    writeSwitches({ paid: "on", plan: JSON.stringify({ name, follows, lookups, perFlight, perDay, startDay }) }, "; DELETE FROM switches WHERE name IN ('pause', 'full')");
+    writeSwitches({ paid: "on", plan: JSON.stringify({ name, follows, lookups, perFlight, perDay, ...guestsOf(PLANS[name]), startDay }) }, "; DELETE FROM switches WHERE name IN ('pause', 'full')");
     print(`Paid calls are ON, for ${PLANS[name].text}. Its month starts on day ${startDay}. To stop them: node deploy.js paid off`);
     return 0;
   }

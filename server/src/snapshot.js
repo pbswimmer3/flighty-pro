@@ -18,6 +18,19 @@ import { DAY, HOUR, MINUTE } from "./config.js";
 export const legID = (code, number, day, from, to) => `${code}${number}:${day}@${from}-${to}`;
 /** Where the people following it want to go. */
 export const destination = (leg) => leg.slice(leg.lastIndexOf("-") + 1);
+const origin = (leg) => leg.slice(leg.lastIndexOf("@") + 1, leg.lastIndexOf("-"));
+
+/**
+ * Whether what a source says is about this leg. One number can fly from several
+ * airports a day, and more than once from the same one. Only one that leaves
+ * from here for somewhere else at the same time is this one, diverted: no
+ * aircraft leaves twice.
+ * @param known what was last said about the leg
+ */
+export function isAbout(leg, s, known) {
+  if (s.from.iata !== origin(leg)) return false;
+  return s.to.iata === destination(leg) || (known != null && Math.abs(s.dep.scheduled - known.dep.scheduled) < HOUR);
+}
 
 /**
  * What a source says about a leg, under the name people followed it by, wherever

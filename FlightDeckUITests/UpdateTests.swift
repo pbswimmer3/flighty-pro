@@ -160,8 +160,10 @@ final class UpdateTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
 
         app.tabBars.buttons["Logbook"].tap()
+        XCTAssertTrue(app.navigationBars["Logbook"].waitForExistence(timeout: 10))
+        // The last row, which isn't there before the page is scrolled down to it.
         let past = card("Past Flights")
-        XCTAssertTrue(past.waitForExistence(timeout: 10))
+        scroll(to: past)
         XCTAssertTrue(past.label.contains("1 flown"), past.label)
         picture("07 logbook")
         assertNothingMadeUp()

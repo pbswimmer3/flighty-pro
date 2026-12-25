@@ -215,3 +215,30 @@ test("another flight of the same number is never taken for a diversion", async (
   assert.deepEqual([seen.status, seen.arrival.airport.iata, seen.departure.gate], ["Expected", "JFK", "B36"]);
   assert.equal(w.push.sent.length, 0);
 });
+
+test("a message about a flight from another airport is not about this one", async () => {
+  // One number, two legs: LHR to JFK is followed, and BOS to ORD is told about.
+  const { w, who } = await followed();
+  const other = { from: "BOS", to: "ORD", at: NOW + 1000 };
+  for (const [name, message] of Object.entries({
+    "another airport": flight({ ...other, gate: "Z9" }),
+    "another airport, at the same time": flight({ ...other, departs: DEPARTS, phase: "cancelled" }),
+    "the same airport, hours later": flight({ to: "BOS", departs: DEPARTS + 5 * HOUR, gate: "Z9", at: NOW + 1000 }),
+  })) {
+    assert.equal((await w.webhook({ follow: "sub_1", flight: message })).status, 200, name);
+    assert.deepEqual(w.push.sent.map(({ payload }) => payload.aps.alert.title), [], name);
+    const [seen] = (await w.look(who, flight())).body;
+    assert.deepEqual([seen.status, seen.arrival.airport.iata, seen.departure.gate], ["Expected", "JFK", "B36"], name);
+  }
+  // What it says about the follow itself still counts.
+  await w.webhook({ follow: "sub_1", type: "subscription.suspended", flight: flight(other) });
+  assert.equal((await w.ctx.db.prepare("SELECT upstream_state AS s FROM flights").first()).s, "paused");
+});
+
+test("the phone hears that the terminal has moved, before there is a gate", async () => {
+  const { w, who } = await followed();
+  await w.webhook({ follow: "sub_1", flight: flight({ terminal: "3", gate: null, at: NOW + 1000 }) });
+  assert.deepEqual(w.push.sent.map(({ payload }) => [payload.aps.alert.title, payload.aps["interruption-level"]]), [["BA 117 terminal change", "time-sensitive"]]);
+  const [seen] = (await w.look(who, flight())).body;
+  assert.deepEqual([seen.departure.terminal, seen.departure.gate], ["3", undefined]);
+});

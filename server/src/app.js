@@ -5,7 +5,7 @@ import { alone } from "./lock.js";
 import { person, readAppleNotice, startSession } from "./people.js";
 import { check } from "./check.js";
 import { oneRun } from "./run.js";
-import { under } from "./snapshot.js";
+import { isAbout, under } from "./snapshot.js";
 import { money, serviceState } from "./usage.js";
 
 /** Everything the server does, given its database, sources and clock. */
@@ -112,7 +112,7 @@ async function flightWebhook(ctx, request) {
   if (!news) return json(401, { error: { code: "bad_signature" } });
   // A follow whose answer was lost is known by its flight: this says that it exists.
   const row = await ctx.db.prepare(
-    `SELECT leg, upstream_id, EXISTS (SELECT 1 FROM events WHERE id = ?1) AS seen FROM flights
+    `SELECT leg, data, upstream_id, EXISTS (SELECT 1 FROM events WHERE id = ?1) AS seen FROM flights
      WHERE upstream_id = ?2 OR (leg = ?3 AND upstream_state = 'asked') ORDER BY upstream_id = ?2 DESC LIMIT 1`).bind(news.eventID, news.followID, news.snapshot?.leg ?? "").first();
   // Neither is a fault, and an error would only bring it back again.
   if (!row || row.seen) return json(200, { ok: true });
@@ -120,7 +120,7 @@ async function flightWebhook(ctx, request) {
     await ctx.db.prepare("UPDATE flights SET upstream_state = 'on', upstream_id = ?, start_at = 0, start_failures = 0 WHERE leg = ? AND upstream_state = 'asked'").bind(news.followID, row.leg).run();
   }
   const upstream = news.isLast ? "done" : news.isStopped ? "paused" : null;
-  if (news.snapshot) {
+  if (news.snapshot && isAbout(row.leg, news.snapshot, JSON.parse(row.data))) {
     const snapshot = await improve(ctx, under(row.leg, news.snapshot));
     await store(ctx, snapshot, { eventID: news.eventID, upstream });
   } else if (upstream) {

@@ -35,6 +35,9 @@ function late(by) {
   return `${h ? `${h}h ${m}m` : `${m}m`} ${by > 0 ? "late" : "early"}`;
 }
 
+/** "T5", "Terminal 5" and "5" are one place, whichever source says it. */
+const terminal = (text) => text?.replace(/^(terminal\s+|t(?=\d))/i, "") ?? null;
+
 /** @returns [{ kind, title, body }], kind being one of the app's `FlightAlert`s. */
 export function changesBetween(old, now, { is24h = false } = {}) {
   const changes = [];
@@ -68,9 +71,14 @@ export function changesBetween(old, now, { is24h = false } = {}) {
   }
 
   if (now.dep.gate && now.dep.gate !== old.dep.gate && !hasLeft) {
-    const terminal = now.dep.terminal ? `Terminal ${now.dep.terminal}, ` : "";
+    const where = now.dep.terminal ? `Terminal ${terminal(now.dep.terminal)}, ` : "";
     say("gateChange", old.dep.gate ? `${number} gate change` : `${number} gate assigned`,
-      `${terminal}gate ${now.dep.gate}${old.dep.gate ? ` — moved from ${old.dep.gate}.` : ` at ${now.from.iata}.`}`);
+      `${where}gate ${now.dep.gate}${old.dep.gate ? ` — moved from ${old.dep.gate}.` : ` at ${now.from.iata}.`}`);
+  }
+  // Often moved hours before there is a gate, and a long way to walk.
+  else if (now.dep.terminal && old.dep.terminal && terminal(now.dep.terminal) !== terminal(old.dep.terminal) && !hasLeft) {
+    say("gateChange", `${number} terminal change`, `Now leaving ${now.from.iata} from Terminal ${terminal(now.dep.terminal)}, not Terminal ${terminal(old.dep.terminal)}. `
+      + (now.dep.gate ? `The gate is ${now.dep.gate}.` : "It has no gate yet."));
   }
   if (now.arr.gate && old.arr.gate && now.arr.gate !== old.arr.gate && now.to.iata === old.to.iata) {
     say("gateChange", `${number} arrival gate change`, `Now arriving at gate ${now.arr.gate} in ${now.to.iata}.`);

@@ -45,6 +45,8 @@ enum LiveError: Error, Equatable {
     case limit
     /// The subscription's flights for the month this one leaves in are used.
     case monthLimit
+    /// The subscription's look-ups for this month are, until `again`: "2027-02-01".
+    case searchesUsed(limit: Int, again: String)
     /// As many at one time as the service keeps for one person.
     case tooMany
     /// The network this iPhone is on has: a hotel's Wi-Fi, for example.
@@ -54,7 +56,11 @@ enum LiveError: Error, Equatable {
     /// Down, slow, switched off, or no connection.
     case unavailable
 
-    init(status: Int, code: String?) {
+    init(status: Int, code: String?, limit: Int? = nil, again: String? = nil) {
+        if status == 429, code == "searches_used", let limit, let again {
+            self = .searchesUsed(limit: limit, again: again)
+            return
+        }
         self = switch (status, code) {
         // Not from the service, which always gives its reason: Cloudflare has
         // used up its requests for the day, or a hotel's Wi-Fi wants a room number.
@@ -76,11 +82,22 @@ enum LiveError: Error, Equatable {
 
     static let tooManyFromHere = "Too many look-ups have come from this network today. Try again tomorrow, or on another network, such as cellular data instead of Wi-Fi."
 
+    static func searchesUsed(_ limit: Int, _ again: String) -> String {
+        // The service's day, whatever the time zone here.
+        let day = (try? Date.ISO8601FormatStyle().year().month().day().parse(again)).map {
+            var style = Date.FormatStyle.dateTime.month(.wide).day()
+            style.timeZone = .gmt
+            return $0.formatted(style)
+        } ?? again
+        return "The \(limit) look-ups your subscription includes for this month are used. There are \(limit) more from \(day)."
+    }
+
     /// For a search that met a limit, so that nobody tries again for nothing.
     var whyNoSearch: String? {
         switch self {
         case .limit: "That's the most look-ups for one day. Try again tomorrow."
         case .networkLimit: Self.tooManyFromHere
+        case let .searchesUsed(limit, again): Self.searchesUsed(limit, again)
         case .guestsFull: "The live service's free look-ups are used up for everyone right now."
         case .budgetUsed: "The live service's look-ups are used up for everyone right now."
         default: nil
@@ -226,7 +243,8 @@ struct LiveClient {
         do { answer = try await load(request) } catch { throw LiveError.unavailable }
         guard let status = (answer.1 as? HTTPURLResponse)?.statusCode else { throw LiveError.unavailable }
         if (200..<300).contains(status) { return answer.0 }
-        struct Refusal: Decodable { struct Reason: Decodable { var code: String }; var error: Reason }
-        throw LiveError(status: status, code: (try? JSONDecoder().decode(Refusal.self, from: answer.0))?.error.code)
+        struct Refusal: Decodable { struct Reason: Decodable { var code: String; var limit: Int?; var again: String? }; var error: Reason }
+        let reason = (try? JSONDecoder().decode(Refusal.self, from: answer.0))?.error
+        throw LiveError(status: status, code: reason?.code, limit: reason?.limit, again: reason?.again)
     }
 }

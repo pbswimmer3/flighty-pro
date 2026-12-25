@@ -717,6 +717,35 @@ extension LiveTests {
     }
 
     /// The service forgets a flight two days after it lands, and so does the app.
+    /// Each time counts among the look-ups of a subscription, which are for a month.
+    func testAFlightTheServiceDoesNotKnowIsAskedAboutOnceADay() async throws {
+        server.hasPaid = true
+        server.refusal = (404, "not_found")
+        var flight = try flight(hoursAhead: 80)
+        func questions() -> Int { server.asked.filter { $0.path == "/v1/follows" && $0.method == "POST" || $0.path.hasPrefix("/flights/number") }.count }
+        for hour in 0..<47 {
+            // iOS has ended the app each time.
+            let live = live()
+            await live.use(proof("1"), isActive: true)
+            await live.refresh(flights: [flight])
+            _ = try? await LiveSearchProvider(live: live).refresh(flight: flight)
+            XCTAssertEqual(questions(), hour < 24 ? 1 : 2, "hour \(hour)")
+            clock += 3600
+        }
+        // Someone who corrects the flight or taps the button isn't kept waiting.
+        let live = live()
+        await live.use(proof("1"), isActive: true)
+        _ = try? await live.follow(flight)
+        XCTAssertEqual(questions(), 3)
+        flight.flightNumber = "118"
+        await live.refresh(flights: [flight])
+        XCTAssertEqual(questions(), 4)
+        // And nothing of it is kept for longer than the flight.
+        clock = flight.scheduledArrival + 6 * 86_400
+        await self.live().refresh(flights: [])
+        XCTAssertEqual((defaults.dictionary(forKey: "liveUnknown") ?? [:]).count, 0)
+    }
+
     func testAStoppedFlightIsForgottenWhenItIsOver() async throws {
         let first = live()
         let flight = try flight()

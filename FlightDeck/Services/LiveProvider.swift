@@ -68,9 +68,15 @@ struct LiveSearchProvider: FlightDataProvider {
 
     /// The real schedule for a flight that was added with another week's.
     func refresh(flight: Flight) async throws -> Flight {
-        guard let designator = FlightDesignator(flight.airlineCode + flight.flightNumber) else { throw FlightDataError.notFound }
+        guard let designator = FlightDesignator(flight.airlineCode + flight.flightNumber), await !live.isUnknown(flight) else { throw FlightDataError.notFound }
         let day = flight.originCalendar.dateComponents([.year, .month, .day], from: flight.scheduledDeparture)
-        guard let found = try await live.search(designator, on: day).nearest(to: flight) else { throw FlightDataError.notFound }
+        let all: [Flight]
+        do { all = try await live.search(designator, on: day) }
+        catch LiveError.notFound { all = [] }
+        guard let found = all.nearest(to: flight) else {
+            await live.noteUnknown(flight)
+            throw FlightDataError.notFound
+        }
         return found.keepingOwnDetails(of: flight)
     }
 }

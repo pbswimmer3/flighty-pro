@@ -42,7 +42,7 @@ enum FlightDataError: LocalizedError, Equatable {
         case .dateOutOfRange:
             return "The live feed doesn't have that date yet, and this flight number didn't turn up in this week's schedule to copy from. Check the number, or add it manually below."
         case .lookUpsUsed(let reason):
-            return "\(reason) That number isn't in the built-in timetable, which covers flights within the US on \(OnTimeHistory.airlineNames). Or enter the times from your ticket and Flight Dash will follow it on the day."
+            return "\(reason) That number isn't in the built-in timetable, which covers flights within the US on \(OnTimeHistory.airlineNames). Enter the times from your ticket and Flight Dash will follow it on the day."
         case .notInTimetable:
             return "That number isn't in the built-in timetable, which covers flights within the US on \(OnTimeHistory.airlineNames). Enter the times from your ticket and Flight Dash will follow it on the day."
         case .notLookedUp:

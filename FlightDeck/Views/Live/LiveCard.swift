@@ -121,6 +121,7 @@ struct LiveCard: View {
         case .limit: "That's the most live flights and look-ups for one day. Try again tomorrow."
         case .networkLimit: LiveError.tooManyFromHere
         case .monthLimit: monthUsed(flight, limit: limit)
+        case let .searchesUsed(limit, again): "\(LiveError.searchesUsed(limit, again)) Until then, this flight keeps its usual times and the aircraft's own signal."
         case .tooMany: "\(LiveStore.mostFollows) flights are followed live already, the most at one time. When one has landed, this one can follow."
         case .noProof: "Apple couldn't confirm this iPhone just now, so live updates can't start. Try again in a while."
         case .budgetUsed: "Live updates are full for this month. Flight Dash goes on following the aircraft's own signal."

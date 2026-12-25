@@ -232,6 +232,7 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(promise(of: 10).exists, "the limit isn't said where it is sold")
         XCTAssertTrue(text("up to 10 live flights a month, charged").exists, "nor next to the price")
         XCTAssertTrue(text("monthly limit for everyone together").exists, "a subscriber could be refused without having been told")
+        XCTAssertTrue(text("look-ups of flight numbers have a monthly limit").exists, "that limit too")
         picture("live 08 subscription")
         app.buttons["Close"].tap()
         // Ten flights would be a long walk. The page asks anew each time it opens.

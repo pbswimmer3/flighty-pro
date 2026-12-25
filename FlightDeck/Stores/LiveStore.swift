@@ -77,6 +77,10 @@ final class LiveStore: ObservableObject {
     /// When a flight couldn't be followed by itself, so it isn't tried at every
     /// opening of the app.
     private var failedAt: [UUID: Date] = [:]
+    /// Flights the service didn't know when the app asked by itself, and when.
+    /// Each question is one of the month's look-ups, so one a day has to do,
+    /// also when iOS has ended the app in between.
+    private var unknownAt: [String: Date] = [:]
 
     private let client: LiveClient?
     private let proof: () async -> String?
@@ -133,6 +137,7 @@ final class LiveStore: ObservableObject {
         // On another iPhone, a backup's word for what was counted isn't true.
         counted = isKnown ? Set(defaults.stringArray(forKey: Keys.counted) ?? []) : []
         stopped = (isKnown ? defaults.data(forKey: Keys.stopped) : nil).flatMap { try? JSONDecoder().decode([UUID: LiveFollow].self, from: $0) } ?? [:]
+        unknownAt = defaults.dictionary(forKey: Keys.unknown) as? [String: Date] ?? [:]
         freeLeft = defaults.object(forKey: Keys.freeLeft) as? Int
         flightsPerMonth = defaults.object(forKey: Keys.flightsPerMonth) as? Int ?? Self.usualFlightsPerMonth
         usedInMonth = defaults.dictionary(forKey: Keys.usedInMonth) as? [String: Int] ?? [:]
@@ -141,7 +146,7 @@ final class LiveStore: ObservableObject {
     }
 
     private enum Keys {
-        static let follows = "liveFollows", stops = "liveStops", stopped = "liveStopped", counted = "liveCounted", freeLeft = "liveFreeLeft", declined = "liveDeclined", unsure = "liveUnsure", shown = "liveShownPurchase", alerts = "liveAlerts"
+        static let follows = "liveFollows", stops = "liveStops", stopped = "liveStopped", counted = "liveCounted", unknown = "liveUnknown", freeLeft = "liveFreeLeft", declined = "liveDeclined", unsure = "liveUnsure", shown = "liveShownPurchase", alerts = "liveAlerts"
         static let flightsPerMonth = "liveFlightsPerMonth", usedInMonth = "liveUsedInMonth", sends = "liveSendsAlerts", followed = "liveHasFollowed"
     }
 
@@ -288,7 +293,8 @@ final class LiveStore: ObservableObject {
     private func forgetWhatIsOver() {
         let long = Self.day(of: now().addingTimeInterval(-4 * 86_400), in: Calendar(identifier: .gregorian))
         func isOver(_ leg: String) -> Bool { Self.parts(of: leg)[1] < long }
-        guard counted.contains(where: isOver) || stopped.values.contains(where: { isOver($0.leg) }) else { return }
+        guard counted.contains(where: isOver) || unknownAt.keys.contains(where: isOver) || stopped.values.contains(where: { isOver($0.leg) }) else { return }
+        unknownAt = unknownAt.filter { !isOver($0.key) }
         counted = counted.filter { !isOver($0) }
         stopped = stopped.filter { !isOver($0.value.leg) }
         save()
@@ -351,8 +357,19 @@ final class LiveStore: ObservableObject {
         return flights
             .filter { canFollow($0) && follows[$0.id] == nil && !isMonthUsed(for: $0) }
             .filter { wanted.contains($0.id) || isSubscribed && !declined.contains($0.id) }
-            .filter { wanted.contains($0.id) || now().timeIntervalSince(failedAt[$0.id] ?? .distantPast) > 6 * 3600 }
+            .filter { wanted.contains($0.id) || now().timeIntervalSince(failedAt[$0.id] ?? .distantPast) > 6 * 3600 && !isUnknown($0) }
             .sorted { $0.scheduledDeparture < $1.scheduledDeparture }
+    }
+
+    /// Whether the service said today that it doesn't know this flight. Not asked
+    /// before someone's own search or tap.
+    func isUnknown(_ flight: Flight) -> Bool {
+        now().timeIntervalSince(unknownAt[Self.leg(of: flight)] ?? .distantPast) < 86_400
+    }
+
+    func noteUnknown(_ flight: Flight) {
+        unknownAt[Self.leg(of: flight)] = now()
+        save()
     }
 
     private func followAll(_ flights: [Flight]) async {
@@ -361,7 +378,8 @@ final class LiveStore: ObservableObject {
             do { try await follow(flight) }
             // The next month may still have room.
             catch LiveError.monthLimit { continue }
-            catch LiveError.notFound, LiveError.outOfReach { failedAt[flight.id] = now() }
+            catch LiveError.notFound { noteUnknown(flight) }
+            catch LiveError.outOfReach { failedAt[flight.id] = now() }
             // Anything else would be the answer for the next one too.
             catch {
                 if (error as? LiveError) != .unavailable { wanted.remove(flight.id) }
@@ -458,6 +476,7 @@ final class LiveStore: ObservableObject {
         stops = []
         counted = []
         stopped = [:]
+        unknownAt = [:]
         unsure = [:]
         // `freeLeft` stays: Apple goes on counting the free flights of this
         // iPhone, and nobody should be promised them again.
@@ -608,6 +627,7 @@ final class LiveStore: ObservableObject {
         defaults.set(stops, forKey: Keys.stops)
         defaults.set(counted.sorted(), forKey: Keys.counted)
         defaults.set(try? JSONEncoder().encode(stopped), forKey: Keys.stopped)
+        defaults.set(unknownAt, forKey: Keys.unknown)
         defaults.set(freeLeft, forKey: Keys.freeLeft)
         defaults.set(flightsPerMonth, forKey: Keys.flightsPerMonth)
         defaults.set(usedInMonth, forKey: Keys.usedInMonth)

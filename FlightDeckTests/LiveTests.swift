@@ -18,6 +18,8 @@ final class LiveTests: XCTestCase {
         var isDown = false
         /// Set to make every request about flights fail this way.
         var refusal: (status: Int, code: String)?
+        /// What it says besides the code.
+        var details: [String: Any] = [:]
         var refusesPassOnce = false
         var freeLeft = 2
         var follows: [(id: String, flight: String)] = []
@@ -92,7 +94,7 @@ final class LiveTests: XCTestCase {
                 if !begins, !hasPaid { freeLeft += gone.count }
                 return try answer(204)
             }
-            if let refusal { return try answer(refusal.status, ["error": ["code": refusal.code]]) }
+            if let refusal { return try answer(refusal.status, ["error": details.merging(["code": refusal.code]) { $1 }]) }
             if url.path() == "/v1/follows" {
                 let leg = ["number", "day", "from", "to"].map { body[$0] as? String ?? "" }.joined(separator: " ")
                 if knowsLegs, let id = legs[leg], let place = follows.firstIndex(where: { $0.id == id }) {
@@ -466,6 +468,8 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(LiveError(status: 401, code: "no_pass"), .noPass)
         XCTAssertEqual(LiveError(status: 429, code: "network_limit"), .networkLimit)
         XCTAssertEqual(LiveError(status: 503, code: "guests_full"), .guestsFull)
+        XCTAssertEqual(LiveError(status: 429, code: "searches_used", limit: 30, again: "2027-02-01"), .searchesUsed(limit: 30, again: "2027-02-01"))
+        XCTAssertEqual(LiveError(status: 429, code: "searches_used"), .limit, "without a day, it can't say which")
     }
 
     // MARK: Free flights and the subscription
@@ -803,9 +807,16 @@ final class LiveTests: XCTestCase {
             answer = await outcome()
             let said = answer?.errorDescription ?? ""
             XCTAssertTrue(said.contains(words), "\(code): \(said)")
-            XCTAssertTrue(said.contains("enter the times from your ticket"), said)
+            XCTAssertTrue(said.contains(". Enter the times from your ticket"), said)
             XCTAssertEqual(answer?.isWorthAddingManually, true)
         }
+        // Whose limit it is, and when it ends.
+        server.refusal = (429, "searches_used")
+        server.details = ["limit": 30, "again": "2027-02-01"]
+        answer = await outcome()
+        let said = answer?.errorDescription ?? ""
+        for words in ["your subscription", "30 look-ups", "February 1", "Enter the times from your ticket"] { XCTAssertTrue(said.contains(words), said) }
+        server.details = [:]
         server.refusal = (404, "out_of_reach")
         answer = await outcome()
         XCTAssertEqual(answer, .notInTimetable, "it did answer")

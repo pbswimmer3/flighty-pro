@@ -24,7 +24,7 @@ struct LivePlanView: View {
                     row("airplane", "Up to \(live.flightsPerMonth) live flights a month", "Flights you add are followed without a tap, in the US and abroad. They count in the month they leave. Any beyond \(live.flightsPerMonth) stay in your list with their usual times and the aircraft's own signal.")
                     Text("Airlines and airports publish this data, and now and then it is late or wrong. The screens at the airport come first.")
                         .scaledFont(14).foregroundStyle(Theme.textSecondary)
-                    Text("There is also a monthly limit for everyone together. Once it is reached, no new flight can go live until it starts again, at most a month later, not even with a subscription. Flights that are live already go on. The others keep their usual times and the aircraft's own signal.")
+                    Text("There is also a monthly limit for everyone together. Once it is reached, no new flight can go live until it starts again, at most a month later, not even with a subscription. Flights that are live already go on. The others keep their usual times and the aircraft's own signal. Your own look-ups of flight numbers have a monthly limit too, with room for all \(live.flightsPerMonth) flights and some mistakes.")
                         .scaledFont(14).foregroundStyle(Theme.textSecondary)
 
                     state

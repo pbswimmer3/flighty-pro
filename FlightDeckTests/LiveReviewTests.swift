@@ -722,38 +722,108 @@ extension LiveTests {
         let flight = try flight()
         try await first.follow(flight)
         await first.stop(flight.id)
-        func noted() -> Int { defaults.data(forKey: "liveStopped").flatMap { try? JSONDecoder().decode([LiveFollow].self, from: $0) }?.count ?? 0 }
+        func noted() -> Int { defaults.data(forKey: "liveStopped").flatMap { try? JSONDecoder().decode([UUID: LiveFollow].self, from: $0) }?.count ?? 0 }
         XCTAssertEqual(noted(), 1)
+        XCTAssertEqual(defaults.stringArray(forKey: "liveCounted")?.count, 1)
         clock = flight.scheduledArrival + 86_400
         await live().refresh(flights: [])
         XCTAssertEqual(noted(), 1)
         clock = flight.scheduledArrival + 6 * 86_400
         await live().refresh(flights: [])
         XCTAssertEqual(noted(), 0)
+        XCTAssertEqual(defaults.stringArray(forKey: "liveCounted"), [])
     }
 
-    /// Weeks ahead nothing has begun, so the free flight comes back, and can be
-    /// used for another one.
+    /// Between two and three and a half days ahead the service has found the
+    /// flight, but nothing has begun. The free flight comes back, and can be used
+    /// for another one. Further ahead it is the same.
     func testAStoppedFlightThatNeverBeganGivesItsPlaceBack() async throws {
+        for (hours, state) in [(70.0, "live"), (300, "waiting")] {
+            defaults.removePersistentDomain(forName: suite)
+            server = FakeServer()
+            server.freeLeft = 1
+            server.begins = false
+            server.state = state
+            server.isLive = false
+            let flight = try flight(hoursAhead: hours)
+            server.flight = flight
+            let live = live()
+            try await live.follow(flight)
+            XCTAssertEqual(live.freeLeft, 0)
+            server.isDown = true
+            await live.stop(flight.id)
+            XCTAssertFalse(LiveCard.needsPlan(flight, live: live, plan: .none), "the service hasn't heard of the stop, so it still follows it")
+            server.isDown = false
+            await live.refresh(flights: [flight])
+            XCTAssertEqual(live.freeLeft, 1, state)
+            XCTAssertFalse(live.isCounted(flight), state)
+            XCTAssertTrue(LiveCard.price(of: flight, live: live, plan: .none).contains("last free"), state)
+            XCTAssertFalse(LiveCard.price(of: flight, live: live, plan: .active(until: .now, renews: true)).contains("doesn't use another"), state)
+            server.freeLeft = 0
+            await live.checkService()
+            XCTAssertTrue(LiveCard.needsPlan(flight, live: live, plan: .none), state)
+        }
+    }
+
+    /// A backup brings what the app remembers to another iPhone, or to the same
+    /// one after it was erased. The service knows neither of them by it.
+    func testABackupPromisesNothingAboutStoppedFlights() async throws {
+        let old = live()
+        let flight = try flight()
+        server.freeLeft = 1
+        server.knowsLegs = true
+        try await old.follow(flight)
+        await old.stop(flight.id)
+        XCTAssertTrue(old.isCounted(flight))
+        SharedKeychain.set(nil as String?, for: .livePass)   // never in a backup
+        server.counts = []
+        let new = live()
+        XCTAssertFalse(new.isCounted(flight))
+        XCTAssertTrue(LiveCard.needsPlan(flight, live: new, plan: .none))
+        // Nor once it has a pass of its own.
+        server.knowsLegs = false
+        do { try await new.follow(flight); XCTFail("followed") } catch { XCTAssertEqual(error as? LiveError, .trialUsed) }
+        XCTAssertTrue(new.isKnown)
+        XCTAssertFalse(new.isCounted(flight))
+        XCTAssertFalse(live().isCounted(flight))
+    }
+
+    /// The one that was to leave today now has tomorrow's date, like tomorrow's.
+    func testTomorrowsFlightIsNotTakenForTodaysThatMovedPastMidnight() async throws {
         let live = live()
-        server.freeLeft = 1
-        server.state = "waiting"
-        server.isLive = false
-        let flight = try flight(hoursAhead: 300)
-        try await live.follow(flight)
-        XCTAssertEqual(live.follows[flight.id]?.state, .waiting)
-        XCTAssertEqual(live.freeLeft, 0)
-        server.isDown = true
-        await live.stop(flight.id)
-        XCTAssertFalse(LiveCard.needsPlan(flight, live: live, plan: .none), "the service hasn't heard of the stop, so it still follows it")
-        server.isDown = false
-        server.freeLeft = 1
-        await live.refresh(flights: [flight])
-        XCTAssertEqual(live.freeLeft, 1)
-        XCTAssertTrue(LiveCard.price(of: flight, live: live, plan: .none).contains("last free"))
-        server.freeLeft = 0
-        await live.checkService()
-        XCTAssertTrue(LiveCard.needsPlan(flight, live: live, plan: .none))
+        let (_, store) = app(live)
+        server.knowsLegs = true
+        let today = try flight()
+        var tomorrow = today
+        tomorrow.id = UUID()
+        tomorrow.scheduledDeparture += 86_400; tomorrow.scheduledArrival += 86_400
+        server.flight = today
+        store.add(today)
+        try await live.follow(today)
+        server.flight.scheduledDeparture += 86_400 - 3600; server.flight.scheduledArrival += 86_400 - 3600
+        clock += 3600
+        await store.refresh(store.flights[0])
+        XCTAssertNotNil(live.follows[today.id]?.movedTo)
+
+        func askedFor() -> String? { server.asked.last { $0.path == "/v1/follows" }?.body["day"] as? String }
+        XCTAssertFalse(live.isCounted(tomorrow), "today's is followed")
+        await live.stop(today.id)
+        XCTAssertFalse(live.isCounted(tomorrow), "today's is stopped")
+        XCTAssertTrue(live.isCounted(store.flights[0]))
+        let late = server.flight
+        server.flight = tomorrow
+        try await live.follow(tomorrow)
+        XCTAssertEqual(askedFor(), day(of: tomorrow))
+        server.flight = late
+        try await live.follow(store.flights[0])
+        XCTAssertEqual(askedFor(), day(of: today), "still known by its first day")
+        XCTAssertEqual(server.follows.count, 2)
+        XCTAssertNotEqual(live.follows[today.id]?.id, live.follows[tomorrow.id]?.id)
+    }
+
+    private func day(of flight: Flight) -> String {
+        let day = flight.originCalendar.dateComponents([.year, .month, .day], from: flight.scheduledDeparture)
+        return String(format: "%04d-%02d-%02d", day.year!, day.month!, day.day!)
     }
 
     /// The service goes on calling it by the day it was followed for.

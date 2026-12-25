@@ -97,7 +97,8 @@ Run that build from Xcode on your own iPhone. Only this can prove what has never
 count of free flights and its push service, and the server on Cloudflare instead of on a Mac.
 
 **There are 3 flights to spend at FlightByte this month and 2 on this iPhone, so do it in this order.** It uses 2 of each, and one stays in
-reserve. The flights can be anyone's. You need alerts on and the Flight Dash widget on the Home Screen.
+reserve. The flights can be anyone's. You need alerts on and the Flight Dash widget on the Home Screen. Your network has 10 look-ups a day and
+the free plan 23 a month. That is plenty for this, but not for trying out many foreign flight numbers.
 
 | | Do this | What has to happen | FlightByte's 3 | Your 2 |
 |---|---|---|---|---|
@@ -186,10 +187,24 @@ node deploy.js paid on --plan pack
 
 This allows 100 flights a month for everyone together, so **a pack lasts about two months at full use**, and up to 12 with less.
 
-**Look-ups are shared out so that they last as long as the flights.** A pack has 8,000. The server uses at most 25 a month for each flight that is
-followed, and 190 a month for everyone's searches together. One internet address gets 30 a day without a subscription, whatever someone does
-to the app. If the month's searches are used up all the same, which takes a deliberate attack, it is as with a full month: followed flights
-go on, new ones wait for the next month or a larger plan. An empty pack refuses look-ups; it is never billed for more.
+**Look-ups are shared out so that they last as long as the flights.** A pack has 8,000. Each month they go to three places:
+
+| For | A pack | Hobby | Starter | Growth |
+|---|---|---|---|---|
+| Each flight that is followed. No search can use these up | 25 | 25 | 25 | 25 |
+| Searches of people without a subscription, all together | 126 | 933 | 9,333 | 18,666 |
+| Searches kept for subscribers, a third of all | 64 | 467 | 4,667 | 9,334 |
+
+- A search is for a flight number that isn't in the phone's own timetable, or for a flight someone starts to follow; the second kind counts as the
+  flight's own once it is followed. A number with several legs takes up to 4 look-ups, and counts as that many.
+- **One internet address gets 10 look-ups a day without a subscription,** whatever someone does to the app. A hotel or a mobile network can share one.
+  The app then says that it is the network, and that another one or tomorrow will do.
+- **When the 126 are used up,** which takes 13 days from one address or a few people with bad intent: free flights can't be started and searches find
+  only what the phone knows, until next month or a larger plan. Subscribers and all flights that are followed go on.
+- When the subscribers' part is gone too, the app says that live updates are full, and the subscription isn't sold.
+- An empty pack refuses look-ups; it is never billed for more. `node deploy.js check` shows all of these counts.
+- **To change them:** `lookups` and `FOR_SUBSCRIBERS` in `server/deploy.js`, then `paid on` again; a line `SEARCHES_PER_ADDRESS = "20"` under
+  `[vars]` in `server/wrangler.toml`, then `node deploy.js up`.
 
 **When everyone's month is used up**, nothing is charged and nothing breaks. Flights that are already live go on. New ones aren't followed live,
 **also not for people who have subscribed**: the app says that live updates are full for this month and goes on with the free data. Free flights
@@ -197,7 +212,8 @@ aren't used up by trying, and the subscription isn't for sale while it lasts. It
 buy a larger plan and switch to it. `node deploy.js check` shows how many of the month's flights are used; look when it has been a busy week.
 Ten subscribers who use all their 10 flights fill a month of 100. The subscription page says all this before anyone buys.
 
-**Keeping room for the people who pay.** The server doesn't keep any back for them, so it is up to the size of the plan:
+**Keeping room for the people who pay.** The server keeps a third of the searches for them, but none of the 100 flights, so those are up to the size
+of the plan:
 
 - **Rule of thumb:** 10 flights for each subscriber, and 2 for each person who joins that month. A pack's 100 a month is enough for 5 subscribers and
   25 new people.

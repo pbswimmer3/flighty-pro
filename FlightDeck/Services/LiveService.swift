@@ -47,8 +47,10 @@ enum LiveError: Error, Equatable {
     case monthLimit
     /// As many at one time as the service keeps for one person.
     case tooMany
-    /// Everyone together has.
-    case budgetUsed
+    /// The network this iPhone is on has: a hotel's Wi-Fi, for example.
+    case networkLimit
+    /// Everyone together has. `guestsFull`: everyone without a subscription.
+    case budgetUsed, guestsFull
     /// Down, slow, switched off, or no connection.
     case unavailable
 
@@ -64,9 +66,24 @@ enum LiveError: Error, Equatable {
         case (404, "not_found"): .notFound
         case (429, "month_limit"): .monthLimit
         case (429, "too_many"): .tooMany
+        case (429, "network_limit"): .networkLimit
         case (429, _): .limit
         case (503, "budget_used"): .budgetUsed
+        case (503, "guests_full"): .guestsFull
         default: .unavailable
+        }
+    }
+
+    static let tooManyFromHere = "Too many look-ups have come from this network today. Try again tomorrow, or on another network, such as cellular data instead of Wi-Fi."
+
+    /// For a search that met a limit, so that nobody tries again for nothing.
+    var whyNoSearch: String? {
+        switch self {
+        case .limit: "That's the most look-ups for one day. Try again tomorrow."
+        case .networkLimit: Self.tooManyFromHere
+        case .guestsFull: "The live service's free look-ups are used up for everyone right now."
+        case .budgetUsed: "The live service's look-ups are used up for everyone right now."
+        default: nil
         }
     }
 }
@@ -123,10 +140,14 @@ struct LiveClient {
                 state = try? answer.decode(LiveFollow.State.self, forKey: .state)
             }
         }
+        /// A flight as it was asked for.
+        struct Leg: Decodable { var number: String; var day: String; var from: String; var to: String }
         var service: String
         var free: Free
         var plan: Plan?
         var subscription: Subscription?
+        /// Flights that stay counted after they are stopped.
+        var counted: [Leg]?
         var follows: [Lenient<Follow>]
     }
 

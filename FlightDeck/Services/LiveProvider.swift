@@ -37,7 +37,10 @@ struct LiveSearchProvider: FlightDataProvider {
             catch LiveError.notFound { throw FlightDataError.notFound }
             catch LiveError.outOfReach { throw FlightDataError.notInTimetable }
             // What the phone said stands, but the service may still know it.
-            catch { throw FlightDataError.notLookedUp }
+            catch {
+                guard let limit = (error as? LiveError)?.whyNoSearch else { throw FlightDataError.notLookedUp }
+                throw FlightDataError.lookUpsUsed(limit)
+            }
         }
     }
 

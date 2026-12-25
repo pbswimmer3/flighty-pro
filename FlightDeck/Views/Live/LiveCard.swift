@@ -118,11 +118,13 @@ struct LiveCard: View {
         switch error {
         case .trialUsed: "Your free live flights are used."
         case .notFound, .outOfReach: "The live service doesn't know \(flight.displayNumber) on this day and route. Check them against your ticket."
-        case .limit: "That's the most live flights for today. Try again tomorrow."
+        case .limit: "That's the most live flights and look-ups for one day. Try again tomorrow."
+        case .networkLimit: LiveError.tooManyFromHere
         case .monthLimit: monthUsed(flight, limit: limit)
         case .tooMany: "\(LiveStore.mostFollows) flights are followed live already, the most at one time. When one has landed, this one can follow."
         case .noProof: "Apple couldn't confirm this iPhone just now, so live updates can't start. Try again in a while."
         case .budgetUsed: "Live updates are full for this month. Flight Dash goes on following the aircraft's own signal."
+        case .guestsFull: "Free live updates are full for everyone right now. A subscription still has room. Flight Dash goes on following the aircraft's own signal."
         case .noPass, .unavailable: "Live updates can't be started right now. Flight Dash goes on following the aircraft's own signal."
         }
     }
@@ -174,8 +176,8 @@ struct LiveCard: View {
     /// What stopping doesn't give back.
     private var afterStopping: String {
         switch live.follows[flight.id]?.kind {
-        case .free: " A free live flight that has begun stays used. You can follow this same flight again without using another."
-        case .paid where plans.plan.isActive: " A live flight that has begun still counts for \(Self.month(of: flight)). You can follow this same flight again without it counting twice."
+        case .free: " Live updates begin two days before departure. From then on the free live flight stays used, and you can follow this same flight again without using another. Before that, it comes back."
+        case .paid where plans.plan.isActive: " Live updates begin two days before departure. From then on this flight counts for \(Self.month(of: flight)), and you can follow it again without it counting twice. Before that, it gives its place back."
         default: ""
         }
     }

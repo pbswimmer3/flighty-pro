@@ -40,6 +40,9 @@ final class LiveTests: XCTestCase {
         /// It knows a flight someone followed before: the same follow if that one
         /// still runs, and never a second free flight.
         var knowsLegs = false
+        /// Whether live updates begin as soon as a flight is followed, or only
+        /// two days before it leaves. Until then a stop gives everything back.
+        var begins = true
         private var legs: [String: String] = [:], begun: Set<String> = [], made = 0
         var isLive = true
         var status = "Expected"
@@ -50,6 +53,8 @@ final class LiveTests: XCTestCase {
         var goesTo: String?
         var number = "BA 117"
         var room = "working"
+        /// What it says stays counted.
+        var counts: Set<String> = []
         /// How it calls a followed flight's state, and follows only it knows of.
         var state = "live"
         var strangers: [[String: Any]] = []
@@ -77,10 +82,14 @@ final class LiveTests: XCTestCase {
                 if let work = meanwhile { meanwhile = nil; await work() }
                 return try answer(200, ["service": room, "free": ["limit": 2, "left": freeLeft], "plan": ["flightsPerMonth": perMonth],
                                         "subscription": hasPaid ? ["active": true, "until": "2030-01-01T00:00:00Z", "months": months] : NSNull(),
+                                        "counted": counts.map { leg in Dictionary(uniqueKeysWithValues: zip(["number", "day", "from", "to"], leg.components(separatedBy: " "))) },
                                         "follows": follows.map { ["id": $0.id, "flight": $0.flight, "kind": "free", "state": state] } + strangers])
             }
             if request.httpMethod == "DELETE" {
-                follows.removeAll { url.path() == "/v1/me" || url.path().hasSuffix($0.id) }
+                let gone = follows.filter { url.path() == "/v1/me" || url.path().hasSuffix($0.id) }.map(\.id)
+                follows.removeAll { gone.contains($0.id) }
+                if url.path() == "/v1/me" { counts = [] }
+                if !begins, !hasPaid { freeLeft += gone.count }
                 return try answer(204)
             }
             if let refusal { return try answer(refusal.status, ["error": ["code": refusal.code]]) }
@@ -105,7 +114,7 @@ final class LiveTests: XCTestCase {
                 legs[leg] = id
                 follows.append((id, body["flight"] as? String ?? ""))
                 if !hasPaid, !(knowsLegs && begun.contains(leg)) { freeLeft -= 1 }
-                begun.insert(leg)
+                if begins { begun.insert(leg); counts.insert(leg) }
                 if losesAnswers { throw URLError(.timedOut) }
                 return try answer(200, ["id": id, "kind": hasPaid ? "paid" : "free", "state": state, "flight": state == "waiting" ? NSNull() as Any : wire()])
             }
@@ -455,6 +464,8 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(LiveError(status: 404, code: nil), .unavailable, "a web server's own 404 isn't about the flight")
         XCTAssertEqual(LiveError(status: 502, code: nil), .unavailable)
         XCTAssertEqual(LiveError(status: 401, code: "no_pass"), .noPass)
+        XCTAssertEqual(LiveError(status: 429, code: "network_limit"), .networkLimit)
+        XCTAssertEqual(LiveError(status: 503, code: "guests_full"), .guestsFull)
     }
 
     // MARK: Free flights and the subscription
@@ -781,10 +792,19 @@ final class LiveTests: XCTestCase {
         var answer = await outcome()
         XCTAssertEqual(answer, .notLookedUp)
         server.isDown = false
-        for refusal in [(429, "daily_limit"), (503, "budget_used"), (401, "no_proof")] {
+        for refusal in [(503, "source_down"), (401, "no_proof")] {
             server.refusal = (refusal.0, refusal.1)
             answer = await outcome()
             XCTAssertEqual(answer, .notLookedUp, refusal.1)
+        }
+        // Trying again in a while wouldn't help, so it says what would.
+        for (status, code, words) in [(429, "daily_limit", "tomorrow"), (429, "network_limit", "cellular data"), (503, "guests_full", "for everyone"), (503, "budget_used", "for everyone")] {
+            server.refusal = (status, code)
+            answer = await outcome()
+            let said = answer?.errorDescription ?? ""
+            XCTAssertTrue(said.contains(words), "\(code): \(said)")
+            XCTAssertTrue(said.contains("enter the times from your ticket"), said)
+            XCTAssertEqual(answer?.isWorthAddingManually, true)
         }
         server.refusal = (404, "out_of_reach")
         answer = await outcome()

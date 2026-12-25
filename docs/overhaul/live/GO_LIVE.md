@@ -199,11 +199,14 @@ This allows 100 flights a month for everyone together, so **a pack lasts about t
   flight's own once it is followed. A number with several legs takes up to 4 look-ups, and counts as that many.
 - **One internet address gets 10 look-ups a day without a subscription,** whatever someone does to the app. A hotel or a mobile network can share one.
   The app then says that it is the network, and that another one or tomorrow will do.
-- **When the 126 are used up,** which takes 13 days from one address or a few people with bad intent: free flights can't be started and searches find
+- **One subscription gets 30 look-ups a month** (`PER_SUBSCRIBER`). Ten flights take 10 to 20, so there is room for mistakes. At the limit the app
+  says that it is the subscription's own, and the day it gets more. So three subscribers together could use up the 64 of a pack, one can't.
+- **When the 126 are used up:** one address needs 13 days for that, but someone with bad intent only one day, because a home with IPv6 can have
+  hundreds of addresses that look like different homes. Then free flights can't be started and searches find
   only what the phone knows, until next month or a larger plan. Subscribers and all flights that are followed go on.
 - When the subscribers' part is gone too, the app says that live updates are full, and the subscription isn't sold.
 - An empty pack refuses look-ups; it is never billed for more. `node deploy.js check` shows all of these counts.
-- **To change them:** `lookups` and `FOR_SUBSCRIBERS` in `server/deploy.js`, then `paid on` again; a line `SEARCHES_PER_ADDRESS = "20"` under
+- **To change them:** `lookups`, `FOR_SUBSCRIBERS` and `PER_SUBSCRIBER` in `server/deploy.js`, then `paid on` again; a line `SEARCHES_PER_ADDRESS = "20"` under
   `[vars]` in `server/wrangler.toml`, then `node deploy.js up`.
 
 **When everyone's month is used up**, nothing is charged and nothing breaks. Flights that are already live go on. New ones aren't followed live,

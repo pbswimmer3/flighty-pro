@@ -33,7 +33,7 @@ const whole = (limit) => (Number.isSafeInteger(limit) && limit > 0 ? limit : 0);
 const adding = (db, who, period, kind, limit, perFlight = 0) => db.prepare(
   `INSERT INTO usage (who, period, kind, used, until) VALUES (?1, ?2, ?3, 1, ?4)
    ON CONFLICT (who, period, kind) DO UPDATE SET used = used + 1
-   WHERE used < ?5 + ?6 * COALESCE((SELECT f.used FROM usage f WHERE f.who = 'all' AND f.period = ?2 AND f.kind = 'follow'), 0)`)
+   WHERE used < ?5 + ?6 * MAX(1, COALESCE((SELECT f.used FROM usage f WHERE f.who = 'all' AND f.period = ?2 AND f.kind = 'follow'), 0))`)
   .bind(who, period.name, kind, period.until, whole(limit), whole(perFlight));
 
 /** Counts one more, unless that would go over. */
@@ -46,19 +46,49 @@ export const givingBack = (db, who, period, kind) =>
   db.prepare("UPDATE usage SET used = MAX(used - 1, 0) WHERE who = ? AND period = ? AND kind = ?").bind(who, period.name, kind);
 export const giveBack = (...all) => givingBack(...all).run();
 
-/** One person's daily limit, or a refusal that says when it is over. */
-export async function takeFromPerson(ctx, person, kind, limit, code = "daily_limit") {
-  const today = dayPeriod(ctx.now());
-  if (await take(ctx.db, person, today, kind, limit)) return;
-  throw new Refusal(429, code, { retryAfter: Math.ceil((today.until - ctx.now()) / 1000) });
+/**
+ * Takes one of each of these counts, or none and refuses.
+ * @param counts `{ who, period, kind, limit, perFlight, refusal }`
+ */
+async function takeAll(db, counts) {
+  const none = counts.find(({ limit }) => !whole(limit));
+  if (none) throw none.refusal;
+  const taken = await db.batch(counts.map(({ who, period, kind, limit, perFlight }) => adding(db, who, period, kind, limit, perFlight)));
+  const isTaken = (_, i) => taken[i].meta.changes > 0;
+  if (counts.every(isTaken)) return counts;
+  await giveBackAll(db, counts.filter(isTaken));
+  throw counts.find((...one) => !isTaken(...one)).refusal;
 }
 
-/** Before each lookup that is made for a person, and not for a flight that is followed. */
+/** What `takeAll` took, for something that wasn't done after all. */
+export async function giveBackAll(db, counts) {
+  if (counts.length) await db.batch(counts.map(({ who, period, kind }) => givingBack(db, who, period, kind)));
+}
+
+/** One person's or one network's day, and the refusal that says when it is over. */
+function daily(ctx, who, kind, limit, code = "daily_limit") {
+  const period = dayPeriod(ctx.now());
+  return { who, period, kind, limit, refusal: new Refusal(429, code, { retryAfter: Math.ceil((period.until - ctx.now()) / 1000) }) };
+}
+
+export const takeFromPerson = (ctx, person, kind, limit) => takeAll(ctx.db, [daily(ctx, person, kind, limit)]);
+
+/**
+ * Before each lookup that is made for a person, and not for a flight that is
+ * followed. Returns what was taken, because a lookup that isn't made is given
+ * back: someone else had just asked, or everyone's are used up.
+ */
 export async function chargeSearch(ctx, who) {
-  await takeFromPerson(ctx, who.key, "search", who.isBuyer ? ctx.cfg.searchesPerBuyer : ctx.cfg.searchesPerPerson);
+  if (who.isBuyer) {
+    const { isOn, plan, month } = await money(ctx);
+    if (!isOn) throw new Refusal(503, "paused");
+    const limit = plan.perSubscriber;
+    const refusal = new Refusal(429, "searches_used", { limit, again: new Date(month.until).toISOString().slice(0, 10) });
+    return takeAll(ctx.db, [{ who: who.key, period: month, kind: "search", limit, refusal }]);
+  }
   // Apple doesn't say which iPhone it is, so one can have any number of passes,
   // each with its own searches. A purchase can't be made up.
-  if (!who.isBuyer) await takeFromPerson(ctx, await home(ctx), "search", ctx.cfg.searchesPerAddress, "network_limit");
+  return takeAll(ctx.db, [daily(ctx, who.key, "search", ctx.cfg.searchesPerPerson), daily(ctx, await home(ctx), "search", ctx.cfg.searchesPerAddress, "network_limit")]);
 }
 
 /**
@@ -86,7 +116,7 @@ function readPlan(text) {
   let plan;
   try { plan = JSON.parse(text ?? "null"); } catch {}
   const { name = "none", startDay, ...rest } = plan ?? {};
-  const numbers = ["follows", "lookups", "perFlight", "guests", "perDay", "guestsPerDay"].map((key) => [key, whole(rest[key])]);
+  const numbers = ["follows", "lookups", "perFlight", "guests", "perSubscriber", "perDay", "guestsPerDay"].map((key) => [key, whole(rest[key])]);
   return { name: String(name), ...Object.fromEntries(numbers), startDay: whole(startDay) <= 31 ? whole(startDay) || 1 : 1 };
 }
 
@@ -123,25 +153,32 @@ export async function pause(ctx, name, forMS) {
  * Counts a lookup before it is made, in everybody's day and month.
  *
  * The month has searches, some of them only for people with a subscription, and
- * lookups for each flight followed, which no search can use up. A search that
- * led to a follow is one of that flight's, so it doesn't use up a search.
+ * lookups for each flight followed, which no search can use up. The first
+ * flight's are there from the start of the month: it may have been followed
+ * weeks ago, and needs a lookup before its follow is made and counted.
  * @param who on whose behalf, if it isn't for a flight that is followed
  */
 export async function takeLookup(ctx, who) {
   const { isOn, plan, month } = await money(ctx);
   if (!isOn) throw new Refusal(503, "paused");
-  const today = dayPeriod(ctx.now());
-  const limits = [["lookup", today, plan.perDay], ["lookup", month, plan.lookups, plan.perFlight]];
-  if (who) limits.push(["search", month, plan.lookups, 1]);
-  const everyones = limits.length;
-  if (who && !who.isBuyer) limits.push(["guest", today, plan.guestsPerDay], ["guest", month, plan.guests, 1]);
-  if (limits.some(([, , limit]) => limit <= 0)) throw new Refusal(503, "budget_used");
-  const taken = await ctx.db.batch(limits.map(([kind, period, ...most]) => adding(ctx.db, "all", period, kind, ...most)));
-  const isTaken = taken.map(({ meta }) => meta.changes > 0);
-  if (isTaken.every(Boolean)) return;
-  const back = limits.filter((_, i) => isTaken[i]);
-  if (back.length) await ctx.db.batch(back.map(([kind, period]) => givingBack(ctx.db, "all", period, kind)));
-  throw new Refusal(503, isTaken.slice(0, everyones).every(Boolean) ? "guests_full" : "budget_used");
+  const today = dayPeriod(ctx.now()), isGuest = who && !who.isBuyer;
+  const all = (code, kind, period, limit, perFlight) => ({ who: "all", period, kind, limit, perFlight, refusal: new Refusal(503, code) });
+  await takeAll(ctx.db, [
+    all("budget_used", "lookup", today, plan.perDay),
+    all("budget_used", "lookup", month, plan.lookups, plan.perFlight),
+    ...(who ? [all("budget_used", "search", month, plan.lookups)] : []),
+    ...(isGuest ? [all("guests_full", "guest", today, plan.guestsPerDay), all("guests_full", "guest", month, plan.guests)] : []),
+  ]);
+}
+
+/**
+ * After a search has led to a follow: its lookup is one of that flight's, not
+ * one of everyone's searches. Otherwise the ones kept for people with a
+ * subscription would run out before the month's flights do.
+ */
+export async function giveSearchBack(ctx, who) {
+  const { month } = await money(ctx), one = (kind, period) => ({ who: "all", period, kind });
+  await giveBackAll(ctx.db, [one("search", month), ...(who.isBuyer ? [] : [one("guest", month), one("guest", dayPeriod(ctx.now()))])]);
 }
 
 /** What everyone has used of a month, by kind. */
@@ -159,6 +196,6 @@ export async function serviceState(ctx, now) {
   const { isOn, isFull, plan, month } = now ?? await money(ctx);
   if (!isOn) return "paused";
   const all = await usedByAll(ctx, month);
-  const isUsed = all.follow >= plan.follows || all.search >= plan.lookups + all.follow || all.lookup >= plan.lookups + plan.perFlight * all.follow;
+  const isUsed = all.follow >= plan.follows || all.search >= plan.lookups || all.lookup >= plan.lookups + plan.perFlight * Math.max(1, all.follow);
   return isFull || isUsed ? "full" : "working";
 }

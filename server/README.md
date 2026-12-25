@@ -34,15 +34,16 @@ node deploy.js           what it can do: try, up, check, paid on, paid off
   replaced without an app update. FlightByte is the paid one. Norway's airports
   publish their boards for free, and those improve what FlightByte says.
 - **Limits** (`src/usage.js`, sizes in `src/config.js` and `deploy.js`):
-  lookups and follows per person per day; lookups per internet address per day,
-  without a subscription; live flights per subscription per month; lookups and
-  follows for everyone per day and month. A month's lookups are for searches,
-  and 25 more for each flight followed, which no search can use up. A third of
-  the searches is kept for people with a subscription. A search counts as many
-  as the lookups it takes, up to four for a number with several legs. Each is taken
-  before the call is made, in one database statement, so ten requests at once
-  can't pass a limit of nine. One is given back only after a clear refusal. No
-  answer means it may have happened, so it stays counted.
+  lookups per person and per internet address per day, without a subscription;
+  live flights and lookups per subscription per month; follows per person per
+  day; lookups and follows for everyone per day and month. A month's lookups are
+  for searches, and 25 more for each flight followed, which no search can use up.
+  A third of the searches is kept for people with a subscription. A search counts
+  as many as the lookups it takes, up to four for a number with several legs; one
+  that leads to a new follow is one of that flight's. Each is taken before the
+  call is made, in one database statement, so ten requests at once can't pass a
+  limit of nine. One is given back only if no call was made, or after a clear
+  refusal. No answer means it may have happened, so it stays counted.
 - **One flight, one payment** (`src/follows.js`): however many people follow a
   flight, the source is asked to follow it once, under a key of its own. If the
   answer gets lost, the source's list of follows is read. Only if it isn't there
@@ -69,10 +70,11 @@ node deploy.js           what it can do: try, up, check, paid on, paid off
   which one it is. Someone with a changed app could ask for pass after pass. One
   internet address gets 10 lookups a day without a subscription, whatever it
   asks with. With many addresses the searches of everyone without a subscription
-  could be used up for the month, or the counting of free flights kept busy. A
-  subscriber has 40 lookups a day, so a single one with bad intent could use up
-  what is kept for all of them in a few days. It can't cost more than the
-  limits.
+  could be used up for the month, or the counting of free flights kept busy. An
+  IPv6 address is counted by its /64 network, the smallest there is: mobile
+  networks give each phone one, next to strangers'. A home can have 256 of them
+  or more, so one such home is enough. None of this touches what is kept for
+  subscribers, and it can't cost more than the limits.
 - **What is kept**: a random number per copy of the app, the flights it
   follows, where to send alerts, and for a subscription the end of each payment.
   An internet address is only counted, under a keyed hash that is another one
@@ -94,6 +96,7 @@ question 0.2 ms.
 | 404 | `not_found`, `out_of_reach` | No such flight; too far ahead for anyone to know |
 | 429 | `daily_limit`, `too_many` | This person's limit for a day, with `Retry-After`; as many flights as one person may follow at a time |
 | 429 | `network_limit` | Everyone at this internet address together, for a day, without a subscription |
+| 429 | `searches_used` | The subscription's lookups for this month are used: `limit`, and `again`, the first day that has more |
 | 429 | `month_limit` | The subscription's flights for that month are used: `limit`, `month`, and `again`, the first day that has more |
 | 503 | `busy` | The same copy of the app is still following or stopping something, or many people are starting a free flight |
 | 503 | `guests_full` | Everyone without a subscription has used up their part of the month's or the day's searches |

@@ -6,7 +6,7 @@ import { alone } from "./lock.js";
 import { freeLeft, givingBackTaken, takeFree, takeFromMonth } from "./people.js";
 import { answer, destination, legID, origin } from "./snapshot.js";
 import { SourceError } from "./sources/index.js";
-import { dayPeriod, giveBack, givingBack, money, serviceState, take, takeFromPerson } from "./usage.js";
+import { dayPeriod, giveBack, giveSearchBack, givingBack, money, serviceState, take, takeFromPerson } from "./usage.js";
 
 const UUID = /^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i;
 const AIRPORT = /^[A-Z]{3}$/;
@@ -83,7 +83,7 @@ async function followLeg(ctx, who, body, { code, number, day, from, to, leg }) {
     if (!taken) await (who.isBuyer ? takeFromMonth(ctx, who, leg, day) : takeFree(ctx, who, leg, body.device));
     await ctx.db.prepare("INSERT INTO follows (id, install, who, leg, flight, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .bind(made.id, who.id, who.key, leg, body.flight, made.kind, ctx.now()).run();
-    await start(ctx, leg);
+    if (await start(ctx, leg)) await giveSearchBack(ctx, who);
   } catch (error) {
     // Nothing was delivered, so nothing is charged.
     await dropAll(ctx, [made]);
@@ -172,11 +172,13 @@ export async function start(ctx, leg) {
   await ctx.db.prepare("UPDATE flights SET upstream_state = 'asked', asks = ? WHERE leg = ? AND upstream_state IN ('starting', 'asked')").bind(row.asks + 1, leg).run();
   try {
     await become("on", await ctx.paid.follow(snapshot, hook)).run();
+    return true;
   } catch (error) {
     if (!(error instanceof SourceError)) throw error;
     if (!error.isRefusal) {
       ctx.log("follow_unsure", { source: ctx.paid.name, reason: error.reason, status: error.status });
-      return void await stayUnsure(row.asks + 1).run();
+      await stayUnsure(row.asks + 1).run();
+      return true;
     }
     // This one wasn't made, so its count goes back. An earlier one's stays.
     await ctx.db.batch([isAgain ? stayUnsure(row.asks) : become("none", null, later), givingBack(ctx.db, "all", allowed.month, "follow")]);

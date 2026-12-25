@@ -22,8 +22,8 @@ export async function check(ctx, request) {
     // Nothing on the real server may let the Simulator in.
     testDoors: [ctx.cfg.allowSimulator && "ALLOW_SIMULATOR", ctx.cfg.allowXcodePurchases && "ALLOW_XCODE_PURCHASES"].filter(Boolean),
     testPurchases: ctx.cfg.allowSandboxPurchases,
-    month: { from: now.month.name.slice(5), follows: [used.follow, now.plan.follows], lookups: [used.lookup, now.plan.lookups + now.plan.perFlight * used.follow],
-      searches: [used.search, now.plan.lookups + used.follow], guests: [used.guest, now.plan.guests + used.follow] },
+    month: { from: now.month.name.slice(5), follows: [used.follow, now.plan.follows], lookups: [used.lookup, now.plan.lookups + now.plan.perFlight * Math.max(1, used.follow)],
+      searches: [used.search, now.plan.lookups], guests: [used.guest, now.plan.guests] },
     flightsPerBuyer: ctx.cfg.flightsPerBuyer,
   };
 }

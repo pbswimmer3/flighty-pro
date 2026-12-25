@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { before } from "node:test";
-import { PLANS, guestsOf } from "../deploy.js";
+import { PER_SUBSCRIBER, PLANS, guestsOf } from "../deploy.js";
 import { pretendFlight } from "../local/pretend.js";
 import { DeviceCheckError } from "../src/apple/devicecheck.js";
 import { tick } from "../src/timer.js";
@@ -646,6 +646,8 @@ test("what stays after deleting everything is a few numbers, and for no longer t
   const kinds = async () => (await ask(w, "SELECT kind FROM usage WHERE who LIKE 'b %' ORDER BY kind")).map(({ kind }) => kind);
   assert.deepEqual(await kinds(), ["flight", "follow", "request", "search"]);
   for (w.now = Math.ceil(NOW / HOUR) * HOUR; w.now <= NOW + 3 * DAY; w.now += HOUR) await run(w);
+  assert.deepEqual(await kinds(), ["flight", "search"], "the month's");
+  for (; w.now <= Date.UTC(2027, 1, 3); w.now += HOUR) await run(w);
   assert.deepEqual(await kinds(), ["flight"]);
 });
 
@@ -665,7 +667,7 @@ test("a flight far ahead that is dropped before it begins gives its place back, 
 
 test("one purchase on thirty phones, all at once, buys ten flights", async () => {
   const flights = month(30);
-  const w = world({ flights, appleRoot: apple.root, env: { FOLLOWS_PER_PERSON: "100", SEARCHES_PER_BUYER: "100", LOOKUPS_PER_MONTH: "400", LOOKUPS_PER_DAY: "400" } });
+  const w = world({ flights, appleRoot: apple.root, env: { FOLLOWS_PER_PERSON: "100", LOOKUPS_PER_MONTH: "400", LOOKUPS_PER_DAY: "400" } });
   const purchase = await buy();
   const phones = await Promise.all(flights.map((_, i) => w.join(`stranger ${i}`, { purchase })));
   for (let round = 0; round < 4; round++) await Promise.all(phones.map((phone, i) => w.follow(phone, flights[i])));
@@ -695,7 +697,8 @@ test("one subscriber can't use up everyone's month", async () => {
 /** What `deploy.js paid on` allows for a plan. */
 const allowed = (name) => {
   const { follows, lookups, perFlight, perDay } = PLANS[name], { guests, guestsPerDay } = guestsOf(PLANS[name]);
-  return { FOLLOWS_PER_MONTH: follows, LOOKUPS_PER_MONTH: lookups, LOOKUPS_PER_FLIGHT: perFlight, LOOKUPS_PER_DAY: perDay, GUESTS_PER_MONTH: guests, GUESTS_PER_DAY: guestsPerDay };
+  return { FOLLOWS_PER_MONTH: follows, LOOKUPS_PER_MONTH: lookups, LOOKUPS_PER_FLIGHT: perFlight, LOOKUPS_PER_DAY: perDay, GUESTS_PER_MONTH: guests, GUESTS_PER_DAY: guestsPerDay,
+    LOOKUPS_PER_SUBSCRIBER: PER_SUBSCRIBER };
 };
 const packed = allowed("pack");
 const searching = (w, who, number, from) => w.call("GET", `/flights/number/ZZ${number}/2027-01-13`, { pass: who.pass, from });
@@ -785,14 +788,102 @@ test("strangers can't use up the searches kept for subscribers, nor the lookups 
   const early = await w.join("early");
   assert.equal((await w.follow(early, ba(200))).status, 200);
   for (let i = 0; i < 300; i++) await searching(w, await w.join(`phone ${i}`), i + 1);
-  // The follow's own search is one of that flight's.
-  assert.equal(await counted(w, "lookup"), guests + 1);
+  // The follow's own search is one of that flight's, and was given back.
+  assert.deepEqual([await counted(w, "guest"), await counted(w, "lookup")], [guests, guests + 1]);
   assert.deepEqual(says(await w.follow(await w.join("late"), ba(201))), [503, "guests_full"]);
   // It works for those who pay, so it may be sold.
   assert.equal(await service(w), "working");
   const buyer = await w.join("buyer", { purchase: await buy() });
   assert.equal((await w.follow(buyer, ba(201))).status, 200);
   assert.equal((await searching(w, buyer, 900)).body.error.code, "not_found");
+});
+
+test("one subscriber can't use up what is kept for all of them, and hears whose limit it is and when it ends", async () => {
+  const w = world({ flights: some(4), appleRoot: apple.root, env: packed });
+  const buyer = async (name, id) => w.join(name, { purchase: await buy({ originalTransactionId: id, transactionId: id }) });
+  let number = 1, last;
+  for (let i = 0; i < 200; i++) await searching(w, await w.join(`phone ${i}`), number++);
+  const greedy = await buyer("greedy", "1");
+  for (let day = 0; day < 3; day++, w.now += DAY) {
+    for (let i = 0; i < 40; i++) last = await w.call("GET", `/flights/number/ZZ${number++}/${new Date(w.now).toISOString().slice(0, 10)}`, { pass: greedy.pass });
+  }
+  w.now -= 3 * DAY;
+  assert.equal(await counted(w, "search"), guestsOf(PLANS.pack).guests + PER_SUBSCRIBER);
+  assert.deepEqual([last.status, last.body.error], [429, { code: "searches_used", limit: PER_SUBSCRIBER, again: "2027-02-01" }]);
+  // Another iPhone of the same subscription, and following instead of searching, are no way around it.
+  assert.deepEqual(says(await w.follow(await buyer("greedy's iPad", "1"), ba(201))), [429, "searches_used"]);
+  assert.equal(await service(w), "working");
+  assert.equal((await w.follow(await buyer("somebody else", "2"), ba(201))).status, 200);
+  w.now = Date.UTC(2027, 1, 1, 1);
+  const next = await w.call("GET", `/flights/number/ZZ${number}/2027-02-02`, { pass: (await buyer("greedy", "1")).pass });
+  assert.equal(next.body.error.code, "not_found");
+});
+
+test("a subscriber's lookups are enough for ten normal flights and the searches that go wrong", async () => {
+  // Ten flights over the month, each found by its number first. Every one of
+  // the numbers flies two legs, which takes two lookups.
+  const w = world({ appleRoot: apple.root, env: packed });
+  const purchase = await buy(), problems = [];
+  for (let i = 0; i < 10; i++) {
+    const who = await w.join("phone", { purchase });
+    const legs = [["LHR", "JFK", 20], ["JFK", "SFO", 23]].map(([from, to, hours]) => pretendFlight({ code: "BA", number: String(500 + i), from, to, departs: w.now + hours * HOUR, minutes: 120, at: w.now }));
+    w.source.flights = legs;
+    const found = await w.call("GET", `/flights/number/BA${500 + i}/${legs[0].date}`, { pass: who.pass });
+    const made = await w.follow(who, legs[0]);
+    if (found.status !== 200 || made.status !== 200) problems.push(`flight ${i + 1}: ${found.status} ${made.status} ${made.body?.error?.code}`);
+    // Five typing mistakes, and one flight nobody knows, which the app tries
+    // again each day until it leaves: 20, 5 and 4 lookups.
+    if (i % 2) await w.call("GET", `/flights/number/ZZ${100 + i}/${legs[0].date}`, { pass: who.pass });
+    if (i < 4) await w.follow(who, ba(999, { departs: NOW + 70 * HOUR }));
+    w.now += DAY;
+  }
+  assert.deepEqual(problems, []);
+  assert.equal((await ask(w, "SELECT used FROM usage WHERE who LIKE 'b %' AND kind = 'search' AND period LIKE 'from%'"))[0].used, 29);
+});
+
+test("a lookup that wasn't made counts for nobody", async () => {
+  const w = world({ flights: [ba()], appleRoot: apple.root, env: { ...packed, GUESTS_PER_MONTH: "1", LOOKUPS_PER_MONTH: "2" } });
+  const own = async () => (await ask(w, "SELECT COALESCE(SUM(used), 0) AS n FROM usage WHERE who != 'all' AND kind = 'search'"))[0].n;
+  await searching(w, await w.join("first"), 1);
+  assert.equal(await own(), 2, "the person's, and the network's");
+  assert.deepEqual(says(await searching(w, await w.join("second"), 2)), [503, "guests_full"]);
+  assert.equal(await own(), 2);
+  const buyer = await w.join("buyer", { purchase: await buy() });
+  // Ten at the same moment are one lookup.
+  await Promise.all(Array.from({ length: 10 }, () => w.look(buyer, ba(), false)));
+  assert.equal(await own(), 3);
+  assert.deepEqual(says(await searching(w, buyer, 4)), [503, "budget_used"]);
+  assert.equal(await own(), 3);
+});
+
+test("under constant attack, subscribers still get every flight of the month", async () => {
+  const flights = some(PLANS.pack.follows), purchases = await Promise.all(Array.from({ length: 10 }, (_, i) => buy({ originalTransactionId: `${i}`, transactionId: `${i}` })));
+  const w = world({ flights, appleRoot: apple.root, env: { ...packed, LOOKUPS_PER_DAY: "4000", GUESTS_PER_DAY: "4000" } });
+  let number = 1;
+  const attack = async (times) => { for (let i = 0; i < times; i++) await searching(w, await w.join(`phone ${number}`), number++); };
+  await attack(200);
+  const refused = [];
+  for (const [i, flight] of flights.entries()) {
+    const { status, body } = await w.follow(await w.join(`buyer ${i % 10}`, { purchase: purchases[i % 10] }), flight);
+    if (status !== 200) refused.push(`${i + 1}: ${body.error.code}`);
+    await attack(3);
+  }
+  assert.deepEqual(refused, []);
+  assert.equal(await counted(w, "guest"), guestsOf(PLANS.pack).guests);
+});
+
+test("once it is full, a flight followed weeks ago doesn't put the subscription on sale again", async () => {
+  const far = Array.from({ length: 5 }, (_, i) => ba(700 + i, { departs: NOW + (10 + i) * DAY }));
+  const w = world({ flights: far, appleRoot: apple.root, env: { ...packed, LOOKUPS_PER_MONTH: "6", GUESTS_PER_MONTH: "4", LOOKUPS_PER_SUBSCRIBER: "6" } });
+  for (const [i, flight] of far.entries()) assert.equal((await w.follow(await w.join(), flight, times(NOW + (10 + i) * DAY))).body.state, "waiting");
+  const buyer = await w.join("buyer", { purchase: await buy() });
+  for (let i = 0; i < 6; i++) await searching(w, buyer, i + 1);
+  assert.equal(await service(w), "full");
+  const seen = new Set();
+  for (; w.now < NOW + 15 * DAY; w.now += HOUR) { await run(w); seen.add(await service(w)); }
+  assert.equal(w.source.follows.size, 5);
+  // On 1 February a new month begins, and these days are all in January.
+  assert.deepEqual([...seen], ["full"]);
 });
 
 test("strangers can't use up a day of the others either", async () => {

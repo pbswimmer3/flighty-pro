@@ -44,6 +44,10 @@ export const PLANS = {
 // for everyone, so strangers can't leave those who pay with nothing.
 const FOR_SUBSCRIBERS = 1 / 3;
 
+// The most lookups one subscription gets for its searches in a month. Ten flights
+// take 10 to 20, as some numbers have two legs, so this leaves room for mistakes.
+export const PER_SUBSCRIBER = 30;
+
 /** What of a plan is for people without a subscription. */
 export const guestsOf = ({ lookups, perDay }) => {
   const share = (all) => Math.floor(all * (1 - FOR_SUBSCRIBERS));
@@ -249,7 +253,7 @@ export async function deploy(argv, { dir = fileURLToPath(new URL(".", import.met
     const startDay = day ? Number(day) : before?.name === name && before.startDay ? before.startDay : ["free", "pack"].includes(name) ? 1 : today.getDate();
     const { follows, lookups, perFlight, perDay } = PLANS[name];
     // It may have paused itself while there was nothing left.
-    writeSwitches({ paid: "on", plan: JSON.stringify({ name, follows, lookups, perFlight, perDay, ...guestsOf(PLANS[name]), startDay }) }, "; DELETE FROM switches WHERE name IN ('pause', 'full')");
+    writeSwitches({ paid: "on", plan: JSON.stringify({ name, follows, lookups, perFlight, perDay, ...guestsOf(PLANS[name]), perSubscriber: PER_SUBSCRIBER, startDay }) }, "; DELETE FROM switches WHERE name IN ('pause', 'full')");
     print(`Paid calls are ON, for ${PLANS[name].text}. Its month starts on day ${startDay}. To stop them: node deploy.js paid off`);
     return 0;
   }

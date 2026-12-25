@@ -4,7 +4,7 @@ import { alertsFor } from "./alerts.js";
 import { randomID } from "./bytes.js";
 import { changesBetween } from "./changes.js";
 import { arrival, departure, endsAt, goodFor, isAbout, isOver, under } from "./snapshot.js";
-import { chargeSearch, pause, takeLookup } from "./usage.js";
+import { chargeSearch, giveBackAll, pause, takeLookup } from "./usage.js";
 
 // The shared cache. Everyone asking about a leg gets the same copy, and only
 // one of them causes a lookup.
@@ -15,7 +15,7 @@ const parse = (row) => (row?.data ? JSON.parse(row.data) : null);
 export const legRow = (ctx, leg) => ctx.db.prepare("SELECT * FROM flights WHERE leg = ?").bind(leg).first();
 
 /** Refusals that say "not now" about a person or a budget, not about the flight. */
-const LIMITS = new Set(["daily_limit", "network_limit", "guests_full", "budget_used"]);
+const LIMITS = new Set(["daily_limit", "network_limit", "searches_used", "guests_full", "budget_used"]);
 
 /** Whether the source could have this day at all. Asking about others only costs. */
 export function isInReach(day, now) {
@@ -37,20 +37,21 @@ export async function search(ctx, asked, who) {
   const remembered = await recall(ctx, asked);
   if (remembered) return remembered;
 
-  if (who) await chargeSearch(ctx, who);
+  // Before the turn, so that a refusal keeps nobody waiting.
+  const charged = who ? await chargeSearch(ctx, who) : [];
   const id = searchID(asked);
   return turn(ctx, id, async () => {
     // Someone else may have asked since this looked.
     const answered = await recall(ctx, asked);
-    if (answered) return answered;
-    const found = await ask(ctx, asked, who);
+    if (answered) return giveBackAll(ctx.db, charged).then(() => answered);
+    const found = await ask(ctx, asked, who, charged);
     // One number, several legs: the others are named but not described. Each is
     // one more lookup. If that is one too many, what there is has to do for now.
     let isWhole = true;
     for (const from of asked.from ? [] : found.others.slice(0, 3)) {
       try {
-        if (who) await chargeSearch(ctx, who);
-        found.legs.push(...(await ask(ctx, { ...asked, from }, who)).legs);
+        const one = who ? await chargeSearch(ctx, who) : [];
+        found.legs.push(...(await ask(ctx, { ...asked, from }, who, one)).legs);
       } catch (error) {
         if (!LIMITS.has(error.code)) throw error;
         isWhole = false;
@@ -62,6 +63,7 @@ export async function search(ctx, asked, who) {
     await ctx.db.prepare("UPDATE searches SET legs = ?, good_until = ? WHERE id = ?").bind(JSON.stringify(found.legs.map((leg) => leg.leg)), goodUntil, id).run();
     return (await recall(ctx, asked)) ?? [];
   }, async () => {
+    await giveBackAll(ctx.db, charged);
     // What someone else was told a moment ago, or an older answer.
     const known = (await recall(ctx, asked)) ?? await describeKnown(ctx, asked);
     return known.length ? known : null;
@@ -135,9 +137,17 @@ export async function current(ctx, leg) {
 
 const staleAfter = (s, now) => (departure(s) - now > DAY ? 12 * HOUR : departure(s) - now > 3 * HOUR ? 3 * HOUR : 20 * MINUTE);
 
-/** One paid lookup, counted before it is made. */
-async function ask(ctx, asked, who) {
-  await takeLookup(ctx, who);
+/**
+ * One paid lookup, counted before it is made.
+ * @param charged what the person was charged for it
+ */
+async function ask(ctx, asked, who, charged = []) {
+  try {
+    await takeLookup(ctx, who);
+  } catch (error) {
+    await giveBackAll(ctx.db, charged);
+    throw error;
+  }
   try {
     return await ctx.paid.search(asked);
   } catch (error) {

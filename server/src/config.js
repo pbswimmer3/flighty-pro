@@ -17,7 +17,6 @@ export function config(env) {
     // One person, one day. Searches count as many as the lookups they take.
     requestsPerPerson: number(env.REQUESTS_PER_PERSON, 600),
     searchesPerPerson: number(env.SEARCHES_PER_PERSON, 10),
-    searchesPerBuyer: number(env.SEARCHES_PER_BUYER, 40),
     // Everyone at one internet address, together, without a subscription.
     searchesPerAddress: number(env.SEARCHES_PER_ADDRESS, 10),
     followsPerPerson: number(env.FOLLOWS_PER_PERSON, 20),

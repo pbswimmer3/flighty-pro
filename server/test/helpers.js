@@ -21,7 +21,7 @@ export const WEBHOOK_SECRET = "made-up webhook secret";
 export function world({ env = {}, flights = [], ...instead } = {}) {
   const w = { now: NOW, waiting: [], lines: [] };
   const { PAID_CALLS: paid = "on", FOLLOWS_PER_MONTH: follows = 50, LOOKUPS_PER_MONTH: lookups = 50, LOOKUPS_PER_DAY: perDay = 50, LOOKUPS_PER_FLIGHT: perFlight = 0,
-    GUESTS_PER_MONTH: guests = lookups, GUESTS_PER_DAY: guestsPerDay = perDay, BUDGET_DAY: startDay = 1,
+    GUESTS_PER_MONTH: guests = lookups, GUESTS_PER_DAY: guestsPerDay = perDay, LOOKUPS_PER_SUBSCRIBER: perSubscriber = lookups, BUDGET_DAY: startDay = 1,
     PUBLIC_URL: address = "https://made-up.example" } = env;
   w.source = pretendSource(flights, { now: () => w.now });
   w.device = pretendDeviceCheck();
@@ -33,7 +33,7 @@ export function world({ env = {}, flights = [], ...instead } = {}) {
     later: (work) => w.waiting.push(work), sleep: (ms) => new Promise((done) => setTimeout(done, ms / 25)), log: undefined,
     runs: [], ...instead,
   });
-  allow(w.ctx.db, { paid, address, plan: { name: "test", follows: Number(follows), lookups: Number(lookups), perDay: Number(perDay), perFlight: Number(perFlight), guests: Number(guests), guestsPerDay: Number(guestsPerDay), startDay: Number(startDay) } });
+  allow(w.ctx.db, { paid, address, plan: { name: "test", follows: Number(follows), lookups: Number(lookups), perDay: Number(perDay), perFlight: Number(perFlight), guests: Number(guests), guestsPerDay: Number(guestsPerDay), perSubscriber: Number(perSubscriber), startDay: Number(startDay) } });
   w.ctx.log = (event, fields) => w.lines.push([event, fields]);
   // Every request and every run of the timer, in every test, has to stay within
   // what Cloudflare may allow.

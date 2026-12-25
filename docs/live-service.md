@@ -32,7 +32,7 @@ month, separate from Plus. It exists only in the local StoreKit file.
 them could follow 10 a day, use up everybody's month in 10 days, and cost far more than they pay. A flight counts in the month
 it leaves, by the date on the ticket, once per subscription however many iPhones follow it. Its live updates begin two days before
 departure; one that is dropped before that gives its place back. A flight that was stopped can be followed again without counting twice,
-free ones too, and the app offers that when everything else is used up. The service says which ones those are (`counted` in `GET /v1/status`). Past the limit a flight stays in the list and
+free ones too, and the app offers that when everything else is used up. The service says which ones those are (`counted` in `GET /v1/status`). The app goes by the last answer it got, so its promise "doesn't use another one" can be out of date until the next one: after a refund while the iPhone was offline, or when another iPhone with the same subscription deletes its data. Past the limit a flight stays in the list and
 is tracked by the phone, as without a subscription, and the app says from which date there are more. Changing the number:
 [GO_LIVE.md](overhaul/live/GO_LIVE.md#the-monthly-limit).
 

@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-23 · Branch `overhaul/app-store` · Starting commit `e0e15fd`
+Updated: 2026-12-25 · Branch `overhaul/app-store` · Starting commit `e0e15fd`
 
 **Phase:** 7 of 7, Hand over. One pull request to `main` is open from this branch. Not merged: a merge uploads a
 TestFlight build, so steps 1 to 3 in HUMAN_ACTIONS.md come first.
@@ -19,10 +19,9 @@ paste and what only the owner can do.
 - The 14 main screens seen on a large and a small iPhone in light, dark and large text; faults fixed and the
   large-text ones seen again
 - Nine store cards in three sizes, share image and README pictures; store text within Apple's limits
-- 195 unit tests and 35 tests that use the app on screen: walk-throughs from a fresh install, full lists, imports,
-  buttons, maps and Apple's accessibility check. They include buying, restoring and refunding Plus against a local
-  test store. In the full run on the Mac on 24 December all passed but one: the test that imports a picture of a
-  boarding pass looked for a button by the wrong name, after the app had read the picture. Corrected since
+- 208 unit tests and 48 tests that use the app on screen: walk-throughs from a fresh install, full lists, imports,
+  buttons, links and alerts, closed airports, maps and Apple's accessibility check. They include buying, restoring and
+  refunding Plus against a local test store
 - Measured: the flight page idles at 1.2% CPU instead of 16.9%; the app is 11 MB larger; no launch-time answer
 
 **Can freeze, fixed here:** on 23 December build 10 stopped answering in My Flights, right after a flight was removed.
@@ -34,13 +33,18 @@ those rows but doesn't prove it. Past Flights is still lazy, because it can hold
 
 **Also in build 10, fixed here:** Paste Confirmation closed itself together with Add Flight; Wallet passes were greyed
 out in Open a File; a flight over the date line was shown on a map of Africa; most of the map on a flight's page took
-no taps; an airport's page said nothing for a long time on a dead connection. Details are in CHANGES.md.
+no taps; an airport's page said nothing for a long time on a dead connection; big airports were shown as closed that
+were open; one flight's page kept the last one's details when a link or alert opened another. Details are in CHANGES.md.
 
-**Seen once, not explained:** a tap on Add Flight right after a start did nothing, and so did one on Remove Flight.
-The app kept answering both times.
+**A tap can get lost, not fixed:** 1 of 30 taps on Remove Flight in a flight's menu did nothing, though the app got it.
+The menu stayed open and a second tap worked. The likely cause is the page being redrawn while the menu is open, which
+happens every half minute and when new data comes in. With the page redrawn ten times a second, for a test, the button
+couldn't be tapped for a moment in 3 of 20 tries; without that, in none of 23. Giving the menu a view of its own didn't
+help and was taken out again. A tap on Add Flight right after a start also did nothing once. That one worked 35 times
+out of 35 since, and isn't explained.
 
-**Follow-ups:** Refresh on a flight's page still asks for weather and FAA delays one after the other. VoiceOver reads
-some labels in the flight form twice ("Gate, Gate"). The scanner needs a camera, so its fix was only read in the code.
+**Follow-ups:** The scanner needs a camera, so its fix was only read in the code. The forecast still adds 35 minutes for a
+ground stop at the airport a flight leaves from, and 22 for a delay program there, though both hold flights on their way in.
 
 **Not built:** live flight data from a paid service. The owner has not chosen an option; docs/live-service.md
 holds the notes.

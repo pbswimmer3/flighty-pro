@@ -41,7 +41,7 @@ struct LiveSettingsSection: View {
             } header: {
                 Text("Live updates").foregroundStyle(Theme.textSecondary)
             } footer: {
-                Text("For live updates, the numbers and dates of flights you follow or look up go to Flight Dash's own service, with a random number for this copy of the app. Never your name, seat or notes. A flight is deleted there two days after it lands. Before you follow or look up a flight, nothing about you is sent.")
+                Text("For live updates, the numbers and dates of flights you follow or look up go to Flight Dash's own service, with a random number for this copy of the app. Never your name, seat or notes. A flight is deleted there two days after it lands; the automatic backup of our host keeps a copy for up to 30 days more. Before you follow or look up a flight, nothing about you is sent.")
                     .foregroundStyle(Theme.textSecondary)
             }
         }

@@ -34,11 +34,13 @@ Before that, nothing about you is sent. The page about the subscription asks our
 
 Your name, email address, seat, notes, location and the rest of your flights are never sent.
 
-Like any web service, ours sees your IP address while it answers. It is not written down by us. The service runs at Cloudflare, which handles the traffic for us.
+Like any web service, ours sees your IP address while it answers. The address itself is not written down by us. Without a subscription, look-ups are also counted for the internet connection they come from, so that nobody can use up everybody's share: under a scrambled form of the address that is a different one every day, not connected to you or your flights, and deleted within 3 days. The service runs at Cloudflare, which handles the traffic for us.
 
 Our service gets flight information from FlightByte and, for airports in Norway, from Avinor. They receive flight numbers and dates from our service, not from your iPhone, and nothing that tells them who asked.
 
-**To delete it:** Settings, Live updates, Delete My Live Data. It is gone from our service at once. If you subscribed, three things stay for the times given above, under the subscription's scrambled number: the payments' end dates, so that a refunded purchase can't be used again; how many live flights the subscription has used in a month; and its requests, look-ups and follows of the last days, as numbers. None of them says which flights they were or which iPhone it was. If you use the subscription on another iPhone too, delete it there as well. Deleting the app alone doesn't do this, but flights are still removed two days after they land.
+**To delete it:** Settings, Live updates, Delete My Live Data. Our service forgets it at once and doesn't use it again. If you subscribed, three things stay for the times given above, under the subscription's scrambled number: the payments' end dates, so that a refunded purchase can't be used again; how many live flights the subscription has used in a month; and its requests, look-ups and follows of the last days, as numbers. None of them says which flights they were or which iPhone it was. If you use the subscription on another iPhone too, delete it there as well. Deleting the app alone doesn't do this, but flights are still removed two days after they land.
+
+**One copy lasts a little longer.** Cloudflare keeps an automatic history of the database, so that it can be put back after a fault. We can't switch that off or delete single entries from it. Everything deleted above, by you or after its time, is therefore gone from Cloudflare's history up to 30 days later. We use that history only to repair the service, never to look anything up.
 
 ## Who else the app talks to
 

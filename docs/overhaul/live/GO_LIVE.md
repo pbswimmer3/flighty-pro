@@ -3,7 +3,8 @@
 Everything is built and has only run on a Mac. Nothing is online, bought, or set up in any account.
 
 **Can it start at $0? Yes, as a trial.** FlightByte's free plan follows 3 flights a month, and Cloudflare and the Apple keys cost
-nothing. That is enough for you, not for testers: everyone who installs the app has 2 free live flights.
+nothing. That is enough for you, and the trial in step 5 is written to fit. It isn't enough for testers: everyone who installs the app has
+2 free live flights.
 **The first paid step is one $20 pack from FlightByte**, 200 flights, good for 12 months, no subscription. It is needed before a
 build with live data goes to TestFlight testers or to App Review.
 
@@ -13,7 +14,7 @@ build with live data goes to TestFlight testers or to App Review.
 | 2. Push and a key at Apple | you | 10 min | $0 |
 | 3. Server online | you, 2 commands | 5 min, and a check 15 min later | $0 |
 | 4. FlightByte's safety cap, and paid calls on | you | 3 min | $0 |
-| 5. A real flight on your own iPhone | Claude makes the build | a travel day, anyone's | $0 |
+| 5. The trial: 2 real flights on your own iPhone | Claude makes the build | one or two days, anyone's flights | $0 |
 | 6. The subscription in App Store Connect | you | 15 min | $0; Apple keeps 15% of sales in the Small Business Program, else 30% in each subscriber's first year |
 | 7. The $20 pack | you | 3 min | **$20 once** |
 | 8. Privacy page, App Privacy, store text | texts are ready | 15 min | $0 |
@@ -65,7 +66,8 @@ Every line should say `ok`.
 ## 4. FlightByte (3 min)
 
 1. In its dashboard, on the Plan page, set the cap for extra flights to $0. The server has its own limits, but this one holds even if the server
-   is wrong.
+   is wrong. Only flights that are followed can ever cost more than the plan. Too many look-ups are refused, not billed (its
+   [documentation](https://flightbyte.dev/docs/authentication) and terms, read on 2026-12-25).
 2. Switch paid calls on:
 
    ```bash
@@ -80,7 +82,7 @@ Putting a new version online never switches them on. If the command itself can't
 Read FlightByte's terms once before you pay. They allow showing the data in a paid app and forbid passing it on as a feed. They don't
 say how long an answer may be kept; the server keeps a flight until two days after it lands.
 
-## 5. A real flight (a travel day)
+## 5. The trial (one or two days)
 
 Give Claude the address that step 3 printed. One command puts it into the app, together with the push setting and the privacy manifest:
 
@@ -91,41 +93,57 @@ python3 scripts/switch_live_on.py https://flightdash-live.YOUR-NAME.workers.dev
 Commit the three files it changes, on a branch and not on `main`: a push to `main` goes to all testers. Codemagic makes new signing files by
 itself; if it says a profile doesn't have push, delete the old App Store profile at Apple and build again.
 
-Run that build from Xcode on your own iPhone and follow one flight that leaves today. It has to show a gate, and an alert has to arrive with the
-app closed. Only this can prove what has never been tried for real:
+Run that build from Xcode on your own iPhone. Only this can prove what has never been tried for real: FlightByte's follows and messages, Apple's
+count of free flights and its push service, and the server on Cloudflare instead of on a Mac.
 
-- Following a flight at FlightByte, and its messages. Built from its documentation, tested with made-up messages.
-- Apple's count of free flights, and Apple's push service. The check in step 3 proves that both take the key.
-- The server on Cloudflare instead of on a Mac.
+**There are 3 flights to spend at FlightByte this month and 2 on this iPhone, so do it in this order.** It uses 2 of each, and one stays in
+reserve. The flights can be anyone's. You need alerts on and the Flight Dash widget on the Home Screen.
 
-### With the app closed, on a real iPhone
+| | Do this | What has to happen | FlightByte's 3 | Your 2 |
+|---|---|---|---|---|
+| **A** | **The off switch.** Add flight 1: it leaves in 5 to 10 hours from a busy airport, and the airport's site shows **no gate yet**. Run `node deploy.js paid off`, then tap Follow Live | "Live updates can't be started right now" | 0 | 0 |
+| **B** | **The first follow.** Run `node deploy.js paid on --plan free` and tap Follow Live again | "On." A few minutes later FlightByte's Plan page shows 1 flight used | 1 | 1 |
+| **C** | **With the app closed**, see below | The alert comes, and the widget has the new gate | 1 | 1 |
+| **D** | **The second follow.** Take flight 2, chosen like flight 1. If nothing changed on flight 1, do C again with this one | "On." The Plan page shows 2 | 2 | 2 |
+| **E** | **Stop and go on.** On flight 2: Stop Live Updates, then Follow Live | It can be followed again, "it doesn't use another one", and the Plan page still shows 2 | 2, at worst 3 | 2 |
+| **F** | **Free ones stay used.** When C has worked: delete the app, install it again, add any flight that leaves tomorrow and tap Follow Live. A new install doesn't know yet that they are used | "Your free live flights are used", and then the subscription instead of Follow Live | 2, at worst 3 | 2 |
+| **G** | **Never charged twice.** Claude sends the request for flight 2 once more, with the same key | The Plan page still shows 2 | 2, at worst 3 | 2 |
 
-A Mac's Simulator can't prove this part. You need the Flight Dash widget on the Home Screen, alerts on, and a flight followed live whose
-gate or time is still likely to change, so a few hours before it leaves. Any flight of the day from a busy airport will do.
+If one of E to G counts a flight too many, stop there and tell Claude.
+
+**Before F, export your flights** (Logbook → the menu at the top → Export CSV) and import the file afterwards: deleting the app deletes them,
+with its settings. If you have an iPhone with nothing in Flight Dash that you want to keep, do the whole trial on that one.
+
+### C. With the app closed, on a real iPhone
+
+A Mac's Simulator can't prove this part. A gate nearly always comes, so a flight that has none yet nearly always brings an alert.
 
 1. Restart the iPhone, unlock it once, and don't open Flight Dash. Now the app is really closed. (Don't swipe it away in the app switcher:
    iOS never starts an app again that was swiped away.)
-2. Wait for an alert about a new gate or a new time. **Don't tap it.** Look at the widget a minute later: it has to show the new gate or time.
+2. Wait for an alert about a gate or a new time. **Don't tap it.** Look at the widget a minute later: it has to show the new gate or time.
    That proves that iOS started the app and that the app asked the server.
 3. Still without opening it, switch on Airplane Mode, then open Flight Dash. The flight's page has to show the new gate or time already. The
    planned alerts, such as "should be boarding", are written anew in the same moment as the widget, so one for a cancelled flight goes too.
 4. If a time moved: "should be boarding" has to come for the new time, and not for the old one.
-5. If the alert comes but the widget stays old, tell Claude. Until it is mended, a cancelled flight could still say "should be boarding".
 
-If nothing changes that day, follow two or three other flights. A cancelled one is the best test there is.
+### If something isn't as hoped
 
-### To confirm on the first day
+| | Then |
+|---|---|
+| A: the flight starts anyway | Switch paid calls off in Cloudflare's dashboard, as in step 4, and tell Claude |
+| B or D: no gate, although the airport shows one | Tell Claude. The follow or FlightByte's messages were built from its documentation and tested with made-up messages |
+| C: the alert comes but the widget stays old | Tell Claude. Until it is mended, a cancelled flight could still say "should be boarding" |
+| E or G: the Plan page counts one more | Tell Claude before step 7. The server looks a flight up in FlightByte's list before it asks again, so for G this could only happen when that list is wrong |
+| F: it offers Follow Live | Don't let testers in. Each new install could cost 20 cents |
 
-Do these on FlightByte's free plan with the cap for extra flights at $0. Then the worst that can happen is that one of the month's 3 flights is
-used up. All of it together takes two flights.
+### What has to wait
 
-| What nobody knows yet | How to find out safely | If it's not as hoped |
-|---|---|---|
-| Is a repeated request charged twice? FlightByte's documentation says the same key returns the same follow, but not what that costs | After the flight above, look at the number of flights used on its Plan page. Let Claude send the same request once more with the same key, and look again. It has to say 1 both times | Tell Claude before step 7. The server already looks a flight up in FlightByte's list before it asks again, so this could only happen when that list is wrong |
-| Does a pack renew by itself? The price page calls it a one-time payment | Before you buy: the payment page must not mention a next payment. Afterwards: its billing page must not show one | Cancel there. The server never buys anything |
-| Are the prices still the ones below? | Compare the price page with the last paragraph of this page, on the day you buy | A plan with fewer flights: lower its numbers under `PLANS` in `server/deploy.js`, then `paid on` again |
-| Does the off switch work out there? | `node deploy.js paid off`, then try to follow a flight: the app has to say that it can't be started right now. Then `paid on --plan free` | Switch it off in Cloudflare's dashboard, as in step 4, and tell Claude |
-| Do free flights stay used after the app is deleted? | Follow two flights, delete the app, install it again, try a third. The app has to offer the subscription | Don't let testers in. Each new install could cost 20 cents |
+FlightByte's third flight can't be followed from this iPhone, because its two free ones are used. On another iPhone it can, if G left it over.
+These need that, or next month's 3 flights and the subscription from step 6 (free in a TestFlight build), or the pack:
+
+- C once more, if neither flight changed at all.
+- A flight that is really cancelled. It is the best test there is, but nobody can plan one.
+- Apple's messages about renewals and refunds, which come only after step 6.
 
 ## 6. The subscription (15 min)
 
@@ -152,6 +170,14 @@ Purchases in TestFlight are free for testers but follow real flights. They count
 
 ## 7. The pack (3 min)
 
+Look at three things first. Nobody knows them from the outside:
+
+| Check | If it's not as hoped |
+|---|---|
+| Steps B to G of the trial are done, and nothing was counted twice | Wait |
+| The payment page mentions no next payment. The price page calls a pack a one-time payment. Afterwards, the billing page must not show a next one either | Cancel there. The server never buys anything |
+| The price page still says what the last paragraph of this page says, also that a pack includes 40 look-ups for each flight | With fewer flights or look-ups, Claude lowers the numbers under `PLANS` in `server/deploy.js` before `paid on` |
+
 Buy the $20 pack on FlightByte's Plan page, then:
 
 ```bash
@@ -159,6 +185,11 @@ node deploy.js paid on --plan pack
 ```
 
 This allows 100 flights a month for everyone together, so **a pack lasts about two months at full use**, and up to 12 with less.
+
+**Look-ups are shared out so that they last as long as the flights.** A pack has 8,000. The server uses at most 25 a month for each flight that is
+followed, and 190 a month for everyone's searches together. One internet address gets 30 a day without a subscription, whatever someone does
+to the app. If the month's searches are used up all the same, which takes a deliberate attack, it is as with a full month: followed flights
+go on, new ones wait for the next month or a larger plan. An empty pack refuses look-ups; it is never billed for more.
 
 **When everyone's month is used up**, nothing is charged and nothing breaks. Flights that are already live go on. New ones aren't followed live,
 **also not for people who have subscribed**: the app says that live updates are full for this month and goes on with the free data. Free flights
@@ -216,19 +247,31 @@ same month, which is the most it can be; 5 in 100 subscribe; a subscriber takes 
   1,900 to 2,100. Without that, the last 200 flights wait for the next month.
 - If every subscriber used all 10 flights every month: $0.50 a month with 10 people, $5 with 100, $19 with 1,000. Still less than they bring in.
 - Cloudflare stays at $0. Its free plan takes 100,000 requests and 100,000 database writes a day; 1,000 people make a few thousand. If it is ever
-  too small, the paid plan is $5 a month.
+  too small, the paid plan is $5 a month, and then a flood can cost money: see below.
+- What is deleted from the server stays in Cloudflare's own history of the database for 7 days on the free plan, 30 on the paid one. It can't be
+  switched off. The privacy draft says so.
 
 ### If someone floods the server
 
-Two addresses answer anyone, without a pass: `/v1/health` and `/v1/service`. They give nothing away and never ask FlightByte, so a flood
-**can't cost money**. But every request counts towards the 100,000 a day, also one that is refused, so a limit inside the server wouldn't help:
-Cloudflare counts it before the server sees it. At one request a second for a day it is nearly used up.
+Two addresses answer anyone, without a pass: `/v1/health` and `/v1/service`. They give nothing away and never ask FlightByte, so a flood never
+costs anything there. But every request counts at Cloudflare, also one that is refused, so a limit inside the server wouldn't help:
+Cloudflare counts it before the server sees it.
+
+**On the free plan it can't cost money.** There are 100,000 requests a day; one request a second for a day nearly uses them up.
 
 - **What happens then:** until midnight UTC (4 or 5 in the afternoon in California) Cloudflare turns everyone away, FlightByte's messages too. The app
   says that the live service can't be reached and goes on with the free data. No live alerts come. Follows and subscriptions stay as they are.
 - **How you notice:** `node deploy.js check` fails, and Workers & Pages → `flightdash-live` shows the number of requests.
-- **What to do:** the $5 plan has 10 million requests a month and works at once. If it goes on, put the server on a domain of its own at Cloudflare:
-  there, one free rule can turn away an address that asks too often. The workers.dev address has to be switched off then. Not needed to begin with.
+
+**On the $5 plan it can cost money.** It works at once and includes 10 million requests a month. After that Cloudflare charges $0.30 for each
+further million, and $0.02 for each million milliseconds of computing beyond the 30 million included
+([prices](https://developers.cloudflare.com/workers/platform/pricing/), read on 2026-12-25). 100 requests a second for a whole month would be
+about 260 million: some $75, and a few dollars more for computing.
+
+- **On the day you take that plan,** set a Workers spending limit in Cloudflare's dashboard, such as $5. When it is reached, Cloudflare stops
+  the server, and every other Worker in the account, and the app goes on with the free data. The limit doesn't include the $5 for the plan.
+- If it goes on, put the server on a domain of its own at Cloudflare: there, one free rule can turn away an address that asks too often. The
+  workers.dev address has to be switched off then. Not needed to begin with.
 
 ### The monthly limit
 
@@ -243,5 +286,5 @@ says from which date there are more.
   `node --test test/texts.test.js` in `server`, change every place it names, then `node deploy.js up`. The app shows the server's number
   within one opening, without an update. After people have bought it, only raise it: they paid for 10.
 
-Prices read on 2026-12-23. Free: 3 flights a month. Packs: 200 flights $20, 600 for $55, 2,000 for $180, good for 12 months. Hobby $9 with 100
-flights, Starter $19 with 1,000, Growth $49 with 2,000; extra flights 8, 5 and 3 cents.
+Prices read on 2026-12-23. Free: 3 flights and 120 look-ups a month. Packs: 200 flights $20, 600 for $55, 2,000 for $180, with 40 look-ups for
+each flight, good for 12 months. Hobby $9 with 100 flights, Starter $19 with 1,000, Growth $49 with 2,000; extra flights 8, 5 and 3 cents.

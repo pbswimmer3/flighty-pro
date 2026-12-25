@@ -31,7 +31,8 @@ month, separate from Plus. It exists only in the local StoreKit file.
 **Why 10 a month.** Every new flight costs up to 10 cents, and all subscribers share what the server may spend. Without a limit, one of
 them could follow 10 a day, use up everybody's month in 10 days, and cost far more than they pay. A flight counts in the month
 it leaves, by the date on the ticket, once per subscription however many iPhones follow it. Its live updates begin two days before
-departure; one that is dropped before that gives its place back. Past the limit a flight stays in the list and
+departure; one that is dropped before that gives its place back. A flight that was stopped can be followed again without counting twice,
+free ones too, and the app offers that when everything else is used up. Past the limit a flight stays in the list and
 is tracked by the phone, as without a subscription, and the app says from which date there are more. Changing the number:
 [GO_LIVE.md](overhaul/live/GO_LIVE.md#the-monthly-limit).
 
@@ -92,7 +93,8 @@ something, because going by the old ones is how someone misses a flight:
 
 - **A new departure time.** Before departure, an answer without one means that the old delay is over.
 - **Terminals, gates and the belt.** The app remembers what the service said about them (`Flight.heard`), so the service can take it back by leaving it
-  out. A gate also goes when its terminal changes. What the person typed or had on a ticket stays until the service names something else, and
+  out. A gate also goes when its terminal changes, one that was typed too, even if no terminal was named in between
+  (`Flight.gateTerminal`). What the person typed or had on a ticket otherwise stays until the service names something else, and
   can be corrected while the flight is followed. Once a flight has left, the gate it left from stays, for the logbook.
 
 A state or kind of follow that an older app doesn't know is skipped. An error without an `error.code` isn't from the service but from something

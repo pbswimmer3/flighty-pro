@@ -59,6 +59,8 @@ server address has them. What it writes:
 | What the server stores | `server/migrations/0001_live.sql`, fourteen small tables, each with a comment |
 | When it is deleted | `forget` in `server/src/timer.js`; "Delete My Live Data" is `forgetPerson` in `server/src/app.js` |
 | No flight number in a log next to a person | `server/src/log.js` can only write a fixed list of fields; tested in `server/test/server.test.js` |
+| Internet addresses aren't kept, only counted for a day under a keyed hash that changes daily, so they aren't an identifier | `home` in `server/src/follows.js`; tested in `server/test/review.test.js` |
+| Deleted data stays in Cloudflare's history of the database (Time Travel) for 7 days on its free plan, 30 on the paid one, and can't be taken out | [its documentation](https://developers.cloudflare.com/d1/reference/time-travel/), read on 2026-12-25 |
 | Cloudflare's own request logs are off | `[observability]` in `server/wrangler.toml` |
 | Nothing is sent before someone follows a flight live, or searches a number the phone doesn't know | `testNothingIsSentBeforeSomeoneWantsIt`, `testSearchAsksTheServiceOnlyWhenThePhoneDoesNotKnow` in `FlightDeckTests/LiveTests.swift` |
 | The subscription page and flights with another week's times don't change that | `testTheSubscriptionPageSaysNothingAboutAnyone`, `testTimesFromAnotherWeekAreLookedUpOnlyForThoseWhoFollowedLive` in `FlightDeckTests/LiveReviewTests.swift` |

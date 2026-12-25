@@ -37,10 +37,10 @@ node deploy.js           what it can do: try, up, check, paid on, paid off
   per person per day; lookups per internet address per day, without a
   subscription; live flights per subscription per month; lookups and follows for
   everyone per month. A pack's lookups grow with the flights followed, so that
-  strangers' searches can't use up the ones it has for them. Each is taken before the call is made, in one
-  database statement, so ten requests at once can't pass a limit of nine. One
-  is given back only after a clear refusal. No answer means it may have
-  happened, so it stays counted.
+  strangers' searches can't use up the ones it has for them. Each is taken
+  before the call is made, in one database statement, so ten requests at once
+  can't pass a limit of nine. One is given back only after a clear refusal. No
+  answer means it may have happened, so it stays counted.
 - **One flight, one payment** (`src/follows.js`): however many people follow a
   flight, the source is asked to follow it once, under a key of its own. If the
   answer gets lost, the source's list of follows is read. Only if it isn't there

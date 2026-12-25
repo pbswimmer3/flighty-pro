@@ -32,7 +32,7 @@ const WRANGLER = "wrangler@4.177.0";
 // everyone's searches get a small number a month, and each flight followed adds
 // its own. test/deploy.test.js does the sum.
 export const PLANS = {
-  free: { follows: 3, lookups: 110, perDay: 20, text: "FlightByte's free plan: 3 flights a month" },
+  free: { follows: 3, lookups: 110, perDay: 60, text: "FlightByte's free plan: 3 flights a month" },
   pack: { follows: 100, lookups: 190, perFlight: 25, perDay: 400, text: "a $20 pack: 200 flights, good for 12 months" },
   hobby: { follows: 95, lookups: 3_800, perDay: 400, text: "Hobby, $9 a month: 100 flights" },
   starter: { follows: 950, lookups: 38_000, perDay: 3_000, text: "Starter, $19 a month: 1,000 flights" },

@@ -57,6 +57,22 @@ Not pressed by any test: the privacy and help links, your own data key, starting
 activity, the two buttons on the alerts card, Restore Purchase on its page, and Show All. The scanner needs a camera.
 In the simulator the picture test uses Apple's oldest barcode reader, because the newer ones don't start there.
 
+## Live updates, built and switched off
+
+Gates, delays, cancellations and belts through a small server of our own, with alerts while the app is closed: two flights free, then
+$19.99 a year. No build has the server's address, so none of it shows and nothing is sent. [GO_LIVE.md](live/GO_LIVE.md) is what it takes
+to switch it on.
+
+Four things are different without it too. All of them are improvements, so they stay:
+
+- **Edit on flights that your own AeroDataBox key fills in.** Before, these had no Edit. Now the terminal, gate and seat can be typed as long
+  as AeroDataBox names none, and stay until it does. The form says why the route and times can't be changed there. A gate goes when the flight
+  moves to another terminal, and when AeroDataBox takes it back.
+- **Times carried over from another week** say who will replace them. Without a key they promised that the real schedule would come by itself, and
+  nothing would have brought it. Now they say to check them against the ticket.
+- **Undo after removing a flight** starts its few seconds again when the app was left and opened again. Before, they ran out while nobody could see it.
+- **A new terminal is an alert of its own** for people with their own key: "Now leaving JFK from Terminal 4, not Terminal 8". Before, only a new gate was.
+
 ## Tests
 
 There were none before. Now 195 unit tests and 35 tests that use the app on screen, run on GitHub's machines on an

@@ -764,3 +764,22 @@ test("ten people opening the app at the same moment cost one lookup, however lon
   assert.deepEqual((await Promise.all(people.map((who) => w.look(who, ba())))).map(({ status }) => status), Array(10).fill(200));
   assert.equal(w.source.lookups - before, 1);
 });
+
+// GO_LIVE.md's trial: the free plan, one iPhone, two flights of the same day, one after the other, and somebody who keeps looking.
+test("the free plan's lookups are enough for the owner's trial, also when no message comes", async () => {
+  const flights = [pretendFlight({ departs: NOW + 8 * HOUR, at: NOW }), pretendFlight({ number: "175", departs: NOW + 14 * HOUR, at: NOW })];
+  const w = world({ flights, env: { FOLLOWS_PER_MONTH: PLANS.free.follows, LOOKUPS_PER_MONTH: PLANS.free.lookups, LOOKUPS_PER_DAY: PLANS.free.perDay } });
+  const owner = await w.join("the owner's iPhone"), refused = [];
+  assert.equal((await w.follow(owner, flights[0])).status, 200);
+  for (let quarter = 1; quarter <= 4 * 24; quarter++) {
+    w.now += 15 * MIN;
+    if (quarter === 4 * 9) assert.equal((await w.follow(owner, flights[1])).status, 200, "the second flight");
+    await run(w);
+    for (const flight of quarter < 4 * 9 ? flights.slice(0, 1) : flights) {
+      const { status } = await w.look(owner, flight);
+      if (status !== 200) refused.push(`${flight.flightNumber} after ${quarter / 4} hours: ${status}`);
+    }
+  }
+  assert.deepEqual(refused, []);
+  assert.ok(await counted(w, "lookup") <= PLANS.free.lookups / 2, `${await counted(w, "lookup")} lookups`);
+});

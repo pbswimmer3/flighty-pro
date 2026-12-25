@@ -26,7 +26,7 @@ Flight Dash Plus (com.personal.flightdeck.plus): non-consumable, unchanged. Sett
 
 DATA AND PRIVACY
 The iPhone asks public services directly: nasstatus.faa.gov (airport status), aviationweather.gov (an airport code), api.adsb.lol (a callsign or map area) and vrs-standing-data.adsb.lol (a callsign). People who saved their own AeroDataBox key in an earlier TestFlight version can still use it.
-Only for live updates, and for flight numbers not in the built-in timetable, the app talks to our service. It gets the flight number, date and airports, a random number for this copy of the app, the push address and the subscription's receipt. No name, email, location, seat or notes. Flights are deleted there two days after landing, or at once with Settings > Live updates > Delete My Live Data. Apple's DeviceCheck counts the two free flights. No analytics, ads, tracking or third-party SDK. The app does not ask for location.
+Only for live updates, and for flight numbers not in the built-in timetable, the app talks to our service. It gets the flight number, date and airports, a random number for this copy of the app, the push address and the subscription's receipt. No name, email, location, seat or notes. Flights are deleted there two days after landing, or at once with Settings > Live updates > Delete My Live Data; the host's automatic database backup keeps a copy for up to 30 days more. Apple's DeviceCheck counts the two free flights. No analytics, ads, tracking or third-party SDK. The app does not ask for location.
 
 BACKGROUND
 Timed alerts are local. Changes to flights followed live arrive as push; the remote-notification mode lets them also refresh the widget and Live Activity. Background App Refresh updates other flights near departure.
@@ -37,7 +37,7 @@ Aircraft positions are estimates. The app says it is not an air-traffic-control 
 Sources are credited in Settings > Acknowledgements. No airline logos. Not affiliated with any airline or data provider.
 ```
 
-Count: **3642 / 4000 bytes**
+Count: **3716 / 4000 bytes**
 
 ## For the reviewer to be able to test it
 

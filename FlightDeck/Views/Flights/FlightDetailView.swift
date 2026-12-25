@@ -146,8 +146,10 @@ struct FlightDetailView: View {
     }
 
     private func refresh(_ flight: Flight) async {
+        // At once, or a dead connection would keep this waiting for each in turn.
+        async let intel: Void = loadIntel(flight)
         let found = await store.refresh(flight)
-        await loadIntel(flight)
+        await intel
         refreshNote = switch found {
         case .updated: "Updated just now."
         case .nothingNew where flight.hasFlown(): "This flight is over."
@@ -621,16 +623,18 @@ struct FlightDetailView: View {
     // MARK: - Data loading
 
     private func loadIntel(_ flight: Flight) async {
-        signals = await FlightIntel.signals(for: flight)
-
-        if let origin = AirportDatabase.shared.airport(iata: flight.originIATA) {
-            originMetar = await WeatherService.shared.metar(for: origin)
-            originEvents = origin.isUS ? await FAAStatusService.shared.events(for: origin.iata) : []
-        }
-        if let dest = AirportDatabase.shared.airport(iata: flight.destinationIATA) {
-            destinationMetar = await WeatherService.shared.metar(for: dest)
-            destinationEvents = dest.isUS ? await FAAStatusService.shared.events(for: dest.iata) : []
-        }
+        let origin = AirportDatabase.shared.airport(iata: flight.originIATA)
+        let destination = AirportDatabase.shared.airport(iata: flight.destinationIATA)
+        async let signals = FlightIntel.signals(for: flight)
+        async let originWeather = FlightIntel.weather(at: origin)
+        async let destinationWeather = FlightIntel.weather(at: destination)
+        async let originEvents = FlightIntel.events(at: origin)
+        async let destinationEvents = FlightIntel.events(at: destination)
+        let answers = await (signals, originWeather, destinationWeather, originEvents, destinationEvents)
+        // The flight changed while this waited: the page has asked again by now,
+        // and these are about the old times.
+        guard self.flight?.lastUpdated == flight.lastUpdated else { return }
+        (self.signals, originMetar, destinationMetar, self.originEvents, self.destinationEvents) = answers
         rebuildForecast(flight)
     }
 

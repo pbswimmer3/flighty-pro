@@ -19,6 +19,21 @@ struct AirportEvent: Identifiable, Hashable {
     var avgDelay: String?           // "45 minutes" / "1 hour and 12 minutes"
     var maxDelay: String?
     var endTime: String?            // FAA-provided end/reopen estimate
+    /// Only for a closure, the one kind that says when it holds.
+    var notice: ClosureNotice?
+    var startTime: String?
+
+    /// `false` for a closure whose notice the app can't read: it counts, but isn't told as a fact.
+    var isCertain: Bool { notice?.isClear ?? true }
+    var title: String { isCertain ? kind.rawValue : "Closure Listed" }
+
+    func holds(at time: Date, now: Date = .now) -> Bool { notice?.holds(at: time, now: now) ?? true }
+
+    /// Whether this can hold up the flight at its first or last airport. A closure
+    /// that ends before the flight gets there, or starts after it has gone, can't.
+    func concerns(_ flight: Flight, isOrigin: Bool, now: Date) -> Bool {
+        holds(at: isOrigin ? flight.bestDeparture : flight.bestArrival, now: now)
+    }
 
     var severityColor: Color {
         switch kind {
@@ -56,10 +71,14 @@ struct AirportEvent: Identifiable, Hashable {
             if let avg = avgDelay { s += " \(avg)" }
             if let mx = maxDelay { s += " (up to \(mx))" }
         case .closure:
-            s = "The airport is closed"
-            if let end = endTime { s += " — estimated to reopen \(end)" }
+            s = isCertain ? "The airport is closed" : "The FAA lists a closure at \(airportIATA)"
+            if let start = startTime { s += " from \(start)" }
+            if let end = endTime { s += " \(startTime == nil ? "until" : "to") \(end)" }
+            if let schedule = notice?.schedule { s += ", only at certain times: \(schedule), in UTC" }
+            s += "."
         }
-        if let reason = reasonDescription { s += ". Cause: \(reason)." }
+        // The reason of a closure is the notice itself, in the FAA's shorthand.
+        if kind != .closure, let reason = reasonDescription { s += ". Cause: \(reason)." }
         return s
     }
 

@@ -55,7 +55,7 @@ struct PassportView: View {
             .navigationTitle("Logbook")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { LogbookFileMenu() } }
             .navigationDestination(for: Flight.self) { flight in
-                FlightDetailView(flightID: flight.id)
+                FlightDetailView(flightID: flight.id).id(flight.id)
             }
         }
     }

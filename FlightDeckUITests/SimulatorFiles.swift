@@ -70,6 +70,13 @@ extension XCUIApplication {
         point(0.7).press(forDuration: 0.02, thenDragTo: point(0.35))
     }
 
+    /// Follows a link into the app the way a widget does. `open(_: URL)` would start the app anew.
+    func follow(_ link: String) {
+        XCUIDevice.shared.system.open(URL(string: link)!)
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+        if ask.waitForExistence(timeout: 2) { ask.tap() }
+    }
+
     /// Apple's page for picking a file. It is drawn by another app and takes a few seconds.
     var filePicker: XCUIElement { navigationBars["FullDocumentManagerViewControllerNavigationBar"] }
     var photoPicker: XCUIElement { navigationBars["Photos"] }

@@ -99,7 +99,7 @@ final class ImportWaysTests: XCTestCase {
         newest.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(review.waitForExistence(timeout: 30), "no review page. Is boarding-pass.png the newest picture in Photos?")
         app.buttons["Fill In What's Missing"].tap()
-        for time in ["Set departs time", "Set arrives time"] {
+        for time in ["Departs (SFO time)", "Arrives (JFK time)"] {
             let button = app.button(time)
             XCTAssertTrue(button.waitForExistence(timeout: 10))
             button.tap()

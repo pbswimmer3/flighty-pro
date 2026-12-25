@@ -56,7 +56,7 @@ struct AirportsView: View {
                 // One fetch covers every US airport — badge rows that have events.
                 let events = await FAAStatusService.shared.allEvents()
                 var counts: [String: Int] = [:]
-                for e in events { counts[e.airportIATA, default: 0] += 1 }
+                for e in events where e.holds(at: .now) { counts[e.airportIATA, default: 0] += 1 }
                 eventCounts = counts
             }
         }

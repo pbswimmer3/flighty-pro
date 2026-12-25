@@ -56,7 +56,7 @@ final class WalkthroughTests: XCTestCase {
         // A press while the list is still sliding in opens the flight again.
         XCTAssertTrue(app.staticTexts["Usual times, not confirmed"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(card.waitForExistence(timeout: 10))
-        removeByLongPress(card)
+        app.removeByLongPress(card)
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
         picture("07 undo")
         app.buttons["Undo"].tap()
@@ -69,19 +69,12 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertFalse(app.buttons.containing(NSPredicate(format: "label CONTAINS 'DL 482'")).firstMatch.exists)
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'sample'")).firstMatch.exists)
         picture("start with a flight")
-        removeByLongPress(card)
+        app.removeByLongPress(card)
         XCTAssertTrue(app.staticTexts["No flights yet"].waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
         XCTAssertTrue(app.staticTexts["No flights yet"].waitForExistence(timeout: 20))
         picture("start with nothing")
-    }
-
-    private func removeByLongPress(_ card: XCUIElement) {
-        card.press(forDuration: 1.2)
-        let remove = app.buttons["Remove Flight"]
-        XCTAssertTrue(remove.waitForExistence(timeout: 5))
-        remove.tap()
     }
 
     func testTappingAnAlertOpensTheApp() { tapTheTestAlert(closed: false) }

@@ -361,8 +361,7 @@ final class LiveWalkthroughTests: XCTestCase {
         app.buttons["Flight actions"].tap()
         let edit = app.buttons["Edit Flight"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
-        sleep(1)   // the menu opens
-        edit.tap()
+        edit.answer()
         XCTAssertTrue(app.navigationBars["Edit JL 73"].waitForExistence(timeout: 10))
         sleep(1)
     }
@@ -376,8 +375,7 @@ final class LiveWalkthroughTests: XCTestCase {
 
     private func delete(_ name: String) {
         XCTAssertTrue(card(name).waitForExistence(timeout: 10))
-        card(name).press(forDuration: 1.2)
-        app.buttons["Remove Flight"].tap()
+        app.removeByLongPress(card(name))
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
     }
 

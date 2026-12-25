@@ -229,3 +229,23 @@ struct MadeUpFlight {
         return data
     }
 }
+
+extension XCUIElement {
+    /// Answers a menu or question of iOS's own. It takes no taps while it is still
+    /// opening, and closes as soon as it has taken one: still there means not taken.
+    func answer() {
+        sleep(1)
+        tap()
+        if !waitForNonExistence(timeout: 3) { tap() }
+    }
+}
+
+extension XCUIApplication {
+    /// Removes a flight from the list through the menu of its card.
+    func removeByLongPress(_ card: XCUIElement) {
+        card.press(forDuration: 1.2)
+        let remove = buttons["Remove Flight"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.answer()
+    }
+}

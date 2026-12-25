@@ -115,8 +115,7 @@ final class BadNetworkTests: XCTestCase {
     }
 
     private func remove(_ card: XCUIElement) {
-        card.press(forDuration: 1.2)
-        app.buttons["Remove Flight"].tap()
+        app.removeByLongPress(card)
         XCTAssertTrue(card.waitForNonExistence(timeout: 10))
     }
 }

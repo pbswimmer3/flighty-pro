@@ -52,10 +52,28 @@ All of these are in build 10 too.
 - **The map on a flight's page** opened only from its words. Taps in the middle and on the left did nothing.
 - **An airport's page** asked for FAA delays and weather one after the other, with up to a minute for each. It now asks for
   both at once and gives up after 15 seconds.
+- **One flight's page could keep the last one's details.** A link or alert for flight B, opened while A's page was
+  showing, changed the page to B but left A's aircraft on it, and an open question about removing A. A seat typed for A
+  and not yet saved went to B, and was lost for A. Each flight now gets a page of its own.
+- **Refresh on a flight's page** asked for FAA delays and weather one after the other, like the airport page. It now asks
+  at once and says so within 25 seconds if nothing answers.
+- **VoiceOver read some labels in the flight form twice** ("Gate, Gate").
 
-Not pressed by any test: the privacy and help links, your own data key, starting and stopping the Lock Screen
-activity, the two buttons on the alerts card, Restore Purchase on its page, and Show All. The scanner needs a camera.
-In the simulator the picture test uses Apple's oldest barcode reader, because the newer ones don't start there.
+Not pressed by any test: the scanner, which needs a camera. In the simulator the picture test uses Apple's oldest
+barcode reader, because the newer ones don't start there.
+
+## Airports that were not closed
+
+Build 10 said "Airport Closed" for big airports that were open, and added an hour to forecasts there. On 24 December
+these were LAX, LAS, SAN, HNL and MLB. The FAA lists every closure the same way, also those that only concern some
+aircraft ("closed to non-scheduled flights"). Now:
+
+- A closure counts only if it stops airline flights. One without a reason, or with one the app can't read, still counts.
+- It counts only if it holds when the flight leaves or lands, by its dates, weekdays and hours, all in UTC.
+- If its hours can't be read, the app says that the FAA lists a closure there and gives its times. It doesn't say that
+  the airport is closed.
+- A ground stop where the flight leaves from holds flights on their way in, so the text now says the aircraft may be late.
+  The minutes added are the same as before.
 
 ## Live updates, built and switched off
 
@@ -75,11 +93,11 @@ Four things are different without it too. All of them are improvements, so they 
 
 ## Tests
 
-There were none before. Now 195 unit tests and 35 tests that use the app on screen, run on GitHub's machines on an
-iOS 26.2 simulator: walk-throughs, full lists, every way to import a flight, the other buttons, and maps over the
-Pacific. The walk-throughs start from a fresh install: add a real flight by number, remove it, undo, remove it
-again; look up a number that isn't in the timetable; buy Plus through the screens. The purchase tests cover
-buying, reopening, restoring and a refund, against a local test store and not Apple's.
+There were none before. Now 208 unit tests and 48 tests that use the app on screen, on an iOS 26.2 simulator:
+walk-throughs, full lists, every way to import a flight, the other buttons, links and alerts for another flight, closed
+airports, and maps over the Pacific. The walk-throughs start from a fresh install: add a real flight by number, remove
+it, undo, remove it again; look up a number that isn't in the timetable; buy Plus through the screens. The purchase
+tests cover buying, reopening, restoring and a refund, against a local test store and not Apple's.
 
 Two walk-through runs failed at the press and hold on a flight card: the app didn't answer for 2 and 19
 seconds, and the press then counted as a tap. In the next run, which passed, the machine's load average was 170

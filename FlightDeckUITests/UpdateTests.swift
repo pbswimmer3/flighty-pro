@@ -94,6 +94,7 @@ final class UpdateTests: XCTestCase {
         // One by number.
         let number = app.textFields.firstMatch
         XCTAssertTrue(number.waitForExistence(timeout: 10))
+        sleep(1)   // iOS ignores taps while the page slides in
         // Build 10 showed made-up flights in everyone's list. Never again.
         if part == "new" {
             app.buttons["Cancel"].tap()

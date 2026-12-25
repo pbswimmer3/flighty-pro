@@ -8,6 +8,8 @@ actor WeatherService {
 
     private var cache: [String: (metar: Metar, fetched: Date)] = [:]
     private let cacheTTL: TimeInterval = 300
+    /// Questions on their way, so that two askers share one.
+    private var asking: [String: Task<Metar?, Never>] = [:]
 
     /// Fetch a METAR by ICAO id (e.g. "KSFO", "EGLL").
     func metar(icao: String) async -> Metar? {
@@ -15,6 +17,14 @@ actor WeatherService {
         if let hit = cache[key], Date.now.timeIntervalSince(hit.fetched) < cacheTTL {
             return hit.metar
         }
+        if let question = asking[key] { return await question.value }
+        let question = Task { await ask(key) }
+        asking[key] = question
+        defer { asking[key] = nil }
+        return await question.value
+    }
+
+    private func ask(_ key: String) async -> Metar? {
         var components = URLComponents(string: "https://aviationweather.gov/api/data/metar")
         components?.queryItems = [
             URLQueryItem(name: "ids", value: key),

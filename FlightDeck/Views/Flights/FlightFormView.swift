@@ -226,7 +226,6 @@ struct FlightFormView: View {
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .focused($isTyping)
-                .accessibilityLabel(label)
         }
     }
 
@@ -269,7 +268,6 @@ struct FlightFormView: View {
                     clock.wrappedValue = suggested
                     isSet.wrappedValue = true
                 }
-                .accessibilityLabel("Set \(label.lowercased()) time")
             }
         }
     }

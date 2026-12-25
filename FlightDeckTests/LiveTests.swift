@@ -50,6 +50,7 @@ final class LiveTests: XCTestCase {
         var status = "Expected"
         /// A new departure time, and what its airline is called if not by name.
         var leavesAt: Date?
+        var landsAt: Date?
         var airline = "British Airways"
         /// Where it goes now, and under which number, if not as it was followed.
         var goesTo: String?
@@ -133,8 +134,9 @@ final class LiveTests: XCTestCase {
             if isLive, let gate { departure["gate"] = gate }
             if isLive, let terminal { departure["terminal"] = terminal }
             if let leavesAt { departure["revisedTime"] = time(leavesAt) }
-            return ["number": number, "airline": ["name": airline, "iata": "BA"], "live": isLive, "status": status,
-                    "departure": departure, "arrival": ["airport": ["iata": goesTo ?? flight.destinationIATA], "scheduledTime": time(flight.scheduledArrival)]]
+            var arrival: [String: Any] = ["airport": ["iata": goesTo ?? flight.destinationIATA], "scheduledTime": time(flight.scheduledArrival)]
+            if let landsAt { arrival["revisedTime"] = time(landsAt) }
+            return ["number": number, "airline": ["name": airline, "iata": "BA"], "live": isLive, "status": status, "departure": departure, "arrival": arrival]
         }
     }
 

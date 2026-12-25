@@ -55,7 +55,11 @@ struct MyFlightsView: View {
                 await store.refreshActive()
             }
             .navigationDestination(for: Flight.self) { flight in
-                FlightDetailView(flightID: flight.id)
+                // An alert or a link swaps one flight for another while a page
+                // is open. Without its own identity the page would stay, and
+                // take the seat being typed, the aircraft and the question
+                // before removing along to the other flight.
+                FlightDetailView(flightID: flight.id).id(flight.id)
             }
         }
     }

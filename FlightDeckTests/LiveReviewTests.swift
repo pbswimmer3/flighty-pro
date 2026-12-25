@@ -83,6 +83,40 @@ extension LiveTests {
         XCTAssertEqual(store.flights.first?.departureDelayMinutes, 0)
     }
 
+    /// The airline moves the flight by two hours. Whether a closed airport is in
+    /// its way goes by the new times, at both ends.
+    func testAClosedAirportCountsForTheTimesLiveGives() async throws {
+        let live = live()
+        let (_, store) = app(live)
+        var planned = try flight(hoursAhead: 3)
+        planned.originIATA = "BOS"
+        server.flight = planned
+        let moved = 2.0 * 3600
+        server.leavesAt = planned.scheduledDeparture + moved
+        server.landsAt = planned.scheduledArrival + moved
+        store.add(planned)
+        try await live.follow(planned)
+        let now = try XCTUnwrap(store.flights.first)
+        XCTAssertEqual(now.departureDelayMinutes, 120)
+
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX"); format.timeZone = .gmt; format.dateFormat = "yyMMddHHmm"
+        /// Whether an airport that is closed for the hour around a time is named as a reason for a delay.
+        func counts(closedAt time: Date, isOrigin: Bool, for flight: Flight) -> Bool {
+            let airport = isOrigin ? "BOS" : "JFK"
+            let hours = [time - 1800, time + 1800].map(format.string).joined(separator: "-")
+            let closed = AirportEvent(airportIATA: airport, kind: .closure, notice: ClosureNotice("!\(airport) 12/036 \(airport) AD AP CLSD \(hours)"))
+            let context = isOrigin ? ForecastContext(originEvents: [closed]) : ForecastContext(destinationEvents: [closed])
+            return ArrivalForecaster.forecast(for: flight, history: [], context: context, now: clock)?.factors.contains { $0.label == "Airport Closed at \(airport)" } == true
+        }
+        for (time, isOrigin) in [(planned.scheduledDeparture, true), (planned.scheduledArrival, false)] {
+            XCTAssertTrue(counts(closedAt: time, isOrigin: isOrigin, for: planned))
+            XCTAssertFalse(counts(closedAt: time, isOrigin: isOrigin, for: now), "it has reopened by then")
+            XCTAssertFalse(counts(closedAt: time + moved, isOrigin: isOrigin, for: planned))
+            XCTAssertTrue(counts(closedAt: time + moved, isOrigin: isOrigin, for: now), "the delay moves the flight into it")
+        }
+    }
+
     // MARK: 2, 3. Alerts and a closed app
 
     func testAfterARestartTheServiceStillSendsTheAlerts() async throws {

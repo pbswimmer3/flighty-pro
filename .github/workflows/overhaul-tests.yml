@@ -22,7 +22,7 @@ jobs:
           - { name: Unit tests, scheme: FlightDeck }
           # Launch time only means something in a Release build, so it is measured apart from these.
           - { name: Walk-through, scheme: FlightDeckUI, only: "-only-testing:FlightDeckUITests/WalkthroughTests -only-testing:FlightDeckUITests/FullListTests" }
-          - { name: Imports and buttons, scheme: FlightDeckUI, only: "-only-testing:FlightDeckUITests/ImportWaysTests -only-testing:FlightDeckUITests/ButtonTests -only-testing:FlightDeckUITests/DateLineTests" }
+          - { name: Imports and buttons, scheme: FlightDeckUI, only: "-only-testing:FlightDeckUITests/AlertsCardTests -only-testing:FlightDeckUITests/ImportWaysTests -only-testing:FlightDeckUITests/ButtonTests -only-testing:FlightDeckUITests/DateLineTests -only-testing:FlightDeckUITests/SwitchFlightTests -only-testing:FlightDeckUITests/ClosedAirportPageTests" }
           - { name: Accessibility, scheme: FlightDeckUI, only: "-only-testing:FlightDeckUITests/AccessibilityTests" }
     env:
       FLAGS: >-

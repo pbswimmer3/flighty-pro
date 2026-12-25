@@ -168,14 +168,14 @@ enum ArrivalForecaster {
                 raisesRisk: true))
         }
 
-        for event in context.originEvents {
+        for event in context.originEvents where event.concerns(flight, isOrigin: true, now: now) {
             let effect = weight(for: event, isOrigin: true)
             guard effect.minutes > 0 || effect.odds > 0 else { continue }
             originMinutes += Double(effect.minutes)
             originOdds += effect.odds
             originFactors.append(.init(
                 icon: event.icon,
-                label: "\(event.kind.rawValue) at \(flight.originIATA)",
+                label: "\(event.title) at \(flight.originIATA)",
                 detail: effect.note,
                 minutes: effect.minutes,
                 raisesRisk: true))
@@ -192,14 +192,14 @@ enum ArrivalForecaster {
                 raisesRisk: true))
         }
 
-        for event in context.destinationEvents {
+        for event in context.destinationEvents where event.concerns(flight, isOrigin: false, now: now) {
             let effect = weight(for: event, isOrigin: false)
             guard effect.minutes > 0 || effect.odds > 0 else { continue }
             destinationMinutes += Double(effect.minutes)
             destinationOdds += effect.odds
             destinationFactors.append(.init(
                 icon: event.icon,
-                label: "\(event.kind.rawValue) at \(flight.destinationIATA)",
+                label: "\(event.title) at \(flight.destinationIATA)",
                 detail: effect.note,
                 minutes: effect.minutes,
                 raisesRisk: true))
@@ -313,12 +313,12 @@ enum ArrivalForecaster {
     private static func weight(for event: AirportEvent, isOrigin: Bool) -> Effect {
         switch event.kind {
         case .closure:
-            return Effect(minutes: 60, odds: 1.6, note: isOrigin
-                          ? "The field is closed — departures are not moving."
-                          : "The destination is closed; holding or diversion is possible.")
+            return Effect(minutes: 60, odds: 1.6, note: !event.isCertain ? event.summary : isOrigin
+                          ? "The field is closed when this flight is due to leave."
+                          : "The field is closed when this flight is due to land. Holding or diversion is possible.")
         case .groundStop:
             return Effect(minutes: 35, odds: 1.2, note: isOrigin
-                          ? "Departures are being held on the ground."
+                          ? "Flights on their way in are held, so your aircraft may be late."
                           : "Flights to this airport are held at their origin.")
         case .groundDelay:
             return Effect(minutes: 22, odds: 0.8, note: "Traffic into the airport is being metered.")

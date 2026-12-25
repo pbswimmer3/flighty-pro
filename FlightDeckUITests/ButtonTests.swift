@@ -1,3 +1,4 @@
+import StoreKitTest
 import XCTest
 
 /// Buttons no other walkthrough presses, and what has to happen after each.
@@ -29,8 +30,8 @@ final class ButtonTests: XCTestCase {
         type("SFO", into: "From airport code")
         type("JFK", into: "To airport code")
         app.buttons["Done"].tap()
-        press("Set departs time")
-        press("Set arrives time")
+        press("Departs (SFO time)")
+        press("Arrives (JFK time)")
         type("12A", into: "Seat")
         app.buttons["Done"].tap()
         app.navigationBars["Add Flight"].buttons["Add"].tap()
@@ -44,8 +45,8 @@ final class ButtonTests: XCTestCase {
         type("SFO", into: "From airport code")
         type("JFK", into: "To airport code")
         app.buttons["Done"].tap()
-        press("Set departs time")
-        press("Set arrives time")
+        press("Departs (SFO time)")
+        press("Arrives (JFK time)")
         app.navigationBars["Add Flight"].buttons["Add"].tap()
         staysOpen(app.alerts.firstMatch, "the message about a flight that is there already")
         app.alerts.buttons["OK"].tap()
@@ -99,6 +100,124 @@ final class ButtonTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Flight removed"].waitForExistence(timeout: 10))
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.staticTexts["No flights yet"].waitForExistence(timeout: 10))
+    }
+
+    /// Each answer used to wait for the one before, and both airports were asked twice.
+    func testRefreshWhenNothingAnswers() throws {
+        app.launchArguments += ["-FDNetwork", "slow"]
+        // On its way, so the aircraft is looked for too.
+        try app.open(with: [SavedFlight.leaving(Date(timeIntervalSinceNow: -3600), 9001, from: "SFO", to: "JFK")])
+        app.button("DL 9001,").tap()
+        let actions = app.buttons["Flight actions"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 15))
+        actions.tap()
+        app.buttons["Refresh"].tap()
+        let asked = Date()
+        XCTAssertTrue(app.staticText("Couldn't refresh right now").waitForExistence(timeout: 25))
+        XCTAssertLessThan(Date().timeIntervalSince(asked), 25)
+    }
+
+    func testTheLockScreen() throws {
+        try app.open(with: [SavedFlight.leaving(Date(timeIntervalSinceNow: 2 * 3600), 9001, from: "SFO", to: "JFK")])
+        func openFlight() {
+            app.button("DL 9001,").tap()
+            XCTAssertTrue(app.buttons["Flight actions"].waitForExistence(timeout: 15))
+        }
+        openFlight()
+        press("Start")
+        XCTAssertTrue(app.staticText("On your Lock Screen").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Stop"].exists)
+        lookAtTheLockScreen("started")
+
+        // It outlives the app, and the app knows it again.
+        app.terminate()
+        app.launch()
+        openFlight()
+        press("Stop")
+        XCTAssertTrue(app.staticText("Show on Lock Screen").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 5))
+        lookAtTheLockScreen("stopped")
+    }
+
+    /// Restore Purchase with nothing to find, then Plus, and what it adds to a flight's page.
+    func testPlusFromTheInside() throws {
+        let store = try SKTestSession(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Config/FlightDash.storekit"))
+        store.resetToDefaultState()
+        store.clearTransactions()
+        store.disableDialogs = true
+        defer { store.clearTransactions() }
+
+        try app.open(with: [SavedFlight.tomorrow(9001)])
+        app.tabBars.buttons["Settings"].tap()
+        press("Flight Dash Plus")
+        press("Restore Purchase")
+        XCTAssertTrue(app.staticText("No earlier purchase was found").waitForExistence(timeout: 20))
+        press("Buy for $14.99")
+        XCTAssertTrue(app.staticText("You have Plus").waitForExistence(timeout: 20))
+        app.navigationBars["Flight Dash Plus"].buttons["Close"].tap()
+        XCTAssertTrue(app.button("Flight Dash Plus, On").waitForExistence(timeout: 5))
+
+        app.tabBars.buttons["Flights"].tap()
+        app.button("DL 9001,").tap()
+        let all = app.button("Show all")
+        let flights = app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH '% on time' AND label CONTAINS ','"))
+        press("Show all")
+        XCTAssertTrue(all.waitForNonExistence(timeout: 5))
+        XCTAssertGreaterThan(flights.count, 5)
+    }
+
+    func testShowAllInTheLogbook() throws {
+        let day = 24 * 3600.0
+        try app.open(with: [("SFO", "JFK"), ("BOS", "MIA"), ("SEA", "DEN"), ("ORD", "LAX")].enumerated().map { n, route in
+            SavedFlight.leaving(Date(timeIntervalSinceNow: -Double(n + 3) * day), 9001 + n, from: route.0, to: route.1, for: 4)
+        })
+        app.tabBars.buttons["Logbook"].tap()
+        press("Show all 8")
+        XCTAssertTrue(app.staticText("8. ").waitForExistence(timeout: 5))
+        press("Show less")
+        XCTAssertTrue(app.staticText("8. ").waitForNonExistence(timeout: 5))
+    }
+
+    /// Only people who set one up in an early version see it.
+    func testYourOwnDataKey() throws {
+        app.launchArguments += ["-FDNetwork", "refused"]
+        let plain = app.launchArguments
+        app.launchArguments += ["-hasHadOwnKey", "YES"]
+        try app.open(with: [SavedFlight.tomorrow(9001)])
+        app.tabBars.buttons["Settings"].tap()
+        let key = app.secureTextFields["Key"], uses = app.switches["Use my AeroDataBox key"]
+        for _ in 0..<8 where !(key.exists && key.isHittable) { app.scrollDown() }
+        let wasOn = uses.value as? String == "1"
+        if !wasOn { flip(uses) }
+        XCTAssertEqual(uses.value as? String, "1")
+        key.tap()
+        key.typeText("made-up")
+
+        // Kept, and still there without the help of this test.
+        app.launchArguments = plain
+        app.terminate()
+        app.launch()
+        app.tabBars.buttons["Settings"].tap()
+        for _ in 0..<8 where !(key.exists && key.isHittable) { app.scrollDown() }
+        XCTAssertEqual((key.value as? String)?.count, 7)
+        XCTAssertEqual(uses.value as? String, "1")
+        key.tap()
+        key.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7))
+        flip(uses)
+        XCTAssertEqual(uses.value as? String, "0")
+        XCTAssertEqual(key.value as? String, "Key")
+    }
+
+    func testLinksOutOfTheApp() throws {
+        try app.open(with: [])
+        app.tabBars.buttons["Settings"].tap()
+        press("Flight Dash Plus")
+        opensInSafari("Privacy", "pbswimmer3.github.io")
+        opensInSafari("Terms", "apple.com")
+        app.navigationBars["Flight Dash Plus"].buttons["Close"].tap()
+        opensInSafari("Privacy Policy", "pbswimmer3.github.io")
+        opensInSafari("Help and Support", "pbswimmer3.github.io")
     }
 
     func testSettings() throws {
@@ -239,7 +358,7 @@ final class ButtonTests: XCTestCase {
         app.tabBars.buttons["Settings"].tap()
         press("Flight Dash Plus")
         XCTAssertTrue(app.navigationBars["Flight Dash Plus"].waitForExistence(timeout: 10))
-        app.open(URL(string: "flightdash://add")!)
+        app.follow("flightdash://add")
         staysOpen(app.navigationBars["Add Flight"], "Add Flight from a link")
         XCTAssertFalse(app.navigationBars["Flight Dash Plus"].exists)
     }
@@ -252,6 +371,35 @@ final class ButtonTests: XCTestCase {
         XCTAssertTrue(page.exists, "\(what) closed by itself")
     }
 
+    private func opensInSafari(_ link: String, _ site: String) {
+        press(link)
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 20), "\(link) doesn't open Safari")
+        let address = safari.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", site, site)).firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 20), "\(link) doesn't open \(site)")
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    }
+
+    private func lookAtTheLockScreen(_ name: String) {
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        picture("Home Screen, \(name)")
+    }
+
+    private func picture(_ name: String) {
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
+    /// A tap in the middle of a switch's row does nothing: it has to be on the switch.
+    private func flip(_ toggle: XCUIElement) {
+        let knob = toggle.switches.firstMatch
+        (knob.exists ? knob : toggle).tap()
+    }
+
     private func press(_ label: String) {
         let button = app.button(label)
         _ = button.waitForExistence(timeout: 5)
@@ -261,8 +409,7 @@ final class ButtonTests: XCTestCase {
     }
 
     private func type(_ text: String, into label: String) {
-        // Some of them are read out with their label twice.
-        let field = app.textFields.matching(NSPredicate(format: "label == %@ OR label == %@", label, label + ", " + label)).firstMatch
+        let field = app.textFields[label]
         _ = field.waitForExistence(timeout: 5)
         for _ in 0..<8 where !(field.exists && field.isHittable) { app.scrollDown() }
         field.tap()

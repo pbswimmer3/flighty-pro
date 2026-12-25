@@ -58,7 +58,7 @@ struct AirportDetailView: View {
 
     private func loadDelays() async {
         guard airport.isUS else { return }
-        events = await FAAStatusService.shared.events(for: airport.iata)
+        events = await FAAStatusService.shared.events(for: airport.iata).filter { $0.holds(at: .now) }
         faaAnswered = await FAAStatusService.shared.hasAnswered
         faaLoaded = true
     }
@@ -112,11 +112,11 @@ struct AirportDetailView: View {
             } else if events.isEmpty {
                 statusLine(icon: "checkmark.seal.fill", color: Theme.green,
                            title: "Normal operations",
-                           detail: "No FAA ground stops, delay programs, or closures reported for \(airport.iata) right now.")
+                           detail: "No FAA ground stops, delay programs, or closures affecting airline flights at \(airport.iata) right now.")
             } else {
                 ForEach(events) { event in
                     statusLine(icon: event.icon, color: event.severityColor,
-                               title: event.kind.rawValue, detail: event.summary)
+                               title: event.title, detail: event.summary)
                 }
             }
         }

@@ -316,8 +316,8 @@ final class LiveWalkthroughTests: XCTestCase {
         edit()
         XCTAssertTrue(text("tap Stop Live Updates on the flight's page first").exists)
         XCTAssertFalse(app.datePickers.firstMatch.exists)
-        XCTAssertFalse(app.textFields["Gate"].exists)
-        XCTAssertTrue(app.textFields["Seat"].exists)
+        XCTAssertFalse(field("Gate").exists)
+        XCTAssertTrue(field("Seat").exists)
         picture("live 14 edit, the gate is the service's")
         app.buttons["Cancel"].tap()
 
@@ -331,7 +331,7 @@ final class LiveWalkthroughTests: XCTestCase {
 
         for gate in ["A5", "A6"] {
             edit()
-            let field = app.textFields["Gate"]
+            let field = field("Gate")
             XCTAssertTrue(field.waitForExistence(timeout: 5))
             field.tap()
             field.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + gate)
@@ -351,6 +351,11 @@ final class LiveWalkthroughTests: XCTestCase {
         app.tabBars.buttons["Settings"].tap()
         removeEverything()
         try tell("change", ["number": "JL73", "terminal": "2", "gate": "C1"])
+    }
+
+    /// iOS reads out a form's label twice in some places.
+    private func field(_ label: String) -> XCUIElement {
+        app.textFields.matching(NSPredicate(format: "label == %@ OR label == %@", label, label + ", " + label)).firstMatch
     }
 
     private func labelled(_ words: String) -> XCUIElement {

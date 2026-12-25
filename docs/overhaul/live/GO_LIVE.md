@@ -130,11 +130,11 @@ A Mac's Simulator can't prove this part. A gate nearly always comes, so a flight
 
 | | Then |
 |---|---|
-| A: the flight starts anyway | Switch paid calls off in Cloudflare's dashboard, as in step 4, and tell Claude |
+| A: the flight starts anyway | Switch paid calls off in Cloudflare's dashboard, as in step 4, and tell Claude. That was flight 1 of 3, so go on with C |
 | B or D: no gate, although the airport shows one | Tell Claude. The follow or FlightByte's messages were built from its documentation and tested with made-up messages |
 | C: the alert comes but the widget stays old | Tell Claude. Until it is mended, a cancelled flight could still say "should be boarding" |
 | E or G: the Plan page counts one more | Tell Claude before step 7. The server looks a flight up in FlightByte's list before it asks again, so for G this could only happen when that list is wrong |
-| F: it offers Follow Live | Don't let testers in. Each new install could cost 20 cents |
+| F: the flight starts | Don't let testers in. Each new install could cost 20 cents. Leave out G: that was the third flight |
 
 ### What has to wait
 

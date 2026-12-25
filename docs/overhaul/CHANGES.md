@@ -91,6 +91,8 @@ Four things are different without it too. All of them are improvements, so they 
 - **Undo after removing a flight** starts its few seconds again when the app was left and opened again. Before, they ran out while nobody could see it.
 - **A new terminal is an alert of its own** for people with their own key: "Now leaving JFK from Terminal 4, not Terminal 8". Before, only a new gate was.
 
+It brings tests of its own, on top of those below: 83 unit tests, 10 that use the app on screen, and 184 of the server.
+
 ## Tests
 
 There were none before. Now 208 unit tests and 48 tests that use the app on screen, on an iOS 26.2 simulator:

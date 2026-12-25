@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var confirmClearHistory = false
     @State private var didSendTest = false
     @State private var showsPlus = false
+    @State private var showsLive = false
     @EnvironmentObject private var plus: PlusStore
     @EnvironmentObject private var live: LiveStore
 
@@ -35,7 +36,7 @@ struct SettingsView: View {
                         }
                     }
 
-                    LiveSettingsSection()
+                    LiveSettingsSection(showsPlan: $showsLive)
 
                     // Only for people who set a key up in an earlier version.
                     if settings.hasHadOwnKey {
@@ -114,6 +115,10 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .sheet(isPresented: $showsPlus) { PlusView() }
             .closesForLinks($showsPlus)
+            // Not on its row: a list builds the page of a row anew each time the
+            // row changes, and a tap on Close at that moment is lost.
+            .sheet(isPresented: $showsLive) { LivePlanView() }
+            .closesForLinks($showsLive)
             .confirmationDialog("Remove all tracked flights?",
                                 isPresented: $confirmClear,
                                 titleVisibility: .visible) {

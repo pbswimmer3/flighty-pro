@@ -84,7 +84,7 @@ allow(ctx.db, { paid: process.env.PAID_CALLS ?? "on", plan,
   // With no address to be told at, the server never makes a follow.
   address: isReal ? "" : "https://made-up.example" });
 
-let isDown = false;
+let isDown = false, asked = 0;
 
 /** For tests and walk-throughs: make something happen. */
 async function control(path, body) {
@@ -95,7 +95,7 @@ async function control(path, body) {
   if (path === "/local/free-used") { bits.bits.clear(); for (const [token, used] of Object.entries(body)) bits.bits.set(token, used); return {}; }
   if (path === "/local/state") {
     return { lookups: source.lookups, follows: [...source.follows.values()].filter((f) => !f.isPaused).map((f) => `${f.carrier}${f.flightNumber}`),
-      paidFor: source.follows.size, freeUsed: [...bits.bits.values()] };
+      paidFor: source.follows.size, freeUsed: [...bits.bits.values()], asked };
   }
   if (path === "/local/tick") { await tick(ctx); return {}; }
   if (path === "/local/change") {
@@ -126,7 +126,7 @@ createServer(async (incoming, outgoing) => {
   if (incoming.url.startsWith("/local/")) {
     const done = await control(incoming.url, body.length ? JSON.parse(body) : {}).catch((error) => ({ error: error.message }));
     response = new Response(JSON.stringify(done), { status: done ? 200 : 404 });
-  } else if (isDown) {
+  } else if (++asked && isDown) {
     response = new Response("", { status: 502 });
   } else {
     response = await handle(new Request(url, { method: incoming.method, headers: incoming.headers, ...(body.length ? { body } : {}) }), ctx);

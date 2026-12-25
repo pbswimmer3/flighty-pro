@@ -102,6 +102,29 @@ final class LiveWalkthroughTests: XCTestCase {
 
     private func back() { app.navigationBars.buttons.firstMatch.tap() }
 
+    /// The page was built anew whenever its row in Settings changed: it asked the
+    /// service up to seven times, and a tap on Close could get lost.
+    func testTheSubscriptionPageIsBuiltOnce() throws {
+        try tell("down")
+        defer { _ = try? tell("down", ["down": false]) }
+        app.launchArguments = ["-hasSeenWelcome", "YES", "-FDLiveService", Self.server]
+        app.launch()
+        app.tabBars.buttons["Settings"].tap()
+        let row = card("Flight Dash Live"), page = text("Know before the board does")
+        scroll(to: row)
+        func asked() throws -> Int { try XCTUnwrap(tell("state")["asked"] as? Int) }
+        let before = try asked()
+        for time in 1...5 {
+            row.tap()
+            XCTAssertTrue(text("The live service can't be reached right now").waitForExistence(timeout: 10))
+            sleep(2)
+            app.buttons["Close"].tap()
+            XCTAssertTrue(page.waitForNonExistence(timeout: 5), "opened \(time) times, and it didn't close")
+        }
+        // Once each time, and the app may ask for something else once or twice.
+        XCTAssertLessThanOrEqual(try asked() - before, 7)
+    }
+
     func testLiveFromTheFirstFreeFlightToTheEndOfASubscription() throws {
         try tell("free-used")
         try tell("down", ["down": false])

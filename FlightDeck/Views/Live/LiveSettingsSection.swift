@@ -6,18 +6,14 @@ struct LiveSettingsSection: View {
     @EnvironmentObject private var live: LiveStore
     @EnvironmentObject private var plans: LivePlanStore
     @EnvironmentObject private var settings: SettingsStore
-    @State private var showsPlan = false
+    @Binding var showsPlan: Bool
     @State private var confirmForget = false
     @State private var result: String?
 
     var body: some View {
         if live.isAvailable, settings.ownService == nil || plans.plan.isActive {
             Section {
-                // Pages and questions hang on one row each. On the section, every
-                // row would get them.
                 Button { showsPlan = true } label: { LabeledContent("Flight Dash Live") { Text(plan) } }
-                    .sheet(isPresented: $showsPlan) { LivePlanView() }
-                    .closesForLinks($showsPlan)
                 LabeledContent("Live data") { Text(state) }
                 LabeledContent("Flights followed live") { Text("\(live.follows.count)").monospacedDigit() }
                 if plans.plan.isActive {
@@ -29,6 +25,7 @@ struct LiveSettingsSection: View {
                     Button(role: .destructive) { confirmForget = true } label: {
                         Label("Delete My Live Data", systemImage: "icloud.slash").foregroundStyle(Theme.red)
                     }
+                    // On this row. On the section, every row would get it.
                     .confirmationDialog("Delete your live data?", isPresented: $confirmForget, titleVisibility: .visible) {
                         Button("Delete My Live Data", role: .destructive) {
                             Task { result = await live.forgetMe() ? "Deleted." : "The live service can't be reached. Nothing was deleted; try again later." }

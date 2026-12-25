@@ -51,7 +51,7 @@ ones go back to the phone's own tracking. Nothing is deleted. After a refund, li
 | 3 | An own text for each thing that can go wrong | `LiveError`, `LiveCard.explain` |
 | 4 | Ask less often | `LiveStore.isDue`: about every 5 minutes in the last 3 hours, every hour more than a day ahead, instead of every 90 seconds |
 | 5 | No scan of past dates through the service | `FlightDetailView.backfillHistory`: own key only |
-| 6 | What an answer leaves out stays as it was | `Flight.keepingOwnDetails(of:)`, for every source |
+| 6 | What an answer leaves out stays as it was, except a gate the service itself had named | `Flight.keepingOwnDetails(of:)`, for every source |
 | 7 | A "Live data" line in Settings | `LiveSettingsSection` |
 | 8 | The address in `Config/FlightDeck-Info.plist`, https only | `LiveService.address`. Not set: this is the switch. `scripts/switch_live_on.py` sets it, with the push capability, its background mode and the privacy manifest |
 
@@ -62,7 +62,8 @@ For testing, a debug build takes the address from a launch argument: `-FDLiveSer
 FlightByte tells the server about a change, the server works out what is worth saying, and Apple's push service brings it. The rules
 are in `server/src/changes.js` and, for when the app itself notices, in `FlightChange.swift`. `server/test/change-cases.json` holds
 both to the same words. A phone that gets alerts from the server doesn't also announce the same change itself, and remembers that when iOS starts the app for an alert.
-Then the app also brings its list, planned alerts and widgets up to date, and lets go of a flight that was deleted.
+Then the app also brings its list, planned alerts and widgets up to date, and lets go of a flight that was deleted. iOS doesn't start an app
+that was swiped away: the alert itself still comes, the rest waits until the app is opened.
 
 ## The answer the app can read
 
@@ -86,9 +87,16 @@ The date in the request is the departure airport's local day. The app checks ori
 because one number can fly several legs a day. For a flight someone follows, the same number leaving the same airport at the same time for
 another destination is shown as diverted.
 
-A field that is left out changes nothing in the app: the gate, a terminal someone typed, a landing the phone saw. The one exception is a
-new departure time. Before departure, an answer without one means that the old delay is over, because going by it is how someone misses a
-flight. A state or kind of follow that an older app doesn't know is skipped.
+Most fields that are left out change nothing in the app: the airline's name, the aircraft, a landing the phone saw. Two kinds do mean
+something, because going by the old ones is how someone misses a flight:
+
+- **A new departure time.** Before departure, an answer without one means that the old delay is over.
+- **Terminals, gates and the belt.** The app remembers what the service said about them (`Flight.heard`), so the service can take it back by leaving it
+  out. A gate also goes when its terminal changes. What the person typed or had on a ticket stays until the service names something else, and
+  can be corrected while the flight is followed. Once a flight has left, the gate it left from stays, for the logbook.
+
+A state or kind of follow that an older app doesn't know is skipped. An error without an `error.code` isn't from the service but from something
+in between, and counts as no answer.
 
 ## "Where's my plane": tried, and left out
 

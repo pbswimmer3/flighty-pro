@@ -98,6 +98,22 @@ app closed. Only this can prove what has never been tried for real:
 - Apple's count of free flights, and Apple's push service. The check in step 3 proves that both take the key.
 - The server on Cloudflare instead of on a Mac.
 
+### With the app closed, on a real iPhone
+
+A Mac's Simulator can't prove this part. You need the Flight Dash widget on the Home Screen, alerts on, and a flight followed live whose
+gate or time is still likely to change, so a few hours before it leaves. Any flight of the day from a busy airport will do.
+
+1. Restart the iPhone, unlock it once, and don't open Flight Dash. Now the app is really closed. (Don't swipe it away in the app switcher:
+   iOS never starts an app again that was swiped away.)
+2. Wait for an alert about a new gate or a new time. **Don't tap it.** Look at the widget a minute later: it has to show the new gate or time.
+   That proves that iOS started the app and that the app asked the server.
+3. Still without opening it, switch on Airplane Mode, then open Flight Dash. The flight's page has to show the new gate or time already. The
+   planned alerts, such as "should be boarding", are written anew in the same moment as the widget, so one for a cancelled flight goes too.
+4. If a time moved: "should be boarding" has to come for the new time, and not for the old one.
+5. If the alert comes but the widget stays old, tell Claude. Until it is mended, a cancelled flight could still say "should be boarding".
+
+If nothing changes that day, follow two or three other flights. A cancelled one is the best test there is.
+
 ### To confirm on the first day
 
 Do these on FlightByte's free plan with the cap for extra flights at $0. Then the worst that can happen is that one of the month's 3 flights is
@@ -201,6 +217,18 @@ same month, which is the most it can be; 5 in 100 subscribe; a subscriber takes 
 - If every subscriber used all 10 flights every month: $0.50 a month with 10 people, $5 with 100, $19 with 1,000. Still less than they bring in.
 - Cloudflare stays at $0. Its free plan takes 100,000 requests and 100,000 database writes a day; 1,000 people make a few thousand. If it is ever
   too small, the paid plan is $5 a month.
+
+### If someone floods the server
+
+Two addresses answer anyone, without a pass: `/v1/health` and `/v1/service`. They give nothing away and never ask FlightByte, so a flood
+**can't cost money**. But every request counts towards the 100,000 a day, also one that is refused, so a limit inside the server wouldn't help:
+Cloudflare counts it before the server sees it. At one request a second for a day it is nearly used up.
+
+- **What happens then:** until midnight UTC (4 or 5 in the afternoon in California) Cloudflare turns everyone away, FlightByte's messages too. The app
+  says that the live service can't be reached and goes on with the free data. No live alerts come. Follows and subscriptions stay as they are.
+- **How you notice:** `node deploy.js check` fails, and Workers & Pages → `flightdash-live` shows the number of requests.
+- **What to do:** the $5 plan has 10 million requests a month and works at once. If it goes on, put the server on a domain of its own at Cloudflare:
+  there, one free rule can turn away an address that asks too often. Not needed to begin with.
 
 ### The monthly limit
 

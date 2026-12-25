@@ -680,4 +680,16 @@ extension LiveTests {
         XCTAssertTrue(plans.isSettled)
         await plans.settled(within: .seconds(60))
     }
+
+    /// Cloudflare turns everyone away when its free requests for the day are
+    /// used, and a hotel's Wi-Fi does until someone signs in. Neither is a word
+    /// from the service about this person.
+    func testAnAnswerFromSomethingInBetweenIsNoAnswer() {
+        for status in [401, 402, 403, 404, 429, 503, 511] {
+            XCTAssertEqual(LiveError(status: status, code: nil), .unavailable, "\(status)")
+        }
+        XCTAssertEqual(LiveError(status: 429, code: "day_limit"), .limit)
+        XCTAssertEqual(LiveError(status: 401, code: "no_pass"), .noPass)
+        XCTAssertEqual(LiveError(status: 402, code: "trial_used"), .trialUsed)
+    }
 }

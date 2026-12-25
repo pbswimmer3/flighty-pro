@@ -56,6 +56,9 @@ enum LiveError: Error, Equatable {
 
     init(status: Int, code: String?) {
         self = switch (status, code) {
+        // Not from the service, which always gives its reason: Cloudflare has
+        // used up its requests for the day, or a hotel's Wi-Fi wants a room number.
+        case (_, nil): .unavailable
         case (401, "no_proof"): .noProof
         case (401, _): .noPass
         case (402, _): .trialUsed

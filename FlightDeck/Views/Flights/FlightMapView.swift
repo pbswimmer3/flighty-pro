@@ -39,6 +39,9 @@ struct FlightMapView: View {
                 }
             }
         }
+        // Maps stay in their night look whatever the phone is set to: the
+        // aircraft and labels are drawn light-on-dark over imagery.
+        .environment(\.colorScheme, .dark)
         .onAppear {
             tracker.setVisible(true, on: "routeMap")
             startTracking()
@@ -69,9 +72,10 @@ struct FlightMapView: View {
     // and it only idles when no screen shows the aircraft at all.
 
     /// Live position is only worth polling for a real flight that's actually
-    /// flying — demo flights have no airframe to find.
+    /// flying. Sample flights have no airframe to find. How the flight was
+    /// added doesn't matter: ADS-B only needs the callsign.
     private func startTracking() {
-        guard flight.isLiveData, flight.isActive, let callSign = flight.callSign else {
+        guard !flight.isSample, flight.isActive, let callSign = flight.callSign else {
             tracker.stop()
             return
         }
@@ -84,9 +88,11 @@ struct FlightMapView: View {
             Map(initialPosition: .region(region(origin: origin, destination: destination)),
                 interactionModes: [.pan, .zoom]) {
 
-                MapPolyline(coordinates: GreatCircle.points(from: origin.coordinate,
-                                                            to: destination.coordinate))
-                    .stroke(Theme.accent, style: StrokeStyle(lineWidth: 2.5, dash: [6, 5]))
+                let lines = GreatCircle.lines(from: origin.coordinate, to: destination.coordinate)
+                ForEach(lines.indices, id: \.self) { n in
+                    MapPolyline(coordinates: lines[n])
+                        .stroke(Theme.accent, style: StrokeStyle(lineWidth: 2.5, dash: [6, 5]))
+                }
 
                 Annotation(origin.iata, coordinate: origin.coordinate) { airportDot }
                 Annotation(destination.iata, coordinate: destination.coordinate) { airportDot }
@@ -94,7 +100,7 @@ struct FlightMapView: View {
             .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
             .overlay {
                 TimelineView(.animation(minimumInterval: frameInterval,
-                                        paused: scenePhase != .active)) { timeline in
+                                        paused: scenePhase != .active || !showsAircraft)) { timeline in
                     Canvas { context, size in
                         drawAircraft(&context, size: size, proxy: proxy,
                                      origin: origin, destination: destination,
@@ -117,9 +123,12 @@ struct FlightMapView: View {
         return "\(base). \(badge)"
     }
 
-    private var frameInterval: Double? {
-        ProcessInfo.processInfo.isLowPowerModeEnabled ? 1.0 / 30.0 : nil
-    }
+    /// This map shows a whole route and can't be panned, so an aircraft crosses
+    /// one point of screen every minute or so. Drawing it at the display's
+    /// refresh rate cost a constant slice of CPU for motion nobody could see.
+    private var frameInterval: Double { tracker.track == nil ? 1 : 0.2 }
+
+    private var showsAircraft: Bool { tracker.track != nil || flight.effectivePhase.isAirborne }
 
     private var airportDot: some View {
         Circle()
@@ -224,13 +233,10 @@ struct FlightMapView: View {
     }
 
     private func region(origin: Airport, destination: Airport) -> MKCoordinateRegion {
-        let midLat = (origin.lat + destination.lat) / 2
-        let midLon = (origin.lon + destination.lon) / 2
-        let latDelta = max(abs(origin.lat - destination.lat) * 1.6, 4)
-        let lonDelta = max(abs(origin.lon - destination.lon) * 1.6, 4)
+        let extent = GreatCircle.extent(from: origin.coordinate, to: destination.coordinate)
         return MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: midLat, longitude: midLon),
-            span: MKCoordinateSpan(latitudeDelta: min(latDelta, 140),
-                                   longitudeDelta: min(lonDelta, 300)))
+            center: extent.middle,
+            span: MKCoordinateSpan(latitudeDelta: min(max(extent.latitude * 1.6, 4), 140),
+                                   longitudeDelta: min(max(extent.longitude * 1.6, 4), 300)))
     }
 }

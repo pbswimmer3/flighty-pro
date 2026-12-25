@@ -20,31 +20,30 @@ struct ConnectionView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    DemoBanner()
-                    if store.flights.count < 2 {
-                        emptyState
-                    } else {
-                        detectedSection
-                        pickerCard
-                        if let assessment {
-                            if assessment.inbound.destinationIATA == assessment.outbound.originIATA {
-                                AssessmentCard(assessment: assessment)
-                            } else {
-                                mismatchWarning
-                            }
+        ScrollView {
+            VStack(spacing: 14) {
+                DemoBanner()
+                if store.flights.count < 2 {
+                    emptyState
+                } else {
+                    detectedSection
+                    pickerCard
+                    if let assessment {
+                        if assessment.inbound.destinationIATA == assessment.outbound.originIATA {
+                            AssessmentCard(assessment: assessment)
+                        } else {
+                            mismatchWarning
                         }
                     }
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 24)
             }
-            .background(Theme.background)
-            .navigationTitle("Connection")
-            .onAppear(perform: autoSelect)
+            .padding(.horizontal)
+            .padding(.bottom, 24)
         }
+        .background(Theme.background)
+        .navigationTitle("Connection")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: autoSelect)
     }
 
     /// Preselect the first detected connection so the tab is useful instantly.
@@ -114,19 +113,36 @@ struct ConnectionView: View {
             Text(title)
                 .scaledFont(13, weight: .medium)
                 .foregroundStyle(Theme.textSecondary)
-            Picker(title, selection: selection) {
-                Text("None").lineLimit(1).tag(UUID?.none)
-                ForEach(store.flights) { flight in
-                    Text("\(flight.displayNumber) \(flight.originIATA)→\(flight.destinationIATA)")
-                        .lineLimit(1)
-                        .tag(UUID?.some(flight.id))
+            // A menu picker cuts its own label off at large text sizes, so the
+            // label is drawn here.
+            Menu {
+                Picker(title, selection: selection) {
+                    Text("None").tag(UUID?.none)
+                    ForEach(store.flights) { Text(name(of: $0)).tag(UUID?.some($0.id)) }
                 }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 6) {
+                    Text(chosen(selection.wrappedValue)).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.up.chevron.down").scaledFont(12, weight: .semibold)
+                        .accessibilityHidden(true)
+                }
+                .scaledFont(16)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
             .tint(Theme.accent)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(title)
+            .accessibilityValue(chosen(selection.wrappedValue))
         }
+    }
+
+    private func name(of flight: Flight) -> String {
+        "\(flight.displayNumber) \(flight.originIATA) → \(flight.destinationIATA)"
+    }
+
+    private func chosen(_ id: UUID?) -> String {
+        store.flights.first { $0.id == id }.map(name(of:)) ?? "None"
     }
 
     private var mismatchWarning: some View {
@@ -144,7 +160,7 @@ struct ConnectionView: View {
         ContentUnavailableView {
             Label("Track two flights to analyze a connection", systemImage: "arrow.triangle.branch")
         } description: {
-            Text("Add both legs of your trip in the Flights tab. Flight Dash auto-detects connections and rates your layover risk live.")
+            Text("Add both legs of your trip in the Flights tab. Flight Dash auto-detects connections and rates your layover risk live.").foregroundStyle(Theme.textSecondary)
         }
         .padding(.top, 40)
     }
@@ -164,6 +180,8 @@ private struct AssessmentCard: View {
                 .scaledFont(52, weight: .heavy)
                 .foregroundStyle(assessment.risk.color)
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
             Text("connection time at \(assessment.inbound.destinationIATA)")
                 .scaledFont(13, weight: .medium)
                 .foregroundStyle(Theme.textSecondary)
@@ -217,6 +235,12 @@ private struct AssessmentCard: View {
             }
             InfoRow(label: "Connection rule",
                     value: "\(assessment.isInternational ? "International" : "Domestic") · \(assessment.minimumConnectionMinutes) min minimum")
+            if assessment.outbound.originAirport?.hasResearchedConnectionTimes == false {
+                Text("Flight Dash has no figures for \(assessment.outbound.originIATA), so this is a typical minimum. Yours may be longer.")
+                    .scaledFont(12, weight: .medium)
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 

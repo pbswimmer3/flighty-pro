@@ -4,7 +4,7 @@
 
 # Flight Dash
 
-**A personal flight tracker for iPhone — live tracking, delay forecasts, and a lifetime Passport.**
+**A flight tracker for iPhone: live tracking, honest delay odds, and a logbook that stays yours.**
 
 ![iOS 17+](https://img.shields.io/badge/iOS-17%2B-0A84FF?logo=apple&logoColor=white)
 ![SwiftUI](https://img.shields.io/badge/SwiftUI-MapKit-FF9F0A?logo=swift&logoColor=white)
@@ -23,11 +23,7 @@
 
 <br />
 
-No accounts, no subscription, no backend. Open the project, press Run, and it
-works — Demo Mode gives you a live sample trip straight away.
-
-> Inspired by [Flighty](https://flighty.com), which is excellent — go buy it.
-> Flight Dash is an original personal-use app and contains no Flighty code or artwork.
+No accounts, no subscription, no server. Open the project, press Run, and add a real US flight by its number.
 
 ---
 
@@ -43,7 +39,7 @@ works — Demo Mode gives you a live sample trip straight away.
 - Flight cards with a live progress bar and status pill
 - Delays shown as ~~old time~~ **new time**, in the *airport's* timezone
 - Countdown to the next thing: boarding, gate close, landing
-- Alerts for check-in, boarding, departure, landing and bags — plus delay and gate changes
+- Alerts for check-in, boarding, departure, landing and bags, plus delays
 - Flights move to Past 30 minutes after landing
 
 </td>
@@ -55,7 +51,7 @@ works — Demo Mode gives you a live sample trip straight away.
 ### 📈 Arrival forecast
 
 - **Chance of delay**, a predicted arrival, and a likely arrival window
-- Built from 60 days of route history plus live conditions
+- Built from a year of US government on-time records plus live conditions
 - Always says what it's based on and what moved the number
 - Also on the page: timeline, gates, weather at both ends, "where's my plane"
 
@@ -78,12 +74,13 @@ works — Demo Mode gives you a live sample trip straight away.
 <td><img src="docs/screenshots/passport.png" alt="Passport" /></td>
 <td>
 
-### 🌍 Passport
+### 🌍 Logbook
 
 - Lifetime or per-year totals: flights, miles, hours, airports, countries
 - Route map weighted by how often you fly each city pair
 - Delay tracker: hours lost, on-time rate, worst airlines and airports
 - Records, most-flown aircraft, and searchable past flights
+- Import and export as a CSV file
 
 </td>
 </tr>
@@ -104,12 +101,11 @@ works — Demo Mode gives you a live sample trip straight away.
 <td><img src="docs/screenshots/connection.png" alt="Connection Assistant" /></td>
 <td>
 
-### 🔀 Connection Assistant
+### 🎲 Odds
 
-- Finds connections in your flights automatically
-- Rates them **Relaxed → Normal → Tight → Risky → Misconnect**
-- Uses live estimated times, not the schedule
-- Knows each airport's minimum connection time and terminal changes
+- Compare the regular nonstops on a US route by how often each arrives on time
+- Connection check: **Relaxed → Normal → Tight → Risky → Misconnect**
+- Uses the latest times, typical minimum connection times and terminal changes
 
 </td>
 </tr>
@@ -125,7 +121,10 @@ cd flighty-pro
 open FlightDeck.xcodeproj
 ```
 
-Pick an iPhone simulator and press **⌘R**. That's it — you need Xcode 16+ and nothing else.
+Pick an iPhone simulator and press **⌘R**. You need Xcode 16+ and nothing else.
+
+Unit tests: the `FlightDeck` scheme. Fresh-install walk-through, purchase and accessibility tests: the
+`FlightDeckUI` scheme.
 
 <details>
 <summary><b>Run it on your own iPhone</b> (free Apple ID is enough)</summary>
@@ -143,15 +142,18 @@ With a free account the app expires after 7 days — press ⌘R again to reinsta
 </details>
 
 <details>
-<summary><b>Track real flights</b> (optional, free key)</summary>
+<summary><b>How flights are found without a key</b></summary>
 
 <br />
 
-1. Create a free [RapidAPI](https://rapidapi.com) account and subscribe to **AeroDataBox** (the Basic plan is free).
-2. Paste the key into **Settings → Live flight lookups**.
-3. Switch **Demo Mode** off and add a flight by number, e.g. `DL 482`.
+- **US flights:** search by number. The usual times come from government on-time records bundled with the app, and
+  are marked as usual times until something confirms them.
+- **Anything else:** scan or import a boarding pass, a photo of one, a calendar event, an email or a file, or type
+  the flight in.
+- **On the day:** the aircraft's own position, from volunteer receivers, moves the estimate.
 
-Flights can be added any distance ahead. The free plan's live status reaches about a week out, so a flight further away starts from this week's timetable for the same flight number, is marked **Projected**, and swaps to the real schedule on its own once it's within a week. Anything the feed doesn't carry at all can be added by hand.
+Gates, terminals and cancellations need a paid data service, so the app doesn't claim to know them.
+[docs/live-service.md](docs/live-service.md) has the design and cost of adding one.
 
 </details>
 
@@ -168,31 +170,19 @@ Submit feedback from TestFlight and, a few minutes later, there's a GitHub issue
 
 ## Where the data comes from
 
-Everything except flight schedules is free and needs no key.
+Every source is free and none needs a key.
 
-```mermaid
-flowchart LR
-    FAA["FAA NAS Status<br/>airport delays"] --> App
-    NOAA["NOAA<br/>weather"] --> App
-    ADSB["adsb.lol<br/>live aircraft"] --> App
-    DB["adsbdb<br/>callsign → route"] --> App
-    Demo["Demo Mode<br/>(default)"] --> App
-    ADB["AeroDataBox<br/>🔑 optional key"] -.-> App
-    App(("Flight Dash"))
-```
+| Data | Source | Terms |
+|---|---|---|
+| Usual times and on-time records (US) | [Bureau of Transportation Statistics](https://www.transtats.bts.gov), bundled | US government |
+| Live aircraft positions | [adsb.lol](https://adsb.lol) | ODbL, credited in the app |
+| Callsign → route | [VRS standing data](https://github.com/vradarserver/standing-data) | CC0 |
+| Airlines | [Wikidata](https://www.wikidata.org), bundled | CC0 |
+| Airport delay programs (US) | [FAA NAS Status](https://nasstatus.faa.gov) | US government |
+| Weather, worldwide | [NOAA Aviation Weather](https://aviationweather.gov) | US government |
+| Airports | Curated `airports.json` and about 7,900 more from [mwgg/Airports](https://github.com/mwgg/Airports), bundled | MIT |
 
-| Data | Source | Key? |
-|---|---|:---:|
-| Airport delay programs (US) | [FAA NAS Status](https://nasstatus.faa.gov) | — |
-| Weather, worldwide | [NOAA Aviation Weather](https://aviationweather.gov) | — |
-| Live aircraft positions | [adsb.lol](https://adsb.lol) | — |
-| Callsign → route | [adsbdb](https://www.adsbdb.com) | — |
-| Airports | Bundled: curated `airports.json` + ~7,900 worldwide from [mwgg/Airports](https://github.com/mwgg/Airports) (MIT) | — |
-| Flight schedules & status | Demo Mode, or [AeroDataBox](https://aerodatabox.com) | 🔑 |
-
-**Demo Mode** builds a sample trip around the current time: one flight in the
-air, a JFK connection, tomorrow's flight, and a completed one. Airport status,
-weather and live traffic are always real.
+`scripts/build_ontime.py`, `scripts/build_airlines.py` and `scripts/build_world_airports.py` rebuild the bundled files.
 
 ---
 
@@ -202,20 +192,22 @@ SwiftUI, MapKit, iOS 17+, zero third-party dependencies.
 
 ```
 FlightDeck/
-├── Models/      Flight, Airport, PassportStats, FlightStage …  (pure values)
-├── Services/    Data providers, FAA, weather, ADS-B, forecaster, notifications
-├── Stores/      App state: flights, settings, delay history, live traffic
-├── Views/       Flights · Passport · Airports · Connection · Settings
-├── Utilities/   Great-circle math, dead reckoning, formatters
-└── Resources/   airports.json (curated), airports-world.json (fallback)
+├── Models/      Flight, FlightDraft, DelayProfile, PassportStats …  (pure values)
+├── Import/      Boarding passes, calendar, email, wallet passes, CSV
+├── Services/    On-time records, positions, FAA, weather, forecaster, alerts
+├── Stores/      App state: flights, settings, Plus, live traffic
+├── Views/       Flights · Odds · Logbook · Airports · Settings
+└── Resources/   airports, airlines, ontime.sqlite
+FlightDashShared/    What the app and the widgets both use
+FlightDashWidgets/   Home and Lock Screen widgets, Live Activity
 ```
 
 A few choices worth knowing:
 
 - **Times are stored in UTC and shown in the airport's timezone** — never the phone's.
-- **The Passport is computed from the flight log on demand**, so it can't drift out of sync.
-- **Estimates are labelled as estimates.** Extrapolated positions, generated demo history and missing coverage all say so on screen.
-- **Alerts are local notifications.** No server — so delay and gate-change alerts only fire while the app is open.
+- **The logbook is computed from the flight log on demand**, so it can't drift out of sync.
+- **Estimates are labelled as estimates.** Usual times, extrapolated positions and missing coverage all say so on screen.
+- **Alerts are local notifications.** No server, so a delay is noticed when the app is open or when iOS grants it a background refresh.
 
 More detail:
 [design notes](docs/design-notes.md) ·
@@ -227,32 +219,32 @@ More detail:
 
 ---
 
-## Not included (yet)
+## Not included
 
-Live Activities, widgets, a Watch app, push notifications, calendar import, and
-a test target. Live traffic is volunteer-fed, so coverage is patchy away from
-major hubs.
+A Watch app, push notifications, live gates and cancellations. Live traffic is volunteer-fed, so coverage is
+patchy away from major hubs.
 
 > ⚠️ Not an ATC tool. Never use it for navigation or separation.
 
 <div align="center">
-<sub>Screenshots are from the iOS Simulator in Demo Mode.</sub>
+<sub>Screenshots are from the iOS Simulator, showing a sample trip.</sub>
 </div>
 
 ## App Store
 
-Everything needed to list Flight Dash on TestFlight (outside testers) or the App Store: eight 6.9-inch screenshot cards (a 6.5-inch set is in `docs/store/screenshots/6.5/`), listing copy, review notes and privacy answers. The cards are rendered from real simulator captures of Demo Mode.
+Everything needed to list Flight Dash on TestFlight (outside testers) or the App Store: nine 6.9-inch screenshot cards (6.3-inch and 6.5-inch sets are next to it in `docs/store/screenshots/`), listing copy, review notes and privacy answers. The cards are rendered from real simulator captures.
 
 <div align="center">
-<img src="docs/store/screenshots/6.9/01-your-flight-live.png" width="23%" alt="your flight live">
-<img src="docs/store/screenshots/6.9/02-every-flight-one-glance.png" width="23%" alt="every flight one glance">
-<img src="docs/store/screenshots/6.9/03-who-is-around-you.png" width="23%" alt="who is around you">
-<img src="docs/store/screenshots/6.9/04-will-you-make-it.png" width="23%" alt="will you make it">
+<img src="docs/store/screenshots/6.9/01-your-flight-live.png" width="18%" alt="your flight live">
+<img src="docs/store/screenshots/6.9/02-who-is-around-you.png" width="18%" alt="who is around you">
+<img src="docs/store/screenshots/6.9/03-add-it-your-way.png" width="18%" alt="add it your way">
+<img src="docs/store/screenshots/6.9/04-how-they-did.png" width="18%" alt="how they did">
+<img src="docs/store/screenshots/6.9/05-will-you-make-it.png" width="18%" alt="will you make it">
 <br />
-<img src="docs/store/screenshots/6.9/05-passport.png" width="23%" alt="passport">
-<img src="docs/store/screenshots/6.9/06-airport-status.png" width="23%" alt="airport status">
-<img src="docs/store/screenshots/6.9/07-taxiway.png" width="23%" alt="taxiway">
-<img src="docs/store/screenshots/6.9/08-every-minute-lost.png" width="23%" alt="every minute lost">
+<img src="docs/store/screenshots/6.9/06-logbook.png" width="18%" alt="logbook">
+<img src="docs/store/screenshots/6.9/07-airport-status.png" width="18%" alt="airport status">
+<img src="docs/store/screenshots/6.9/08-taxiway.png" width="18%" alt="taxiway">
+<img src="docs/store/screenshots/6.9/09-every-minute-lost.png" width="18%" alt="every minute lost">
 </div>
 
 | What | Where |
@@ -264,5 +256,5 @@ Everything needed to list Flight Dash on TestFlight (outside testers) or the App
 | Privacy policy | [docs/privacy-policy.md](docs/privacy-policy.md) |
 | UI review | [docs/ui-review.md](docs/ui-review.md) |
 | Store strategy and card spec | [docs/store/store-review.md](docs/store/store-review.md) |
-| Regenerate | `python scripts/capture_screens.py --branch <branch> --out docs/store/raw` (Codemagic simulator), then `python scripts/make_store_cards.py`, then `python scripts/check_listing.py` |
+| Regenerate | `SIM_UDID=<booted iPhone 17 Pro Max> LOOKS=dark scripts/screens.sh <FlightDeck.app> build/shots`, copy the pictures without their `dark-` prefix into `docs/store/raw/`, then `python scripts/make_store_cards.py` (needs Pillow) and `python scripts/check_listing.py` |
 | Share image, contact sheet | [share-image.png](docs/store/share-image.png) · [contact-sheet.png](docs/store/contact-sheet.png) |

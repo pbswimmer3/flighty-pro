@@ -4,7 +4,7 @@ import SwiftUI
 /// and the `screenshots` workflow in codemagic.yaml).
 ///
 /// Inert unless the app is launched with `-FDScreenshot <scene>`. In that mode:
-/// Demo Mode is forced on, no permission prompt is ever shown, and the root
+/// the sample trip is loaded, no permission prompt is ever shown, and the root
 /// view jumps straight to the requested scene.
 ///
 /// To add a scene: add a case, give it a `tab` (or `.none` if it needs a
@@ -12,7 +12,8 @@ import SwiftUI
 enum ScreenshotMode {
 
     enum Scene: String, CaseIterable {
-        case flights, detail, tracking, passport, airports, airportTraffic, delays, connection, settings
+        case welcome, add, plus, compare
+        case flights, odds, detail, tracking, passport, airports, airportTraffic, delays, connection, settings
         // `forecast` is deliberately absent: FlightDetailView has no scroll
         // anchor for the forecast card, and adding one means editing a view.
 
@@ -21,11 +22,15 @@ enum ScreenshotMode {
             switch self {
             case .flights: 0
             case .passport: 1
-            case .connection: 3
+            case .odds: 3
             case .settings: 4
-            case .detail, .tracking, .airports, .airportTraffic, .delays: nil
+            case .welcome, .add, .plus, .compare: nil
+            case .connection, .detail, .tracking, .airports, .airportTraffic, .delays: nil
             }
         }
+
+        /// Scenes that read the logbook totals get ~10 extra past flights.
+        var showsPastFlights: Bool { self == .passport || self == .delays }
     }
 
     /// The requested scene, parsed once from the process arguments.
@@ -37,21 +42,16 @@ enum ScreenshotMode {
 
     static var isActive: Bool { scene != nil }
 
-    /// Scenes that read the Passport stats get ~10 extra past flights.
-    static var seedsPastFlights: Bool { scene == .passport || scene == .delays }
-
-    /// Call right after the store is built. In-memory only, screenshot mode only.
+    /// Call right after the store is built. In-memory only, screenshot mode only:
+    /// without a scene, every start would put made-up flights in someone's list.
     @MainActor
-    static func seed(_ store: FlightStore) {
-        guard seedsPastFlights else { return }
+    static func seed(_ store: FlightStore, for scene: Scene? = ScreenshotMode.scene) {
+        guard let scene else { return }
+        store.seedScreenshotFlights(DemoFlightProvider.sampleFlights())
+        guard scene.showsPastFlights else { return }
         store.seedScreenshotFlights(DemoFlightProvider.screenshotPastFlights())
     }
 
-    /// Call once at startup, before the stores are built.
-    static func prepare() {
-        guard isActive else { return }
-        UserDefaults.standard.set(true, forKey: "demoMode")
-    }
 }
 
 /// Standalone screens for scenes that are normally reached by tapping.
@@ -74,6 +74,17 @@ struct ScreenshotRoot: View {
                 if let a = AirportDatabase.shared.airport(iata: "JFK") { AirportDetailView(airport: a) }
             case .airportTraffic:
                 if let a = AirportDatabase.shared.airport(iata: "JFK") { AirportTrafficView(airport: a) }
+            case .connection:
+                ConnectionView()
+            case .compare:
+                if let route = RouteComparison(from: "SFO", to: "JFK") { RouteComparisonView(comparison: route) }
+            // These bring their own navigation bar, so they stand as sheets do.
+            case .welcome:
+                Color.clear.sheet(isPresented: .constant(true)) { WelcomeView() }
+            case .add:
+                Color.clear.sheet(isPresented: .constant(true)) { AddFlightView() }
+            case .plus:
+                Color.clear.sheet(isPresented: .constant(true)) { PlusView() }
             case .delays:
                 DelayTrackerView(stats: store.passport())
             default:

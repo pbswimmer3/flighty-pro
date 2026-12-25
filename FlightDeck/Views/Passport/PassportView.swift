@@ -19,7 +19,7 @@ struct PassportView: View {
         return NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 14) {
-                    DemoBanner(text: "Demo Mode · this Passport includes sample flights. Add your own and the numbers are yours.")
+                    DemoBanner(text: "Counted from sample flights. Add your own and the numbers are yours.")
 
                     if scopes.count > 1 {
                         ScopePicker(scopes: scopes, selection: $scope)
@@ -52,9 +52,10 @@ struct PassportView: View {
                 .padding(.bottom, 30)
             }
             .background(Theme.background)
-            .navigationTitle("Passport")
+            .navigationTitle("Logbook")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { LogbookFileMenu() } }
             .navigationDestination(for: Flight.self) { flight in
-                FlightDetailView(flightID: flight.id)
+                FlightDetailView(flightID: flight.id).id(flight.id)
             }
         }
     }
@@ -75,6 +76,7 @@ struct PassportView: View {
                              systemImage: "globe",
                              color: Theme.cyan)
             }
+            .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 PassportTile(value: Fmt.longDuration(stats.totalAirTime),
                              caption: "Time in the air",
@@ -87,6 +89,7 @@ struct PassportView: View {
                              systemImage: "mappin.and.ellipse",
                              color: Theme.green)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -120,8 +123,8 @@ struct PassportView: View {
                               value: "\(delays.delayedFlights)",
                               color: delays.delayedFlights > 0 ? Theme.orange : Theme.green)
                     StatBlock(caption: "On time",
-                              value: Fmt.percent(delays.onTimeRate),
-                              color: Theme.green)
+                              value: delays.onTimeText,
+                              color: delays.flightsCounted > 0 ? Theme.green : Theme.textPrimary)
                     StatBlock(caption: "Time lost",
                               value: Fmt.longDuration(delays.totalDelayInterval),
                               color: Theme.orange)
@@ -216,7 +219,7 @@ struct PassportView: View {
                     }
                 }
             } else {
-                Text("No aircraft types recorded yet. They arrive automatically with live flight lookups.")
+                Text("No aircraft types recorded yet. Flight Dash notes the type when it picks up your aircraft's signal.")
                     .scaledFont(13, weight: .medium)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -309,7 +312,7 @@ struct PassportView: View {
                 Image(systemName: "clock.arrow.circlepath")
                     .scaledFont(17, weight: .bold, design: .default)
                     .foregroundStyle(Theme.accent)
-                    .frame(width: 26)
+                    .frame(minWidth: 26)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Past Flights")
                         .scaledFont(15, weight: .heavy)
@@ -336,9 +339,9 @@ struct PassportView: View {
 
     private var emptyState: some View {
         ContentUnavailableView {
-            Label("Your Passport is empty", systemImage: "book.closed.fill")
+            Label("Your logbook is empty", systemImage: "book.closed.fill")
         } description: {
-            Text("Every flight you take gets folded in here automatically once it lands — distance, hours in the air, airports, airlines, aircraft and every minute you've lost to delays.")
+            Text("Flights move here by themselves after landing. To bring your history over from another app, export a CSV file there and import it with the menu above.").foregroundStyle(Theme.textSecondary)
         } actions: {
             if scope != .allTime {
                 Button("Show all time") { scope = .allTime }

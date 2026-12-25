@@ -3,8 +3,7 @@ import UserNotifications
 
 /// Flight alerts, delivered without a server.
 ///
-/// The app has no push certificate and no backend — Flighty's alerts are
-/// server-pushed, and matching that would need both. What *is* possible, and
+/// The app has no push certificate and no backend. What *is* possible, and
 /// what this does, is hand iOS the whole schedule up front as local
 /// notifications: boarding, gate close, push-back, an hour before landing,
 /// touchdown, bags. Those fire on time whether or not the app is running,
@@ -36,8 +35,23 @@ final class NotificationService: ObservableObject {
     private let center = UNUserNotificationCenter.current()
     private let foregroundPresenter = ForegroundPresenter()
 
+    /// Called with the flight whose alert was tapped. A tap can start the app,
+    /// arriving before anyone is listening, so the last one is kept.
+    var onOpen: ((UUID) -> Void)? {
+        didSet {
+            guard let id = tappedFlight, let onOpen else { return }
+            tappedFlight = nil
+            onOpen(id)
+        }
+    }
+    private var tappedFlight: UUID?
+
     private init() {
         center.delegate = foregroundPresenter
+        foregroundPresenter.onTap = { [weak self] id in
+            guard let self else { return }
+            if let onOpen = self.onOpen { onOpen(id) } else { self.tappedFlight = id }
+        }
     }
 
     // MARK: - Authorization
@@ -67,13 +81,31 @@ final class NotificationService: ObservableObject {
 
     // MARK: - Scheduled alerts
 
+    private var latestSync = 0
+    private var syncing: Task<Void, Never>?
+
     /// Rebuild the entire pending schedule from the current flights.
     ///
     /// Idempotent by construction: everything this app scheduled is cleared and
     /// re-derived, so a flight that moved by an hour doesn't leave a stale
     /// boarding alert behind. Cheap enough to call on every store mutation.
-    func sync(flights: [Flight], preferences: NotificationPreferences, now: Date = .now) async {
+    func sync(flights: [Flight], preferences: NotificationPreferences) async {
+        // One at a time, and only the newest list counts. Overlapping passes
+        // could leave behind an alert for a flight that was just deleted.
+        latestSync += 1
+        let mine = latestSync, previous = syncing
+        let task = Task {
+            await previous?.value
+            guard mine == latestSync else { return }
+            await rebuild(flights: flights, preferences: preferences)
+        }
+        syncing = task
+        await task.value
+    }
+
+    private func rebuild(flights: [Flight], preferences: NotificationPreferences) async {
         let pending = await center.pendingNotificationRequests()
+        let now = Date.now
         let ours = pending.map(\.identifier).filter { $0.hasPrefix(Self.prefix) }
         if !ours.isEmpty { center.removePendingNotificationRequests(withIdentifiers: ours) }
 
@@ -83,7 +115,8 @@ final class NotificationService: ObservableObject {
         }
 
         let candidates = flights
-            .filter { $0.phase != .cancelled }
+            // A made-up flight must never buzz like a real one.
+            .filter { $0.phase != .cancelled && $0.phase != .diverted && !$0.isSample }
             .flatMap { scheduledRequests(for: $0, preferences: preferences, now: now) }
             .sorted { $0.date < $1.date }
             .prefix(Self.maxPending)
@@ -116,7 +149,9 @@ final class NotificationService: ObservableObject {
 
         func add(_ alert: FlightAlert, at date: Date, title: String, body: String) {
             guard preferences.allows(alert),
-                  date > now.addingTimeInterval(30),
+                  // The copy iOS held was just cleared, so one due in a few
+                  // seconds has to go back too.
+                  date > now,
                   date < horizon else { return }
             let content = UNMutableNotificationContent()
             content.title = title
@@ -132,7 +167,8 @@ final class NotificationService: ObservableObject {
 
         let number = flight.displayNumber
         let route = "\(flight.originIATA) → \(flight.destinationIATA)"
-        let gate = flight.departureGate.map { "Gate \($0)" } ?? "Gate not posted yet"
+        let gate = flight.departureGate.map { "Gate \($0) at \(flight.originIATA)." }
+            ?? "Check the screens at \(flight.originIATA) for your gate."
         let departsLocal = Fmt.time(flight.bestDeparture, airportIATA: flight.originIATA)
         let arrivesLocal = Fmt.time(flight.bestArrival, airportIATA: flight.destinationIATA)
 
@@ -141,25 +177,28 @@ final class NotificationService: ObservableObject {
             body: "\(route) tomorrow, departing \(departsLocal). Check-in should be open now.")
 
         add(.boarding, at: flight.boardingStartsAt,
-            title: "\(number) is boarding",
-            body: "\(gate) at \(flight.originIATA). Departs \(departsLocal).")
+            title: "\(number) should be boarding",
+            body: "\(gate) Departs \(departsLocal).")
 
         add(.gateClose, at: flight.gateClosesAt,
             title: "\(number) doors close soon",
-            body: "\(gate) at \(flight.originIATA) closes about now — departure is \(departsLocal).")
+            body: "\(gate) Departs \(departsLocal).")
 
         add(.departure, at: flight.bestDeparture,
-            title: "\(number) is departing",
-            body: "Pushing back from \(flight.originIATA). Lands \(arrivesLocal) at \(flight.destinationIATA).")
+            title: "\(number) is due to depart",
+            body: "From \(flight.originIATA), landing \(arrivesLocal) at \(flight.destinationIATA).")
 
-        add(.landingSoon, at: flight.bestArrival.addingTimeInterval(-3600),
-            title: "\(number) lands in about an hour",
-            body: "Arriving \(arrivesLocal) at \(flight.destinationIATA).")
+        // Seen on the ground already, it has nothing left to announce but bags.
+        if !flight.phase.isComplete {
+            add(.landingSoon, at: flight.bestArrival.addingTimeInterval(-3600),
+                title: "\(number) should land in about an hour",
+                body: "Arriving \(arrivesLocal) at \(flight.destinationIATA).")
 
-        add(.landing, at: flight.bestArrival,
-            title: "\(number) has landed",
-            body: "Touchdown at \(flight.destinationIATA)."
-                + (flight.arrivalGate.map { " Gate \($0)." } ?? ""))
+            add(.landing, at: flight.bestArrival,
+                title: "\(number) should be landing",
+                body: "Due \(arrivesLocal) at \(flight.destinationIATA)."
+                    + (flight.arrivalGate.map { " Gate \($0)." } ?? ""))
+        }
 
         add(.bags, at: flight.bagsExpectedAt,
             title: flight.baggageClaim.map { "Bags at claim \($0)" } ?? "Bags should be out",
@@ -201,7 +240,7 @@ final class NotificationService: ObservableObject {
         guard isAuthorized else { return }
         let content = UNMutableNotificationContent()
         content.title = "Flight Dash alerts are on"
-        content.body = "This is what a boarding or gate-change alert will look like."
+        content.body = "This is what a boarding alert will look like."
         content.sound = .default
         let request = UNNotificationRequest(
             identifier: "\(Self.prefix)test.\(UUID().uuidString)",
@@ -219,10 +258,27 @@ final class NotificationService: ObservableObject {
 /// Without a delegate, iOS suppresses notifications while the app is
 /// foregrounded — which is exactly when someone sitting on the flight page
 /// most wants to see the gate change.
+///
+/// With completion handlers, not `async`: iOS insists on the answer to a tap on
+/// the main thread, and an `async` version gives it on another one, which ends
+/// the app.
 private final class ForegroundPresenter: NSObject, UNUserNotificationCenterDelegate {
+    var onTap: (@MainActor (UUID) -> Void)?
+
     func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                willPresent notification: UNNotification) async
-    -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        // Every alert is threaded by its flight.
+        let id = UUID(uuidString: response.notification.request.content.threadIdentifier)
+        Task { @MainActor in
+            if let id { onTap?(id) }
+            completionHandler()
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound, .list])
     }
 }

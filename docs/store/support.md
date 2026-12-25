@@ -7,43 +7,45 @@
 
 ## Getting started
 
-1. Open the app. The Welcome sheet explains what you are looking at; tap **Explore the sample trip**.
-2. You start in **Demo Mode**: a sample trip with made-up flights, labelled on screen. Airport status, weather and live aircraft are always real.
-3. Add a real flight by hand: **Add Flight → Add your real flight**. No key needed.
-4. For lookups by flight number, get a free AeroDataBox key:
-   1. Sign up at rapidapi.com.
-   2. Find AeroDataBox and subscribe to the free **Basic** plan.
-   3. Copy your RapidAPI key.
-   4. In Flight Dash, open **Settings**, paste it under **Live flight lookups**, and turn off **Demo Mode**.
+1. Tap **+** and enter a flight number and date. Flights within the US are found in the built-in timetable, with no account or key.
+2. For any other flight, scan your boarding pass, or use a photo, your calendar, a confirmation email or a file. You can also type it in.
+3. Check the times against your ticket and tap **Add**.
+4. Just looking? Tap **Load Sample Trip** on the empty Flights tab. The samples go when you add a real flight.
 
 ## Common questions
 
-**Why do I see flights I didn't add?**
-That is the sample trip from Demo Mode. Remove a flight from its page (••• menu → Remove Flight), or all of them with Settings → Remove All Flights. To bring the samples back, tap **Load Sample Trip** on the empty Flights tab.
+**My flight isn't found.**
+The timetable covers flights within the US that ran in the past year on Alaska, Allegiant, American, Delta, Frontier, JetBlue, Southwest and United, including their regional partners. Import other flights or enter them yourself; tracking on the day works the same way.
 
-**How do I track a real flight?**
-Add it by hand, or add your free AeroDataBox key (above) and search by flight number. Pull down on a flight to refresh it.
+**Does it know about gate changes and cancellations?**
+No. Those come from your airline, so keep its app handy. Flight Dash follows the signal the aircraft broadcasts: takeoff, position and landing.
+
+**What are "usual times"?**
+The times that flight number normally keeps, from US government records. They are not a promise for your date. Check them against your ticket, and tap **Edit times or gate** on the flight page to correct them.
 
 **The map says "No ADS-B coverage here".**
 Live aircraft positions come from a volunteer receiver network. Big airports are well covered; smaller ones can have gaps. The app says so instead of showing an empty sky.
 
-**An alert didn't arrive for a delay or a gate change.**
-Those are found when the app refreshes, so Flight Dash needs to be open. Boarding, gate-close, departure, landing and baggage alerts are scheduled on your iPhone and arrive with the app closed.
+**An alert didn't arrive for a delay.**
+Delays are found when the app refreshes, while it is open or when iOS lets it run in the background. Open Flight Dash when it matters. Boarding, gate-close, departure, landing and baggage alerts are scheduled on your iPhone from the times the app has, and arrive with the app closed. There are no alerts for gate changes or cancellations, because only the airline knows those.
 
 **The times look wrong.**
 Every time is shown in the airport's own time zone, as on your boarding pass. A departure from New York shows New York time even if you are in London.
 
-**Can I add a flight months ahead?**
-Yes. If the live feed doesn't reach that date yet (about a week ahead on the free plan), it is shown as **Projected** from this week's timetable and switches to the real schedule once it is in range and you open the app.
+**Can I bring in my flights from another app?**
+Yes, if it can export a CSV file. In the **Logbook** tab, open the menu and tap **Import CSV**. Flights you already have are skipped. **Export CSV** takes everything out again.
+
+**What is Flight Dash Plus?**
+One optional payment, not a subscription. It compares the regular nonstop flights on a US route by their on-time records, and shows later flights on your route if yours goes wrong. Everything else is free. Bought it before? Settings → **Flight Dash Plus** → **Restore Purchase**. Refunds are handled by Apple at reportaproblem.apple.com.
 
 **How do I delete everything?**
-Settings → **Remove All Flights** (this also clears your Passport) and **Clear Punctuality History**. Deleting the app removes everything, including your key.
+Settings → **Remove All Flights** (this also clears your logbook) and **Clear Punctuality History**. Deleting the app removes the same. iOS can keep small Keychain items, such as a data key, after an app is deleted; if you install Flight Dash again, it clears them the first time it opens.
 
-**Is my key safe?**
-It is stored on this device, in the app's preferences, and is only sent to AeroDataBox with your own lookups. Clear the field in Settings to remove it any time.
+**I added an AeroDataBox key before. Does it still work?**
+Yes. It is under Settings → **Your data key**, and is now kept in the iPhone's Keychain.
 
-**Does it work on iPad, Apple Watch or with widgets?**
-No. Flight Dash is an iPhone app (iOS 17 or later) with no widgets or Watch app.
+**Does it work on iPad or Apple Watch?**
+No. Flight Dash is an iPhone app (iOS 17 or later), with widgets and a Live Activity.
 
 **Does it collect my data?**
 No. There is no account, no server, no analytics and no ads, and the app never asks for your location. See the privacy policy: https://pbswimmer3.github.io/flight-dash/privacy/.
@@ -54,4 +56,4 @@ Positions shown on maps are estimates. Flight Dash is not an air-traffic-control
 
 ## About
 
-Flight Dash is an independent app. It is not affiliated with, endorsed by or sponsored by any airline, airport or data provider. Airport status comes from the FAA, weather from NOAA, live aircraft positions from the adsb.lol community network, routes from adsbdb, and flight schedules from AeroDataBox when you add your own key.
+Flight Dash is an independent app. It is not affiliated with, endorsed by or sponsored by any airline, airport or data provider. Airport status comes from the FAA, weather from NOAA, live aircraft positions from the adsb.lol community network, and on-time records from the US Bureau of Transportation Statistics.

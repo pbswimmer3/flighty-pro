@@ -19,6 +19,11 @@ struct FlightChange: Identifiable, Equatable {
     /// people to ignore the app.
     static let materialMinutes = 10
 
+    /// With no schedule service, a late departure is only an aircraft that is
+    /// still on the ground, and the estimate creeps up a little with every
+    /// look. Passing one of these is news; the creeping in between is not.
+    private static let waitMarks = [25, 60, 120, 240]
+
     static func between(_ old: Flight, _ new: Flight) -> [FlightChange] {
         var changes: [FlightChange] = []
         let number = new.displayNumber
@@ -64,8 +69,20 @@ struct FlightChange: Identifiable, Equatable {
         // the message says how late the flight is rather than how much the
         // guess moved since the last poll.
 
-        let departureShift = new.departureDelayMinutes - old.departureDelayMinutes
-        if abs(departureShift) >= materialMinutes, new.phase != .cancelled {
+        // Once it has left, "now departing 8:55" is old news. What a late
+        // start does to the arrival is still worth knowing.
+        let hasLeft = new.actualDeparture != nil || new.phase == .enRoute || new.phase.isComplete
+        let departureShift = hasLeft ? 0 : new.departureDelayMinutes - old.departureDelayMinutes
+        if !new.isLiveData {
+            if !hasLeft, new.phase != .cancelled,
+               waitMarks.contains(where: { old.departureDelayMinutes < $0 && new.departureDelayMinutes >= $0 }) {
+                let due = Fmt.time(new.scheduledDeparture, airportIATA: new.originIATA)
+                changes.append(FlightChange(
+                    alert: .delay,
+                    title: "\(number) hasn't taken off yet",
+                    body: "It was due to leave \(new.originIATA) at \(due), and its aircraft is still on the ground there."))
+            }
+        } else if abs(departureShift) >= materialMinutes, new.phase != .cancelled {
             let local = Fmt.time(new.bestDeparture, airportIATA: new.originIATA)
             changes.append(FlightChange(
                 alert: .delay,
@@ -134,9 +151,8 @@ struct FlightChange: Identifiable, Equatable {
 
         // MARK: Inbound aircraft
         //
-        // The single biggest predictor of a departure delay, and the one
-        // Flighty leans on hardest — worth an alert of its own, well before
-        // the airline moves the departure time.
+        // The single biggest predictor of a departure delay, and worth an
+        // alert of its own, well before the airline moves the departure time.
 
         if let inbound = new.inbound,
            inbound.isDelayed,

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Only the keys Xcode's INFOPLIST_KEY_ settings can't express. Everything
+	     else is generated from build settings. -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.personal.flightdeck.refresh</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Flight Dash uses the camera to read the barcode on your boarding pass. Nothing is recorded or sent anywhere.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Flight Dash looks through your calendar for flights you can add. It reads events on this iPhone only and never changes them.</string>
+	<!-- Offered in the share sheet for passes, calendar files and PDFs. Never
+	     the default for any of them. -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Boarding pass or itinerary</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.apple.pkpass</string>
+				<string>com.apple.pkpass-data</string>
+				<string>com.apple.ical.ics</string>
+				<string>com.adobe.pdf</string>
+			</array>
+		</dict>
+	</array>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.personal.flightdeck</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>flightdash</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

@@ -18,9 +18,14 @@ final class DelayHistoryStore: ObservableObject {
     @Published private(set) var observations: [DelayObservation] = []
     @Published private(set) var lastBackfill: [String: Date] = [:]
 
-    init() {
-        load()
-        prune()
+    private let fileURL: URL
+    /// Until the file has been read, nothing may be written over it. A launch
+    /// before the iPhone's first unlock finds it unreadable, not empty.
+    private var isLoaded = false
+
+    init(fileURL: URL = DelayHistoryStore.defaultFileURL) {
+        self.fileURL = fileURL
+        loadIfNeeded()
     }
 
     // MARK: - Reading
@@ -42,6 +47,7 @@ final class DelayHistoryStore: ObservableObject {
     }
 
     func markBackfilled(originIATA: String, destinationIATA: String, at date: Date = .now) {
+        loadIfNeeded()
         lastBackfill["\(originIATA.uppercased())-\(destinationIATA.uppercased())"] = date
         save()
     }
@@ -64,6 +70,11 @@ final class DelayHistoryStore: ObservableObject {
     /// `.simulated` one for the same leg: the user was on the plane.
     @discardableResult
     func ingest(_ incoming: [DelayObservation]) -> Int {
+        loadIfNeeded()
+        // Older than the record goes back: adding it only for `prune` to drop
+        // it again would count as a change, and rewrite the file, every time.
+        let cutoff = Self.cutoff()
+        let incoming = incoming.filter { $0.scheduledDeparture >= cutoff }
         guard !incoming.isEmpty else { return 0 }
 
         var byKey = Dictionary(observations.map { ($0.dedupKey, $0) },
@@ -105,6 +116,7 @@ final class DelayHistoryStore: ObservableObject {
     }
 
     func clearAll() {
+        loadIfNeeded()
         observations = []
         lastBackfill = [:]
         save()
@@ -113,38 +125,68 @@ final class DelayHistoryStore: ObservableObject {
     /// Drop anything past the retention horizon, and any simulated record once
     /// real data exists for the same leg.
     private func prune(now: Date = .now) {
-        let cutoff = now.addingTimeInterval(-Double(DelayObservation.retentionDays) * 86_400)
+        let cutoff = Self.cutoff(now)
         observations.removeAll { $0.scheduledDeparture < cutoff }
+    }
+
+    private static func cutoff(_ now: Date = .now) -> Date {
+        now.addingTimeInterval(-Double(DelayObservation.retentionDays) * 86_400)
     }
 
     // MARK: - Persistence
 
-    private struct Payload: Codable {
+    private struct Payload: Encodable {
+        /// Files from before this was written hold flights nobody watched, and
+        /// sample ones, as flights that ran on time.
+        var version = 2
         var observations: [DelayObservation]
         var lastBackfill: [String: Date]
     }
 
-    private static var fileURL: URL {
+    /// Record by record, so one that can't be read costs only itself.
+    private struct StoredPayload: Decodable {
+        var version: Int?
+        var observations: [Lenient<DelayObservation>]
+        var lastBackfill: [String: Date]?
+    }
+
+    nonisolated static var defaultFileURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("delay-history.json")
     }
 
     private func save() {
+        guard isLoaded else { return }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let payload = Payload(observations: observations, lastBackfill: lastBackfill)
         if let data = try? encoder.encode(payload) {
-            try? data.write(to: Self.fileURL, options: .atomic)
+            try? data.write(to: fileURL, options: .atomic)
         }
     }
 
-    private func load() {
+    /// Read the record, unless that has already worked.
+    func loadIfNeeded() {
+        guard !isLoaded else { return }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { isLoaded = true; return }
+        guard let data = try? Data(contentsOf: fileURL) else { return }
+        isLoaded = true
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let data = try? Data(contentsOf: Self.fileURL),
-              let payload = try? decoder.decode(Payload.self, from: data) else { return }
-        observations = payload.observations.sorted { $0.scheduledDeparture > $1.scheduledDeparture }
-        lastBackfill = payload.lastBackfill
+        guard let payload = try? decoder.decode(StoredPayload.self, from: data) else {
+            FlightFile.setAside(fileURL)
+            return
+        }
+        let readable = payload.observations.compactMap(\.value)
+        if readable.count < payload.observations.count { FlightFile.setAside(fileURL) }
+        // Earlier versions generated practice history for sample flights and
+        // stored it here, where it then counted toward real forecasts. Their
+        // records of flown flights go too: `FlightStore` adds the genuine ones
+        // back from the log as it loads.
+        observations = readable.filter { payload.version == nil ? $0.source == .provider : $0.source.isReal }
+            .sorted { $0.scheduledDeparture > $1.scheduledDeparture }
+        lastBackfill = payload.lastBackfill ?? [:]
+        prune()
     }
 }

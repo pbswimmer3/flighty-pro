@@ -14,7 +14,7 @@ struct PassportMapView: View {
 
     private struct DrawnRoute: Identifiable {
         var id: String
-        var coordinates: [CLLocationCoordinate2D]
+        var lines: [[CLLocationCoordinate2D]]
         var weight: Double        // 0…1 relative to the most-flown route
         var count: Int
     }
@@ -27,9 +27,9 @@ struct PassportMapView: View {
             else { return nil }
             return DrawnRoute(
                 id: route.id,
-                coordinates: GreatCircle.points(from: origin.coordinate,
-                                                to: destination.coordinate,
-                                                count: 48),
+                lines: GreatCircle.lines(from: origin.coordinate,
+                                         to: destination.coordinate,
+                                         count: 48),
                 weight: peak <= 0 ? 0 : Double(route.count) / peak,
                 count: route.count)
         }
@@ -50,11 +50,13 @@ struct PassportMapView: View {
     var body: some View {
         Map(position: $camera, interactionModes: interactive ? [.pan, .zoom] : []) {
             ForEach(drawnRoutes) { route in
-                MapPolyline(coordinates: route.coordinates)
-                    .stroke(Theme.accent.opacity(0.35 + 0.5 * route.weight),
-                            style: StrokeStyle(lineWidth: 1 + 3.5 * route.weight,
-                                               lineCap: .round,
-                                               lineJoin: .round))
+                ForEach(route.lines.indices, id: \.self) { n in
+                    MapPolyline(coordinates: route.lines[n])
+                        .stroke(Theme.accent.opacity(0.35 + 0.5 * route.weight),
+                                style: StrokeStyle(lineWidth: 1 + 3.5 * route.weight,
+                                                   lineCap: .round,
+                                                   lineJoin: .round))
+                }
             }
             ForEach(visitedAirports) { airport in
                 Annotation(airport.iata, coordinate: airport.coordinate) {
@@ -74,6 +76,9 @@ struct PassportMapView: View {
                             showsTraffic: false))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Map of \(stats.airports.count) airports and \(stats.routes.count) routes you've flown")
+        // Maps stay in their night look whatever the phone is set to: the
+        // aircraft and labels are drawn light-on-dark over imagery.
+        .environment(\.colorScheme, .dark)
         .onAppear { camera = .automatic }
     }
 }
@@ -92,7 +97,7 @@ struct PassportMapCard: View {
                 .overlay(alignment: .topTrailing) {
                     Text("Line weight = how often you fly it")
                         .scaledFont(11, weight: .semibold)
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(.white.opacity(0.85))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 4)
                         .background(.black.opacity(0.6), in: Capsule())

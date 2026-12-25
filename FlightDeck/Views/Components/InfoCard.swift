@@ -55,6 +55,7 @@ struct StatBlock: View {
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                .padding(.horizontal, 4)
             Text(caption.uppercased())
                 .scaledFont(11, weight: .bold)
                 .kerning(0.8)
@@ -66,8 +67,8 @@ struct StatBlock: View {
     }
 }
 
-/// Circular airline monogram (Flighty shows airline logos; we render a
-/// two-letter carrier code in a colored disc — original, no trademarked art).
+/// Circular airline monogram: the two-letter code in a coloured disc, so no
+/// airline's trademarked art is used.
 struct AirlineBadge: View {
     let code: String
     var size: CGFloat = 40
@@ -85,6 +86,9 @@ struct AirlineBadge: View {
             Circle().fill(color.opacity(0.22))
             Text(code)
                 .scaledFont(max(11, size * 0.38), weight: .heavy)
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
+                .padding(.horizontal, 3)
                 .foregroundStyle(color)
         }
         .frame(width: size, height: size)

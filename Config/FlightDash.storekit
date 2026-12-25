@@ -1,0 +1,20 @@
+{
+  "identifier" : "F1D45A01",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "14.99",
+      "familyShareable" : true,
+      "internalID" : "F1D45A02",
+      "localizations" : [
+        { "description" : "Compare flights and see your backups", "displayName" : "Flight Dash Plus", "locale" : "en_US" }
+      ],
+      "productID" : "com.personal.flightdeck.plus",
+      "referenceName" : "Flight Dash Plus",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {},
+  "subscriptionGroups" : [],
+  "version" : { "major" : 3, "minor" : 0 }
+}

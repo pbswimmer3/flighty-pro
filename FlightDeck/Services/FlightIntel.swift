@@ -1,9 +1,8 @@
 import Foundation
 import SwiftUI
 
-/// A single delay-risk signal for a flight (our lightweight take on
-/// Flighty's ML delay predictions — heuristic, but built from the same
-/// classes of evidence: late inbound aircraft, FAA programs, bad weather).
+/// One thing that could slow a flight down: a late inbound aircraft, an FAA
+/// program, bad weather.
 struct IntelSignal: Identifiable, Hashable {
     enum Severity { case info, caution, warning }
 
@@ -25,13 +24,22 @@ struct IntelSignal: Identifiable, Hashable {
 /// Gathers all available evidence about a flight and produces signals.
 enum FlightIntel {
 
-    static func signals(for flight: Flight) async -> [IntelSignal] {
+    static func signals(for flight: Flight, now: Date = .now) async -> [IntelSignal] {
+        guard now < flight.bestArrival else { return [] }
         var signals: [IntelSignal] = []
         let db = AirportDatabase.shared
-        let origin = db.airport(iata: flight.originIATA)
-        let destination = db.airport(iata: flight.destinationIATA)
+        // Today's fog is no news about a flight in March, so further out
+        // neither airport is looked at.
+        let isToday = flight.isShapedByConditions(at: now)
+        let origin = isToday ? db.airport(iata: flight.originIATA) : nil
+        let destination = isToday ? db.airport(iata: flight.destinationIATA) : nil
+        // All at once: without a connection each takes 15 seconds to give up.
+        async let originEvents = events(at: origin)
+        async let destinationEvents = events(at: destination)
+        async let originWeather = weather(at: origin)
+        async let destinationWeather = weather(at: destination)
 
-        // 1) Late inbound aircraft ("Where's my plane").
+        // 1) Late inbound aircraft.
         if let inbound = flight.inbound, inbound.isDelayed, !flight.effectivePhase.isAirborne,
            !flight.effectivePhase.isComplete {
             signals.append(IntelSignal(
@@ -43,29 +51,39 @@ enum FlightIntel {
 
         // 2) FAA programs at origin / destination (US only).
         if let origin, origin.isUS {
-            for event in await FAAStatusService.shared.events(for: origin.iata) {
+            for event in await originEvents where event.concerns(flight, isOrigin: true, now: now) {
                 signals.append(IntelSignal(
                     severity: event.kind == .groundStop || event.kind == .closure ? .warning : .caution,
                     icon: event.icon,
-                    title: "\(event.kind.rawValue) at \(origin.iata)",
+                    title: "\(event.title) at \(origin.iata)",
                     detail: event.summary))
             }
         }
         if let destination, destination.isUS {
-            for event in await FAAStatusService.shared.events(for: destination.iata)
-            where event.kind == .groundStop || event.kind == .arrivalDelay || event.kind == .closure {
+            for event in await destinationEvents
+            where (event.kind == .groundStop || event.kind == .arrivalDelay || event.kind == .closure)
+                && event.concerns(flight, isOrigin: false, now: now) {
                 signals.append(IntelSignal(
                     severity: .caution,
                     icon: event.icon,
-                    title: "\(event.kind.rawValue) at \(destination.iata)",
+                    title: "\(event.title) at \(destination.iata)",
                     detail: event.summary))
             }
         }
 
+        var unanswered: [String] = []
+        if origin?.isUS == true || destination?.isUS == true, !(await FAAStatusService.shared.hasAnswered) {
+            unanswered.append("FAA airport status")
+        }
+
         // 3) IFR/LIFR weather at either end.
-        for airport in [origin, destination].compactMap({ $0 }) {
-            if let metar = await WeatherService.shared.metar(for: airport),
-               ["IFR", "LIFR"].contains((metar.fltCat ?? "").uppercased()) {
+        for (airport, metar) in [(origin, await originWeather), (destination, await destinationWeather)] {
+            guard let airport else { continue }
+            guard let metar else {
+                unanswered.append("weather at \(airport.iata)")
+                continue
+            }
+            if ["IFR", "LIFR"].contains((metar.fltCat ?? "").uppercased()) {
                 var detail = "Low visibility/ceilings (\(metar.fltCat ?? "IFR") conditions)"
                 if let wx = metar.conditionsSummary { detail += " — \(wx)" }
                 detail += ". Expect reduced arrival rates."
@@ -86,13 +104,32 @@ enum FlightIntel {
                 detail: "Times shown reflect the latest estimates."))
         }
 
-        if signals.isEmpty {
+        if signals.isEmpty, !unanswered.isEmpty {
+            signals.append(IntelSignal(
+                severity: .info,
+                icon: "questionmark.circle.fill",
+                title: "Couldn't check everything",
+                detail: "No answer for \(unanswered.formatted(.list(type: .and)))."))
+        } else if signals.isEmpty, isToday {
             signals.append(IntelSignal(
                 severity: .info,
                 icon: "checkmark.seal.fill",
-                title: "No delay signals",
-                detail: "Inbound aircraft, airport programs, and weather all look clear right now."))
+                title: "Nothing flagged right now",
+                detail: origin?.isUS == true || destination?.isUS == true
+                    ? "No FAA delay program and no low visibility reported at either airport."
+                    : "No low visibility reported at either airport."))
         }
         return signals
+    }
+
+    /// The FAA only knows US airports.
+    static func events(at airport: Airport?) async -> [AirportEvent] {
+        guard let airport, airport.isUS else { return [] }
+        return await FAAStatusService.shared.events(for: airport.iata)
+    }
+
+    static func weather(at airport: Airport?) async -> Metar? {
+        guard let airport else { return nil }
+        return await WeatherService.shared.metar(for: airport)
     }
 }

@@ -72,7 +72,10 @@ struct PassportStats {
 
     /// The delay tracker: how often, how badly, and who did it to you.
     struct DelayStats: Equatable {
+        /// Flown flights whose real arrival is known. Rates divide by this.
         var flightsCounted = 0
+        /// Flown, but only the scheduled times are known.
+        var unobservedFlights = 0
         var delayedFlights = 0
         var cancelledFlights = 0
         /// Sum of arrival delay across the flights that *count* as delayed —
@@ -96,6 +99,9 @@ struct PassportStats {
         var onTimeRate: Double {
             flightsCounted == 0 ? 0 : Double(onTimeFlights) / Double(flightsCounted)
         }
+
+        /// Nothing measured is not "0% on time".
+        var onTimeText: String { flightsCounted == 0 ? "—" : Fmt.percent(onTimeRate) }
 
         var delayRate: Double {
             flightsCounted == 0 ? 0 : Double(delayedFlights) / Double(flightsCounted)
@@ -181,6 +187,11 @@ extension PassportStats {
     static func build(from flights: [Flight],
                       scope: Scope = .allTime,
                       now: Date = .now) -> PassportStats {
+
+        // The sample trip fills the page until there is something real to show,
+        // then drops out. A made-up flight must never pad a real record.
+        let real = flights.filter { !$0.isSample }
+        let flights = real.isEmpty ? flights : real
 
         var stats = PassportStats()
         stats.scope = scope
@@ -277,25 +288,30 @@ extension PassportStats {
             let weekdayIndex = min(max(flight.departureWeekday - 1, 0), 6)
             stats.weekdayHistogram[weekdayIndex] += 1
 
-            // Delay tracking
-            stats.delays.flightsCounted += 1
-            airlineDelays[flight.airlineCode, default: DelayAccumulator()].flights += 1
-            airportDelays[flight.destinationIATA, default: DelayAccumulator()].flights += 1
+            // Delay tracking. A flight nobody ever saw land has no punctuality
+            // to count: scheduled times against themselves always read "on time".
+            if !flight.hasObservedArrival {
+                stats.delays.unobservedFlights += 1
+            } else {
+                stats.delays.flightsCounted += 1
+                airlineDelays[flight.airlineCode, default: DelayAccumulator()].flights += 1
+                airportDelays[flight.destinationIATA, default: DelayAccumulator()].flights += 1
 
-            if flight.isDelayedByDOT {
-                let minutes = flight.arrivalDelayMinutes
-                stats.delays.delayedFlights += 1
-                stats.delays.totalDelayMinutes += minutes
-                airlineDelays[flight.airlineCode, default: DelayAccumulator()].delayed += 1
-                airlineDelays[flight.airlineCode, default: DelayAccumulator()].minutes += minutes
-                airportDelays[flight.destinationIATA, default: DelayAccumulator()].delayed += 1
+                if flight.isDelayedByDOT {
+                    let minutes = flight.arrivalDelayMinutes
+                    stats.delays.delayedFlights += 1
+                    stats.delays.totalDelayMinutes += minutes
+                    airlineDelays[flight.airlineCode, default: DelayAccumulator()].delayed += 1
+                    airlineDelays[flight.airlineCode, default: DelayAccumulator()].minutes += minutes
+                    airportDelays[flight.destinationIATA, default: DelayAccumulator()].delayed += 1
 
-                delayRecords.append(DelayRecord(
-                    flightID: flight.id,
-                    designator: flight.displayNumber,
-                    route: "\(flight.originIATA) → \(flight.destinationIATA)",
-                    date: flight.bestDeparture,
-                    minutes: minutes))
+                    delayRecords.append(DelayRecord(
+                        flightID: flight.id,
+                        designator: flight.displayNumber,
+                        route: "\(flight.originIATA) → \(flight.destinationIATA)",
+                        date: flight.bestDeparture,
+                        minutes: minutes))
+                }
             }
 
             // Superlatives

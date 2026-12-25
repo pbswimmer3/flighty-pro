@@ -32,12 +32,12 @@ struct PassportTile: View {
                 Text(footnote)
                     .scaledFont(11, weight: .medium)
                     .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
+        // As tall as its neighbour, so a row of tiles lines up.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.cardElevated)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
         .accessibilityElement(children: .combine)
@@ -65,7 +65,7 @@ struct RankRow: View {
             Text("\(rank)")
                 .scaledFont(12, weight: .semibold, design: .monospaced)
                 .foregroundStyle(Theme.textTertiary)
-                .frame(width: 18, alignment: .trailing)
+                .frame(minWidth: 18, alignment: .trailing)
 
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline) {
@@ -82,7 +82,7 @@ struct RankRow: View {
                 }
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.07))
+                        Capsule().fill(Theme.track)
                         Capsule().fill(tint.opacity(0.75))
                             .frame(width: max(geo.size.width * fraction, 3))
                     }
@@ -223,10 +223,9 @@ struct ScopePicker: View {
                             .scaledFont(13, weight: .heavy)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
-                            .background(isSelected ? Theme.accent.opacity(0.22) : Theme.cardElevated)
-                            .foregroundStyle(isSelected ? Theme.accent : Theme.textSecondary)
+                            .background(isSelected ? Theme.accent : Theme.cardElevated)
+                            .foregroundStyle(isSelected ? Theme.onAccent : Theme.textSecondary)
                             .clipShape(Capsule())
-                            .overlay(Capsule().strokeBorder(isSelected ? Theme.accent.opacity(0.6) : .clear, lineWidth: 1))
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }

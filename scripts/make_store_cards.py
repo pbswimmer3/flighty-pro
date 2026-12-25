@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build App Store screenshot cards, share image and contact sheet.
 
-    python scripts/make_store_cards.py [--raw docs/store/raw] [--set 6.9|6.5|all]
+    python scripts/make_store_cards.py [--raw docs/store/raw] [--set 6.9|6.5|6.3|all]
                                        [--only SCENE] [--check] [--icon PATH]
 
 Deterministic: same raws in, same pixels out. Spec: docs/store/store-review.md s4.
@@ -15,7 +15,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 BRAND = "Flight Dash"
-BUILT = "2026-11-11"  # fixed so output is deterministic
+BUILT = "2026-12-22"  # fixed so output is deterministic
 ROOT = Path(__file__).resolve().parent.parent
 STORE = ROOT / "docs" / "store"
 FONT_PATH = Path(__file__).resolve().parent / "fonts" / "Manrope[wght].ttf"
@@ -23,34 +23,38 @@ FALLBACK_BOLD = Path(r"C:\Windows\Fonts\segoeuib.ttf")
 FALLBACK_MED = Path(r"C:\Windows\Fonts\seguisb.ttf")
 
 W, H = 1320, 2868
-W65, H65 = 1284, 2778
+# The other sizes are the same card, scaled.
+SETS = {"6.9": (W, H), "6.5": (1284, 2778), "6.3": (1206, 2622)}
 BG_TOP, BG_BOT = (0x0B, 0x0B, 0x0F), (0x15, 0x1A, 0x33)
 ACCENTS = {
     "blue": (0x4D, 0x8F, 0xFF), "green": (0x33, 0xD6, 0x80), "orange": (0xFF, 0x9E, 0x26),
     "red": (0xFF, 0x47, 0x4D), "purple": (0xA8, 0x78, 0xFF), "cyan": (0x40, 0xC7, 0xEB),
 }
 DOT = "\u00b7"
-FOOT_DEMO = f"Sample trip shown {DOT} Demo Mode"
+FOOT_DEMO = "Sample trip shown"
 FOOT_LIVE = f"Live data shown {DOT} times and traffic vary"
-FOOT_MIX = f"Sample flight shown with live traffic {DOT} Demo Mode"
+FOOT_MIX = "Sample flight shown with live traffic"
+FOOT_DOT = f"US Bureau of Transportation Statistics {DOT} past year"
 
 # (file, scene, accent, headline, subline, footer)
 CARDS = [
     ("01-your-flight-live", "detail", "orange", "Your flight, live.",
-     "Countdown, gates, and a forecast of when you'll land.", FOOT_DEMO),
-    ("02-every-flight-one-glance", "flights", "blue", "Every flight,|one glance.",
-     "Delays shown in the airport's own time zone.", FOOT_DEMO),
-    ("03-who-is-around-you", "tracking", "cyan", "See who's|around you.",
+     "Countdown, timeline, and when you'll really land.", FOOT_DEMO),
+    ("02-who-is-around-you", "tracking", "cyan", "See who's|around you.",
      "Real aircraft on the map, in the air and on the ground.", FOOT_MIX),
-    ("04-will-you-make-it", "connection", "red", "Will you|make it?",
-     "Connections rated from live times, not the schedule.", FOOT_DEMO),
-    ("05-passport", "passport", "purple", "A Passport that|writes itself.",
-     "Miles, hours, airports, countries \u2014 from the flights you take.", FOOT_DEMO),
-    ("06-airport-status", "airports", "green", "Airport status,|in plain English.",
-     "FAA delays and decoded weather. No key needed.", FOOT_LIVE),
-    ("07-taxiway", "airportTraffic", "cyan", "Who's ahead|on the taxiway.",
+    ("03-add-it-your-way", "add", "blue", "Add it|your way.",
+     "Number, boarding pass, calendar or email. No account.", "Flight search covers the US"),
+    ("04-how-they-did", "compare", "green", "See how each|flight has done.",
+     "Regular US nonstops, by on-time record.", FOOT_DOT),
+    ("05-will-you-make-it", "connection", "red", "Will you|make it?",
+     "Connections rated from the latest times.", FOOT_DEMO),
+    ("06-logbook", "passport", "purple", "A logbook|that's yours.",
+     "Miles, hours and airports. Import and export any time.", FOOT_DEMO),
+    ("07-airport-status", "airports", "green", "Airport status,|in plain English.",
+     "FAA delays and decoded weather.", FOOT_LIVE),
+    ("08-taxiway", "airportTraffic", "cyan", "Who's ahead|on the taxiway.",
      "Ground traffic on satellite imagery, aircraft by aircraft.", FOOT_LIVE),
-    ("08-every-minute-lost", "delays", "orange", "Every minute|lost, counted.",
+    ("09-every-minute-lost", "delays", "orange", "Every minute|lost, counted.",
      "On-time rate and worst delays, the way the DOT counts them.", FOOT_DEMO),
 ]
 
@@ -251,15 +255,20 @@ def check(items):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw", default=str(STORE / "raw"))
-    ap.add_argument("--set", default="all", choices=["6.9", "6.5", "all"])
+    ap.add_argument("--set", default="all", choices=[*SETS, "all"])
     ap.add_argument("--only")
     ap.add_argument("--check", action="store_true", help="(always run at the end of a build)")
     ap.add_argument("--icon")
     a = ap.parse_args()
     raw_dir, fallback = Path(a.raw), STORE / "raw-before"
-    out = {"6.9": STORE / "screenshots" / "6.9", "6.5": STORE / "screenshots" / "6.5"}
+    out = {name: STORE / "screenshots" / name for name in SETS}
     for d in out.values():
         d.mkdir(parents=True, exist_ok=True)
+    if not a.only:  # cards that were renamed or dropped
+        for d in out.values():
+            for f in d.glob("[0-9][0-9]-*.png"):
+                if f.stem not in {c[0] for c in CARDS}:
+                    f.unlink()
     made = []
     for name, scene, accent, hl, sub, foot in CARDS:
         if a.only and a.only != scene:
@@ -270,14 +279,11 @@ def main():
             print(f"WARNING: scene '{scene}' has no raw; skipping card {name}", file=sys.stderr)
             continue
         card = build_card(Image.open(p), accent, hl, sub, foot)
-        if a.set in ("6.9", "all"):
-            f = out["6.9"] / f"{name}.png"
-            card.save(f, optimize=True)
-            made.append((f, (W, H)))
-        if a.set in ("6.5", "all"):
-            f = out["6.5"] / f"{name}.png"
-            card.resize((W65, H65), Image.LANCZOS).save(f, optimize=True)
-            made.append((f, (W65, H65)))
+        for label, size in SETS.items():
+            if a.set in (label, "all"):
+                f = out[label] / f"{name}.png"
+                (card if size == card.size else card.resize(size, Image.LANCZOS)).save(f, optimize=True)
+                made.append((f, size))
     if not a.only:
         share = STORE / "share-image.png"
         build_share(raw_dir, fallback, a.icon).save(share, optimize=True)

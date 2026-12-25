@@ -15,7 +15,7 @@ struct DelayTrackerView: View {
                     breakdown
                 }
                 RankedCard(title: "Worst Airlines",
-                           systemImage: "building.2.crop.circle.badge.clock",
+                           systemImage: "airplane.circle",
                            rows: delays.byAirline,
                            unit: "delays",
                            tint: Theme.orange,
@@ -56,13 +56,14 @@ struct DelayTrackerView: View {
                     .foregroundStyle(Theme.textTertiary)
                 Text(scopeLabel)
                     .scaledFont(12, weight: .semibold)
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(Theme.textSecondary)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
 
             HStack(spacing: 10) {
-                PassportTile(value: Fmt.percent(delays.onTimeRate),
+                PassportTile(value: delays.onTimeText,
                              caption: "On-time rate",
                              footnote: "\(delays.onTimeFlights) of \(delays.flightsCounted) arrivals",
                              systemImage: "checkmark.seal.fill",
@@ -73,6 +74,7 @@ struct DelayTrackerView: View {
                              systemImage: "clock.fill",
                              color: Theme.orange)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .cardStyle()
     }
@@ -85,6 +87,7 @@ struct DelayTrackerView: View {
     }
 
     private var onTimeColor: Color {
+        guard delays.flightsCounted > 0 else { return Theme.textPrimary }
         switch delays.onTimeRate {
         case 0.85...: return Theme.green
         case 0.7..<0.85: return Theme.accent
@@ -116,10 +119,9 @@ struct DelayTrackerView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("On time \(delays.onTimeFlights), delayed \(delays.delayedFlights), cancelled \(delays.cancelledFlights)")
 
-            HStack(spacing: 16) {
-                legend(Theme.green, "On time", delays.onTimeFlights)
-                legend(Theme.orange, "Delayed", delays.delayedFlights)
-                legend(Theme.red, "Cancelled", delays.cancelledFlights)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) { legends }
+                VStack(alignment: .leading, spacing: 4) { legends }
             }
             .accessibilityHidden(true)
         }
@@ -135,12 +137,20 @@ struct DelayTrackerView: View {
         }
     }
 
+    @ViewBuilder
+    private var legends: some View {
+        legend(Theme.green, "On time", delays.onTimeFlights)
+        legend(Theme.orange, "Delayed", delays.delayedFlights)
+        legend(Theme.red, "Cancelled", delays.cancelledFlights)
+    }
+
     private func legend(_ color: Color, _ label: String, _ count: Int) -> some View {
         HStack(spacing: 5) {
             Circle().fill(color).frame(width: 7, height: 7)
             Text("\(label) \(count)")
                 .scaledFont(12, weight: .semibold)
                 .monospacedDigit()
+                .lineLimit(1)
                 .foregroundStyle(Theme.textSecondary)
         }
     }
@@ -154,7 +164,8 @@ struct DelayTrackerView: View {
             ForEach(delays.recent) { record in
                 HStack(spacing: 12) {
                     StatusPill(text: "+\(record.minutes) min", color: severityColor(record.minutes))
-                        .frame(width: 92, alignment: .leading)
+                        .fixedSize()
+                        .frame(minWidth: 92, alignment: .leading)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(record.designator) · \(record.route)")
                             .scaledFont(14, weight: .bold)

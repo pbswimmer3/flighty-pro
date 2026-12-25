@@ -1,0 +1,134 @@
+name: Overhaul build and test
+
+# Compiles the app and runs its unit tests on GitHub's own runners. No secrets,
+# no signing, nothing uploaded to Apple. TestFlight builds are codemagic.yaml's
+# job, on main only.
+on:
+  push:
+    branches: [overhaul/app-store]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Unit tests, scheme: FlightDeck }
+          # Launch time only means something in a Release build, so it is measured apart from these.
+          - { name: Walk-through, scheme: FlightDeckUI, only: "-only-testing:FlightDeckUITests/WalkthroughTests -only-testing:FlightDeckUITests/FullListTests" }
+          - { name: Imports and buttons, scheme: FlightDeckUI, only: "-only-testing:FlightDeckUITests/AlertsCardTests -only-testing:FlightDeckUITests/ImportWaysTests -only-testing:FlightDeckUITests/ButtonTests -only-testing:FlightDeckUITests/DateLineTests -only-testing:FlightDeckUITests/SwitchFlightTests -only-testing:FlightDeckUITests/ClosedAirportPageTests" }
+          - { name: Accessibility, scheme: FlightDeckUI, only: "-only-testing:FlightDeckUITests/AccessibilityTests" }
+    env:
+      FLAGS: >-
+        -project FlightDeck.xcodeproj -scheme ${{ matrix.scheme }} ${{ matrix.only }}
+        -parallel-testing-enabled NO -derivedDataPath build/dd
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Not the newest iOS: the 26.5 simulator never gives tests run from the
+      # command line the products in Config/FlightDash.storekit.
+      # https://developer.apple.com/forums/thread/826971
+      - name: Simulator
+        run: scripts/ci-simulator.sh "iPhone 17" 26-2
+      - name: Build
+        run: |
+          mkdir -p build
+          eval xcodebuild $FLAGS -destination "id=$SIM_UDID" -IDEBuildingContinueBuildingAfterErrors=YES build-for-testing > build/build.log 2>&1 \
+            || { grep -E "error:" build/build.log | sed "s|$PWD/||" | sort -u | head -150; tail -20 build/build.log; exit 1; }
+      - name: Let the machine settle
+        run: scripts/ci-settle.sh
+      # The newest picture in Photos, for ImportWaysTests.
+      - name: A made-up boarding pass
+        run: xcrun simctl addmedia "$SIM_UDID" FlightDeckUITests/boarding-pass.png
+      - name: Test
+        run: |
+          eval xcodebuild $FLAGS -destination "id=$SIM_UDID" -resultBundlePath build/tests.xcresult test-without-building > build/test.log 2>&1 && rc=0 || rc=$?
+          grep -E "error:|AUDIT|Executed [0-9]+ tests" build/test.log | sed "s|$PWD/||" | sort -u | head -150
+          [ $rc -eq 0 ] || tail -40 build/test.log
+          exit $rc
+      - name: Keep the result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: build/tests.xcresult
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Before and after on one machine. Asked for with [speed] in the commit message.
+  speed:
+    name: Speed
+    if: contains(github.event.head_commit.message, '[speed]')
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: after, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: before, ref: e0e15fd21f3089fe0f87b16ecb986b19c19a562f, persist-credentials: false }
+      - name: Simulator
+        run: after/scripts/ci-simulator.sh "iPhone 17"
+      - name: Build both
+        run: |
+          (cd before && xcodebuild -project FlightDeck.xcodeproj -scheme FlightDeck -configuration Release \
+            -destination "id=$SIM_UDID" -derivedDataPath dd build) > before.log 2>&1 || { tail -30 before.log; exit 1; }
+          (cd after && xcodebuild -project FlightDeck.xcodeproj -scheme FlightDeckUI -configuration Release \
+            -destination "id=$SIM_UDID" -derivedDataPath dd build-for-testing) > after.log 2>&1 || { grep error: after.log; tail -30 after.log; exit 1; }
+          mkdir apps
+          cp -R before/dd/Build/Products/Release-iphonesimulator/FlightDeck.app apps/before.app
+          cp -R after/dd/Build/Products/Release-iphonesimulator/FlightDeck.app apps/after.app
+      - name: Let the machine settle
+        run: after/scripts/ci-settle.sh
+      - name: Measure
+        run: |
+          after/scripts/measure.sh "$PWD/after/dd/Build/Products/Release-iphonesimulator" \
+            "$(ls -d $PWD/after/dd/Build/Products/*.xctestrun | head -1)" "$PWD/apps/before.app" "$PWD/apps/after.app"
+
+  # Every screen on a large and a small iPhone. Asked for with [screens].
+  screens:
+    name: Screens ${{ matrix.size }}
+    if: contains(github.event.head_commit.message, '[screens]')
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { size: large, device: iPhone 17 Pro Max }
+          - { size: small, device: iPhone SE (3rd generation) }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Simulator
+        run: scripts/ci-simulator.sh "${{ matrix.device }}"
+      - name: Build
+        run: |
+          mkdir -p build
+          xcodebuild -project FlightDeck.xcodeproj -scheme FlightDeck -destination "id=$SIM_UDID" \
+            -derivedDataPath build/dd build > build/build.log 2>&1 || { grep error: build/build.log; tail -20 build/build.log; exit 1; }
+      - name: Pictures
+        run: scripts/screens.sh build/dd/Build/Products/Debug-iphonesimulator/FlightDeck.app build/shots
+      # The sample trip is built around the current time, so these are taken
+      # with this throwaway machine's clock at 9:41 in San Francisco.
+      - name: Store pictures
+        if: matrix.size == 'large'
+        run: |
+          real=$(date +%s)
+          past=$(date -u -j -f '%Y-%m-%d %H:%M:%S' "$(date -u +%Y-%m-%d) 17:41:00" +%s)
+          [ $past -le $real ] || past=$((past - 86400))
+          sudo systemsetup -setusingnetworktime off > /dev/null 2>&1 || true
+          sudo date -u "$(date -u -r $past +%m%d%H%M%Y.%S)" || true
+          LOOKS=store scripts/screens.sh build/dd/Build/Products/Debug-iphonesimulator/FlightDeck.app build/shots || true
+          sudo date -u "$(date -u -r $((real + $(date +%s) - past)) +%m%d%H%M%Y.%S)" || true
+          sudo systemsetup -setusingnetworktime on > /dev/null 2>&1 || true
+          date
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'screens ${{ matrix.size }}', path: build/shots, retention-days: 7, if-no-files-found: ignore }

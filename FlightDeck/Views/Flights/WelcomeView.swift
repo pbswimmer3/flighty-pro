@@ -4,6 +4,7 @@ import SwiftUI
 /// button that goes straight to adding a flight.
 struct WelcomeView: View {
     var onAdd: () -> Void = {}
+    @EnvironmentObject private var live: LiveStore
 
     var body: some View {
         ScrollView {
@@ -37,7 +38,9 @@ struct WelcomeView: View {
                                detail: "Miles, hours and airports, counted from your flights and kept on this iPhone.")
                 }
 
-                Text("Gate changes and cancellations come from your airline, so keep its app handy too.")
+                Text(live.isAvailable
+                     ? "Gates, delays and cancellations can be followed live. Every iPhone gets two live flights for free."
+                     : "Gate changes and cancellations come from your airline, so keep its app handy too.")
                     .scaledFont(13)
                     .foregroundStyle(Theme.textSecondary)
 

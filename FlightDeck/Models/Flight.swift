@@ -40,6 +40,36 @@ struct InboundFlight: Codable, Hashable {
     }
 }
 
+/// Where to go at both airports.
+struct GroundDetails: Codable, Hashable {
+    var departureTerminal: String?
+    var departureGate: String?
+    var arrivalTerminal: String?
+    var arrivalGate: String?
+    var baggageClaim: String?
+
+    init() {}
+
+    init(of flight: Flight) {
+        departureTerminal = flight.departureTerminal
+        departureGate = flight.departureGate
+        arrivalTerminal = flight.arrivalTerminal
+        arrivalGate = flight.arrivalGate
+        baggageClaim = flight.baggageClaim
+    }
+
+    /// "T5", "Terminal 5" and "5" are one place, whoever says it.
+    static func plain(_ terminal: String) -> String {
+        terminal.replacingOccurrences(of: "^(terminal\\s+|t(?=\\d))", with: "", options: [.regularExpression, .caseInsensitive])
+    }
+
+    /// Whether both are known, and not the same.
+    static func isAnother(_ terminal: String?, than known: String?) -> Bool {
+        guard let terminal, let known else { return false }
+        return plain(terminal) != plain(known)
+    }
+}
+
 /// How a flight got into the list. Decides what the app may say about it: a
 /// sample is never counted, and times typed in or read off a pass are only ever
 /// as good as the ticket they came from.
@@ -129,6 +159,15 @@ struct Flight: Identifiable, Codable, Hashable {
     /// Free text the user keeps with the flight.
     var note: String?
 
+    /// What a live service last said about terminals, gates and the belt. What
+    /// is still the same came from there, and the service can take it back.
+    /// Anything else was typed in or read off a ticket.
+    var heard: GroundDetails?
+
+    /// The terminal `departureGate` was typed for, while nobody names one any
+    /// more. When a terminal is named again, it may be another.
+    var gateTerminal: String?
+
     // MARK: - Derived
 
     /// The times are the ones this flight usually keeps, not ones anyone gave
@@ -173,6 +212,14 @@ struct Flight: Identifiable, Codable, Hashable {
             || estimatedDeparture != nil || actualDeparture != nil
             || estimatedArrival != nil || actualArrival != nil
     }
+
+    /// Whether this came from the live service, which also keeps it up to date.
+    func isHeard(_ detail: KeyPath<Flight, String?>, _ place: KeyPath<GroundDetails, String?>) -> Bool {
+        self[keyPath: detail] != nil && self[keyPath: detail] == whatWasHeard[keyPath: place]
+    }
+
+    /// Before versions noted who said what, a live answer replaced everything.
+    var whatWasHeard: GroundDetails { heard ?? (isLiveData ? GroundDetails(of: self) : GroundDetails()) }
 
     var displayNumber: String { "\(airlineCode) \(flightNumber)" }
 

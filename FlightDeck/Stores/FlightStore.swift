@@ -15,12 +15,14 @@ final class FlightStore: ObservableObject {
 
     /// The flight just deleted, while it can still be taken back.
     @Published private(set) var lastRemoved: Flight?
+    /// It was followed live until the app left the screen.
+    private var letGo: UUID?
 
     private let settings: SettingsStore
     private let history: DelayHistoryStore
     private let fileURL: URL
     /// Until the log has been read, nothing may be written over it.
-    private var isLoaded = false
+    private(set) var isLoaded = false
     private var isRefreshing = false
     private var refreshTimer: Timer?
     private var clockTimer: Timer?
@@ -144,7 +146,29 @@ final class FlightStore: ObservableObject {
         save()
     }
 
-    func forgetRemoved() { lastRemoved = nil }
+    /// It can't be taken back any more, so nobody needs to follow it either.
+    func forgetRemoved() async {
+        guard lastRemoved != nil else { return }
+        lastRemoved = nil
+        // In a task of its own: whoever asked may be gone in a moment.
+        await Task { await syncLive() }.value
+    }
+
+    /// The app is leaving the screen, and with it closed nothing would end a
+    /// deleted flight's alerts. It is no longer followed, but it can still be
+    /// taken back, with everything typed into it.
+    func letGoOfRemoved() async {
+        guard isLoaded, let live = settings.live, let removed = lastRemoved, live.isFollowing(removed) else { return }
+        letGo = removed.id
+        await Task { [flights] in await live.refresh(flights: flights) }.value
+    }
+
+    /// Tells the live service what became of the list. Not before the list is
+    /// read: that would end every follow.
+    func syncLive() async {
+        guard isLoaded, let live = settings.live else { return }
+        await live.refresh(flights: flights, removed: lastRemoved)
+    }
 
     /// Replace a flight in place — used for user-supplied details the provider
     /// can't know, like the seat.
@@ -207,6 +231,10 @@ final class FlightStore: ObservableObject {
     func restore(_ flight: Flight) {
         lastRemoved = nil
         add(flight)
+        guard letGo == flight.id else { return }
+        letGo = nil
+        settings.live?.wantBack(flight.id)
+        Task { await syncLive() }
     }
 
     func clearAll() {
@@ -223,6 +251,7 @@ final class FlightStore: ObservableObject {
         // alert switched on and no key, because no setting could be read.
         FreshInstall.clearLeftovers()
         settings.reload()
+        settings.live?.reload()
         loadIfNeeded()
         guard isLoaded else {
             // The phone hasn't been unlocked since it started. Try once more
@@ -241,6 +270,8 @@ final class FlightStore: ObservableObject {
         SnapshotPublisher.publish(flights)
         await LiveActivityController.shared.sync(flights)
         BackgroundRefresh.schedule(for: flights)
+        // A flight deleted just before the app was closed is still followed.
+        await syncLive()
     }
 
     /// Refresh every flight that's in its live window.
@@ -251,7 +282,7 @@ final class FlightStore: ObservableObject {
         isRefreshing = true
         defer { isRefreshing = false }
         var changed = false
-        for flight in flights where flight.isActive {
+        for flight in flights where flight.isActive || settings.live?.isDue(flight) == true {
             guard let updated = try? await settings.provider(for: flight).refresh(flight: flight),
                   let idx = indexIfUntouched(flight)
             else { continue }
@@ -274,10 +305,10 @@ final class FlightStore: ObservableObject {
     /// flight is inside the provider's live window, and keeps asking, slowly,
     /// until the answer is a real flight. Returns whether anything changed.
     private func confirmProjectedFlights(now: Date = .now) async -> Bool {
-        guard settings.hasScheduleService else { return false }
+        guard let reach = settings.confirmsWithinDays else { return false }
         let due = flights.filter { flight in
             guard flight.isScheduleProjected, !flight.isActive,
-                  !AeroDataBoxProvider.isBeyondLiveWindow(flight.scheduledDeparture, now: now)
+                  AeroDataBoxProvider.daysAhead(of: flight.scheduledDeparture, now: now) <= reach
             else { return false }
             guard let last = lastConfirmationAttempt[flight.id] else { return true }
             return now.timeIntervalSince(last) >= Self.confirmationRetryInterval
@@ -290,7 +321,7 @@ final class FlightStore: ObservableObject {
             // Inside the window the provider never projects, so a result is
             // either the real flight or an error — but check anyway rather
             // than trade one guess for another.
-            guard let updated = try? await settings.provider(for: flight).refresh(flight: flight),
+            guard let updated = try? await settings.confirmingProvider(for: flight).refresh(flight: flight),
                   !updated.isScheduleProjected,
                   let idx = indexIfUntouched(flight)
             else { continue }
@@ -312,11 +343,19 @@ final class FlightStore: ObservableObject {
 
     enum RefreshResult { case updated, nothingNew, unreachable }
 
+    /// Flights followed live, when someone is looking: the app was opened, or
+    /// an alert was tapped.
+    func refreshLive() async {
+        for flight in flights where settings.ownService == nil && settings.live?.isDue(flight, isAsked: true) == true {
+            _ = await refresh(flight)
+        }
+    }
+
     @discardableResult
     func refresh(_ flight: Flight) async -> RefreshResult {
         guard let asked = flights.first(where: { $0.id == flight.id }) else { return .nothingNew }
         let updated: Flight
-        do { updated = try await settings.provider(for: asked).refresh(flight: asked) }
+        do { updated = try await settings.provider(for: asked, isAsked: true).refresh(flight: asked) }
         catch FlightDataError.notFound { return .nothingNew }
         catch { return .unreachable }
         guard let idx = indexIfUntouched(asked) else {
@@ -330,13 +369,30 @@ final class FlightStore: ObservableObject {
         return .updated
     }
 
+    /// Live updates just began, with this as the first answer.
+    func beginLive(_ first: Flight) {
+        guard let idx = flights.firstIndex(where: { $0.id == first.id }) else { return }
+        flights[idx] = first.keepingOwnDetails(of: flights[idx])
+        sort()
+        save()
+    }
+
+    /// Live updates ended. What is known stays, but from here on it is only as
+    /// good as the day it was heard, and can be edited like any other.
+    func endLive(_ id: UUID) {
+        if let removed = lastRemoved, removed.id == id, !removed.hasFlown() { lastRemoved?.isLiveData = false }
+        guard let idx = flights.firstIndex(where: { $0.id == id }), flights[idx].isLiveData, !flights[idx].hasFlown() else { return }
+        flights[idx].isLiveData = false
+        save()
+    }
+
     /// The flight page already follows the aircraft every few seconds. Feeding
     /// that into the times saves a second request and keeps the page, the
     /// list and the alerts telling one story.
     func ingest(_ report: TrafficReport, for id: UUID) {
         guard let idx = flights.firstIndex(where: { $0.id == id }), !flights[idx].isSample,
               // A schedule service knows more than a position does.
-              !(flights[idx].isLiveData && settings.hasScheduleService),
+              !settings.isKeptUpToDate(flights[idx]),
               let updated = LiveStatusEstimator.apply(report, to: flights[idx], at: .now)
         else { return }
         let previous = flights[idx]
@@ -356,7 +412,10 @@ final class FlightStore: ObservableObject {
     /// delay — there's no background push to tell it. Whatever the diff finds
     /// goes out as a notification immediately.
     private func announceChanges(from previous: Flight, to updated: Flight) async {
-        let changes = FlightChange.between(previous, updated)
+        let isFollowedLive = settings.live?.isFollowing(updated) == true && settings.ownService == nil
+        // The service has sent these already.
+        guard !(isFollowedLive && settings.live?.announces(updated.id) == true) else { return }
+        let changes = FlightChange.between(previous, updated, isFollowedLive: isFollowedLive)
         guard !changes.isEmpty, !updated.isSample else { return }
         await NotificationService.shared.announce(changes,
                                                   for: updated,

@@ -69,6 +69,7 @@ struct RootTabView: View {
 /// Removing a flight takes it out of the logbook too, so it can be taken back.
 private struct UndoRemoveBar: View {
     @EnvironmentObject private var store: FlightStore
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         if let flight = store.lastRemoved {
@@ -85,10 +86,12 @@ private struct UndoRemoveBar: View {
             // Clear of the tab bar.
             .padding(.bottom, 60)
             .transition(.opacity)
-            .task(id: flight.id) {
+            // Only while someone can see it: back in the app, it is there again.
+            .task(id: [flight.id.uuidString, "\(scenePhase == .background)"]) {
+                guard scenePhase != .background else { return }
                 AccessibilityNotification.Announcement("Removed \(flight.displayNumber). Undo is at the bottom of the screen.").post()
                 try? await Task.sleep(for: .seconds(8))
-                if !Task.isCancelled { store.forgetRemoved() }
+                if !Task.isCancelled { await store.forgetRemoved() }
             }
         }
     }

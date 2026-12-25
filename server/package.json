@@ -1,0 +1,12 @@
+{
+  "name": "flightdash-live",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "start": "node local/serve.js",
+    "deploy": "node deploy.js up",
+    "check": "node deploy.js check"
+  }
+}

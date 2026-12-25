@@ -13,7 +13,7 @@ import UserNotifications
 /// cancellation) can only be noticed while the app is awake to refresh. There
 /// is no background push to wake it. Settings says so in as many words rather
 /// than letting people assume they'll be told about a gate change from their
-/// pocket.
+/// pocket. A flight followed live is the exception: `PushAlerts`.
 @MainActor
 final class NotificationService: ObservableObject {
     static let shared = NotificationService()
@@ -114,13 +114,7 @@ final class NotificationService: ObservableObject {
             return
         }
 
-        let candidates = flights
-            // A made-up flight must never buzz like a real one.
-            .filter { $0.phase != .cancelled && $0.phase != .diverted && !$0.isSample }
-            .flatMap { scheduledRequests(for: $0, preferences: preferences, now: now) }
-            .sorted { $0.date < $1.date }
-            .prefix(Self.maxPending)
-
+        let candidates = planned(for: flights, preferences: preferences, now: now)
         for candidate in candidates {
             let trigger = UNTimeIntervalNotificationTrigger(
                 timeInterval: max(candidate.date.timeIntervalSince(now), 1),
@@ -133,7 +127,17 @@ final class NotificationService: ObservableObject {
         scheduledCount = candidates.count
     }
 
-    private struct Candidate {
+    /// What iOS is given to deliver by itself for this list, soonest first.
+    func planned(for flights: [Flight], preferences: NotificationPreferences, now: Date = .now) -> [Candidate] {
+        let candidates = flights
+            // A made-up flight must never buzz like a real one.
+            .filter { $0.phase != .cancelled && $0.phase != .diverted && !$0.isSample }
+            .flatMap { scheduledRequests(for: $0, preferences: preferences, now: now) }
+            .sorted { $0.date < $1.date }
+        return Array(candidates.prefix(Self.maxPending))
+    }
+
+    struct Candidate {
         var identifier: String
         var date: Date
         var content: UNNotificationContent

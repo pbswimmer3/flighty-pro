@@ -1,0 +1,6 @@
+node_modules/
+*.sqlite
+.wrangler/
+.dev.vars
+# Made by deploy.js: this account's database and address
+wrangler.live.toml

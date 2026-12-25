@@ -2,18 +2,9 @@ import Foundation
 
 /// Schedules, gates, delays and cancellations from AeroDataBox.
 struct AeroDataBoxProvider: FlightDataProvider {
-    /// Two ways in, one response format.
-    enum Access {
-        /// The user's own RapidAPI key, for people who set one up before
-        /// flights worked without it.
-        case userKey(String)
-        /// A small relay the developer hosts, which holds the paid key and
-        /// passes AeroDataBox's answer through. `docs/live-service.md` has the
-        /// contract. No build points at one yet.
-        case service(baseURL: URL, token: () async -> String?)
-    }
-
-    let access: Access
+    /// The user's own RapidAPI key, for people who set one up before flights
+    /// worked without it.
+    let key: String
 
     private static let host = "aerodatabox.p.rapidapi.com"
 
@@ -98,7 +89,7 @@ struct AeroDataBoxProvider: FlightDataProvider {
         }
         let dateString = String(format: "%04d-%02d-%02d", year, month, dayOfMonth)
 
-        guard let request = await request(path: "flights/number/\(designator.code)\(designator.number)/\(dateString)")
+        guard let request = request(path: "flights/number/\(designator.code)\(designator.number)/\(dateString)")
         else { throw FlightDataError.notFound }
 
         let (data, response): (Data, URLResponse)
@@ -138,22 +129,14 @@ struct AeroDataBoxProvider: FlightDataProvider {
         return flights
     }
 
-    private func request(path: String) async -> URLRequest? {
+    private func request(path: String) -> URLRequest? {
         let query = [URLQueryItem(name: "withAircraftImage", value: "false"),
                      URLQueryItem(name: "withLocation", value: "false")]
-        switch access {
-        case .userKey(let key):
-            guard !key.isEmpty, let base = URL(string: "https://\(Self.host)") else { return nil }
-            var request = URLRequest(url: base.appending(path: path).appending(queryItems: query))
-            request.setValue(key, forHTTPHeaderField: "X-RapidAPI-Key")
-            request.setValue(Self.host, forHTTPHeaderField: "X-RapidAPI-Host")
-            return request
-        case .service(let baseURL, let token):
-            guard let token = await token() else { return nil }
-            var request = URLRequest(url: baseURL.appending(path: path).appending(queryItems: query))
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            return request
-        }
+        guard !key.isEmpty, let base = URL(string: "https://\(Self.host)") else { return nil }
+        var request = URLRequest(url: base.appending(path: path).appending(queryItems: query))
+        request.setValue(key, forHTTPHeaderField: "X-RapidAPI-Key")
+        request.setValue(Self.host, forHTTPHeaderField: "X-RapidAPI-Host")
+        return request
     }
 
     // MARK: - Response shapes
@@ -232,19 +215,8 @@ struct AeroDataBoxProvider: FlightDataProvider {
         // for a guess.
         let results = try await search(designator, on: day,
                                        projectIfBeyondWindow: flight.isScheduleProjected)
-        // Match on route since a designator can fly multiple segments per day,
-        // and on time since the answer covers departures *or arrivals* that
-        // day: last night's red-eye is in it next to tonight's.
-        func gap(_ found: Flight) -> TimeInterval { abs(found.scheduledDeparture.timeIntervalSince(flight.scheduledDeparture)) }
-        guard var updated = results
-            .filter({ $0.originIATA == flight.originIATA && $0.destinationIATA == flight.destinationIATA })
-            .min(by: { gap($0) < gap($1) })
-        else { throw FlightDataError.notFound }
-        updated.id = flight.id   // preserve identity in the store
-        // User-entered: no provider knows these, and a refresh would wipe them.
-        updated.seat = flight.seat
-        updated.note = flight.note
-        return updated
+        guard let updated = results.nearest(to: flight) else { throw FlightDataError.notFound }
+        return updated.keepingOwnDetails(of: flight)
     }
 
     // MARK: - Wire models (subset of the AeroDataBox schema, all optional)
@@ -257,6 +229,11 @@ struct AeroDataBoxProvider: FlightDataProvider {
         var arrival: ADBMovement?
         var aircraft: ADBAircraft?
         var airline: ADBAirline?
+        // Only in answers from the app's own service (`LiveClient`).
+        /// `false` on a schedule given to someone who isn't following it.
+        var live: Bool?
+        var operatedBy: String?
+        var credit: String?
     }
 
     struct ADBMovement: Decodable {
@@ -295,23 +272,29 @@ struct AeroDataBoxProvider: FlightDataProvider {
             destinationIATA: destIATA,
             scheduledDeparture: schedDep,
             scheduledArrival: schedArr,
-            departureTerminal: adb.departure?.terminal,
-            departureGate: adb.departure?.gate,
-            arrivalTerminal: adb.arrival?.terminal,
-            arrivalGate: adb.arrival?.gate,
-            baggageClaim: adb.arrival?.baggageBelt,
-            aircraftModel: adb.aircraft?.model,
-            registration: adb.aircraft?.reg)
+            departureTerminal: said(adb.departure?.terminal),
+            departureGate: said(adb.departure?.gate),
+            arrivalTerminal: said(adb.arrival?.terminal),
+            arrivalGate: said(adb.arrival?.gate),
+            baggageClaim: said(adb.arrival?.baggageBelt),
+            aircraftModel: said(adb.aircraft?.model),
+            registration: said(adb.aircraft?.reg))
 
         f.estimatedDeparture = parseTime(adb.departure?.revisedTime)
         f.estimatedArrival = parseTime(adb.arrival?.revisedTime)
         if let runway = parseTime(adb.departure?.runwayTime) { f.actualDeparture = runway }
         if let runway = parseTime(adb.arrival?.runwayTime) { f.actualArrival = runway }
         f.phase = phase(from: adb.status)
-        f.isLiveData = true
+        f.operatedBy = said(adb.operatedBy)
+        f.isLiveData = adb.live ?? true
         f.source = .liveLookup
         f.lastUpdated = .now
         return f
+    }
+
+    /// An empty text says as little as none.
+    private static func said(_ text: String?) -> String? {
+        text.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
     }
 
     static func phase(from status: String?) -> FlightPhase {

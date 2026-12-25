@@ -382,7 +382,12 @@ final class LiveWalkthroughTests: XCTestCase {
     /// Only a build with the switch on asks iOS to be started for an alert:
     /// `TEST_RUNNER_FD_SWITCHED_ON=1`. Uninstall it afterwards, because it goes
     /// on using the server on this Mac.
-    func testAnAlertBringsTheClosedAppUpToDate() throws {
+    ///
+    /// On an iPhone the app then hears of the alert and asks the server. The
+    /// Simulator only starts it: on iOS 26 it doesn't call `didReceiveRemoteNotification`
+    /// in the plainest app either. What would follow is in `LiveReviewTests`, and
+    /// trying it on an iPhone in `GO_LIVE.md`.
+    func testAnAlertStartsTheClosedApp() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["FD_SWITCHED_ON"] == "1", "this build doesn't ask to be started")
         try tell("free-used")
         app.launchArguments = ["-hasSeenWelcome", "YES", "-FDLiveService", Self.server, "-FDKeepsLiveService", "YES"]
@@ -398,11 +403,8 @@ final class LiveWalkthroughTests: XCTestCase {
         sleep(3)   // the phone tells the server where alerts go
         app.terminate()
         sleep(1)
-        func asked() throws -> Int { try XCTUnwrap(tell("state")["asked"] as? Int) }
-        let before = try asked()
         try tell("change", ["number": "JL73", "phase": "cancelled"])
         XCTAssertTrue(waitUntil(15) { app.state != .notRunning }, "iOS didn't start the app")
-        XCTAssertTrue(try waitUntil(25) { try asked() > before }, "iOS started the app, but the app asked nothing")
         XCTAssertNotEqual(app.state, .runningForeground)
         _ = alert("cancelled", picturing: "live 13 cancelled with the app closed")
 

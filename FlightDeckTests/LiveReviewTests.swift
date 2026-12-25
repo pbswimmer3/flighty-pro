@@ -122,6 +122,35 @@ extension LiveTests {
         XCTAssertEqual(FlightFile.read(from: file)?.first?.phase, .cancelled)
     }
 
+    #if os(iOS)
+    /// The same by the way iOS comes in. "Done" lets iOS put the app to sleep,
+    /// so by then nothing may be left to do. That iOS does come in, only a real
+    /// iPhone can show: the Simulator starts the app and leaves it at that.
+    func testIOSHearsDoneOnceTheCancelledFlightsAlertsAreGone() async throws {
+        let first = live()
+        let (_, before) = app(first)
+        let flight = try flight(hoursAhead: 5)
+        server.flight = flight
+        before.add(flight)
+        try await first.follow(flight)
+        func planned(_ store: FlightStore) -> [String] {
+            NotificationService.shared.planned(for: store.flights, preferences: NotificationPreferences()).map(\.content.title)
+        }
+        func widget() -> FlightSnapshot? { FlightSnapshot.stored()?.first { $0.id == flight.id } }
+        XCTAssertTrue(planned(before).contains("\(flight.displayNumber) should be boarding"))
+        XCTAssertEqual(widget()?.phase, .scheduled)
+
+        let (_, store) = app(live())
+        server.status = "Canceled"
+        let answer = await withCheckedContinuation { done in
+            PushDelegate().application(.shared, didReceiveRemoteNotification: ["aps": ["thread-id": flight.id.uuidString]]) { done.resume(returning: $0) }
+        }
+        XCTAssertEqual(answer, .newData)
+        XCTAssertEqual(planned(store), [])
+        XCTAssertEqual(widget()?.phase, .cancelled)
+    }
+    #endif
+
     // MARK: 4. Deleted flights
 
     func testADeletedFlightIsLetGoWhenUndoIsOver() async throws {

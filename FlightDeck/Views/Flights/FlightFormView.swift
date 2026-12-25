@@ -28,8 +28,10 @@ struct FlightFormView: View {
     @State private var offered: FlightDraft
     /// Said at the top when the values came from somewhere worth doubting.
     private let hint: String?
-    /// Someone else keeps the route and times, and maybe the gate.
-    private let keeper: SettingsStore.Keeper?
+    /// Someone else keeps the route and times, and maybe the gate. Stays that way
+    /// while the form is open, even if live updates end meanwhile: it opened
+    /// without those fields, so it can't save them.
+    @State private var keeper: SettingsStore.Keeper?
     /// Handed the finished draft instead of adding it, for the import review.
     private let onSave: ((FlightDraft) -> Void)?
     private let onAdded: () -> Void
@@ -42,7 +44,7 @@ struct FlightFormView: View {
         _hasDeparture = State(initialValue: draft.departure != nil)
         _hasArrival = State(initialValue: draft.arrival != nil)
         purpose = .add
-        keeper = nil
+        _keeper = State(initialValue: nil)
         self.hint = hint
         self.onSave = onSave
         self.onAdded = onAdded
@@ -51,7 +53,7 @@ struct FlightFormView: View {
     /// - Parameter keeper: whoever would replace a changed route or time with
     ///   the next answer. Those are then left out.
     init(editing flight: Flight, keeper: SettingsStore.Keeper? = nil) {
-        self.keeper = keeper
+        _keeper = State(initialValue: keeper)
         var draft = FlightDraft(editing: flight)
         // The service's own aren't this form's to hand back: it may have taken
         // them back by the time this is saved.

@@ -11,6 +11,7 @@ export async function check(ctx, request) {
   if (!secret || secret.length < 32 || !same((request.headers.get("authorization") ?? "").replace(/^Bearer /, ""), secret)) throw new Refusal(404, "no_such_route");
   const ran = await ctx.db.prepare("SELECT until FROM switches WHERE name = 'timer'").first();
   const now = await money(ctx);
+  const followed = await used(ctx.db, "all", now.month, "follow");
   const [deviceCheck, pushLive, pushTest, flightByte] = await Promise.all([
     ctx.deviceCheck.check(), ctx.push.check("production"), ctx.push.check("development"), ctx.paid.check(),
   ]);
@@ -21,7 +22,7 @@ export async function check(ctx, request) {
     // Nothing on the real server may let the Simulator in.
     testDoors: [ctx.cfg.allowSimulator && "ALLOW_SIMULATOR", ctx.cfg.allowXcodePurchases && "ALLOW_XCODE_PURCHASES"].filter(Boolean),
     testPurchases: ctx.cfg.allowSandboxPurchases,
-    month: { from: now.month.name.slice(5), follows: [await used(ctx.db, "all", now.month, "follow"), now.plan.follows], lookups: [await used(ctx.db, "all", now.month, "lookup"), now.plan.lookups] },
+    month: { from: now.month.name.slice(5), follows: [followed, now.plan.follows], lookups: [await used(ctx.db, "all", now.month, "lookup"), now.plan.lookups + now.plan.perFlight * followed] },
     flightsPerBuyer: ctx.cfg.flightsPerBuyer,
   };
 }

@@ -20,7 +20,7 @@ export const WEBHOOK_SECRET = "made-up webhook secret";
  */
 export function world({ env = {}, flights = [], ...instead } = {}) {
   const w = { now: NOW, waiting: [], lines: [] };
-  const { PAID_CALLS: paid = "on", FOLLOWS_PER_MONTH: follows = 50, LOOKUPS_PER_MONTH: lookups = 50, LOOKUPS_PER_DAY: perDay = 50, BUDGET_DAY: startDay = 1,
+  const { PAID_CALLS: paid = "on", FOLLOWS_PER_MONTH: follows = 50, LOOKUPS_PER_MONTH: lookups = 50, LOOKUPS_PER_DAY: perDay = 50, LOOKUPS_PER_FLIGHT: perFlight = 0, BUDGET_DAY: startDay = 1,
     PUBLIC_URL: address = "https://made-up.example" } = env;
   w.source = pretendSource(flights, { now: () => w.now });
   w.device = pretendDeviceCheck();
@@ -32,7 +32,7 @@ export function world({ env = {}, flights = [], ...instead } = {}) {
     later: (work) => w.waiting.push(work), sleep: (ms) => new Promise((done) => setTimeout(done, ms / 25)), log: undefined,
     runs: [], ...instead,
   });
-  allow(w.ctx.db, { paid, address, plan: { name: "test", follows: Number(follows), lookups: Number(lookups), perDay: Number(perDay), startDay: Number(startDay) } });
+  allow(w.ctx.db, { paid, address, plan: { name: "test", follows: Number(follows), lookups: Number(lookups), perDay: Number(perDay), perFlight: Number(perFlight), startDay: Number(startDay) } });
   w.ctx.log = (event, fields) => w.lines.push([event, fields]);
   // Every request and every run of the timer, in every test, has to stay within
   // what Cloudflare may allow.
@@ -47,8 +47,9 @@ export function world({ env = {}, flights = [], ...instead } = {}) {
     const text = await response.text();
     return { status: response.status, headers: response.headers, text, body: text ? JSON.parse(text) : null };
   };
-  w.call = (method, path, { pass, body } = {}) => w.send(new Request(`https://live.example${path}`, {
-    method, headers: pass ? { authorization: `Bearer ${pass}` } : {}, ...(body ? { body: JSON.stringify(body) } : {}) }));
+  // Cloudflare adds the address. Here everyone is at home, unless a test says where.
+  w.call = (method, path, { pass, body, from = `home of ${pass}` } = {}) => w.send(new Request(`https://live.example${path}`, {
+    method, headers: { "cf-connecting-ip": from, ...(pass ? { authorization: `Bearer ${pass}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }));
   w.join = async (device = `phone-${Math.random()}`, extra = {}) => {
     const { body } = await w.call("POST", "/v1/session", { body: { device, ...extra } });
     return { pass: body.pass, device };

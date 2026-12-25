@@ -34,8 +34,10 @@ node deploy.js           what it can do: try, up, check, paid on, paid off
   replaced without an app update. FlightByte is the paid one. Norway's airports
   publish their boards for free, and those improve what FlightByte says.
 - **Limits** (`src/usage.js`, sizes in `src/config.js`): searches and follows
-  per person per day; live flights per subscription per month; lookups and
-  follows for everyone per month. Each is taken before the call is made, in one
+  per person per day; lookups per internet address per day, without a
+  subscription; live flights per subscription per month; lookups and follows for
+  everyone per month. A pack's lookups grow with the flights followed, so that
+  strangers' searches can't use up the ones it has for them. Each is taken before the call is made, in one
   database statement, so ten requests at once can't pass a limit of nine. One
   is given back only after a clear refusal. No answer means it may have
   happened, so it stays counted.
@@ -60,11 +62,15 @@ node deploy.js           what it can do: try, up, check, paid on, paid off
   flight that fails doesn't hold up the others, and is tried again later and
   later.
 - **What the limits don't stop**: DeviceCheck says that an iPhone is real, not
-  which one it is. Someone with a changed app could ask for pass after pass and
-  use up the day's lookups for everyone, or keep the counting of free flights
-  busy. It can't cost more than the limits.
+  which one it is. Someone with a changed app could ask for pass after pass. One
+  internet address gets 30 lookups a day without a subscription, whatever it
+  asks with. With many addresses the month's searches could be used up for
+  everyone, or the counting of free flights kept busy. It can't cost more than
+  the limits.
 - **What is kept**: a random number per copy of the app, the flights it
   follows, where to send alerts, and for a subscription the end of each payment.
+  An internet address is only counted, under a keyed hash that is another one
+  every day.
   A flight is deleted two days after it lands. `src/log.js` can only write a
   fixed list of words and numbers, so a
   flight number or a person can't end up in a log.

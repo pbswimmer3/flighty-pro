@@ -25,9 +25,15 @@ const NAME = "flightdash-live";
 const WRANGLER = "wrangler@4.177.0";
 
 // A little below what each plan includes, so nothing is ever charged on top.
+// FlightByte refuses lookups beyond a plan and never bills them, but then the
+// flights that are followed go without as well.
+//
+// A pack's 8,000 have to last for its 200 flights, over a year if need be. So
+// everyone's searches get a small number a month, and each flight followed adds
+// its own. test/deploy.test.js does the sum.
 export const PLANS = {
   free: { follows: 3, lookups: 110, perDay: 20, text: "FlightByte's free plan: 3 flights a month" },
-  pack: { follows: 100, lookups: 4_000, perDay: 400, text: "a $20 pack: 200 flights, good for 12 months" },
+  pack: { follows: 100, lookups: 190, perFlight: 25, perDay: 400, text: "a $20 pack: 200 flights, good for 12 months" },
   hobby: { follows: 95, lookups: 3_800, perDay: 400, text: "Hobby, $9 a month: 100 flights" },
   starter: { follows: 950, lookups: 38_000, perDay: 3_000, text: "Starter, $19 a month: 1,000 flights" },
   growth: { follows: 1_900, lookups: 76_000, perDay: 6_000, text: "Growth, $49 a month: 2,000 flights" },
@@ -229,9 +235,9 @@ export async function deploy(argv, { dir = fileURLToPath(new URL(".", import.met
     // must not start a new month, or its limit could be used twice.
     const { plan: before } = readSwitches();
     const startDay = day ? Number(day) : before?.name === name && before.startDay ? before.startDay : ["free", "pack"].includes(name) ? 1 : today.getDate();
-    const { follows, lookups, perDay } = PLANS[name];
+    const { follows, lookups, perFlight = 0, perDay } = PLANS[name];
     // It may have paused itself while there was nothing left.
-    writeSwitches({ paid: "on", plan: JSON.stringify({ name, follows, lookups, perDay, startDay }) }, "; DELETE FROM switches WHERE name IN ('pause', 'full')");
+    writeSwitches({ paid: "on", plan: JSON.stringify({ name, follows, lookups, perFlight, perDay, startDay }) }, "; DELETE FROM switches WHERE name IN ('pause', 'full')");
     print(`Paid calls are ON, for ${PLANS[name].text}. Its month starts on day ${startDay}. To stop them: node deploy.js paid off`);
     return 0;
   }

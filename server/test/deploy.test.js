@@ -295,6 +295,19 @@ test("the limits stay under what each plan includes", () => {
   for (const [name, plan] of Object.entries(PLANS)) assert.ok(plan.follows <= included[name][0] && plan.lookups < included[name][1], name);
 });
 
+test("a pack's lookups last for all of its flights, whether that takes two months or twelve", () => {
+  // Read on 2026-12-25 at https://flightbyte.dev/docs/authentication: a credit
+  // brings 40, after the free plan's 120 a month. Every request counts, so also
+  // following a flight, pausing it and going on.
+  const { follows, lookups, perFlight } = PLANS.pack, others = 3;
+  for (let months = 2; months <= 12; months++) {
+    // The free plan's three flights a month come on top of the pack's.
+    const flights = 200 + 3 * months;
+    assert.ok(months * lookups + flights * (perFlight + others) <= 200 * 40 + months * 120, `${months} months`);
+  }
+  assert.ok(follows <= 100 && perFlight >= 25);
+});
+
 test("run for real, it hands keys over through a pipe", async () => {
   const root = mkdtempSync(join(tmpdir(), "deploy-"));
   const tool = join(root, "stand-in"), log = join(root, "log");

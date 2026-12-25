@@ -1,4 +1,4 @@
-import { randomID } from "./bytes.js";
+import { hmac, randomID, utf8 } from "./bytes.js";
 import { DAY, HOUR, LIVE_LEAD, MINUTE, STUCK } from "./config.js";
 import { backOff, current, isInReach, legRow, search, sourceFailed } from "./flights.js";
 import { Refusal } from "./http.js";
@@ -51,11 +51,14 @@ async function followLeg(ctx, who, body, { code, number, day, from, to, leg }) {
   }
   // The same flight on two iPhones of one subscriber is one flight. One that was
   // stopped and is taken up again is counted already, as a free one from before
-  // the subscription, or by a subscription that is over but was paid for.
+  // the subscription, or by a subscription that is over but was paid for. Then
+  // it has to be one the source follows: a place that nobody has used yet goes
+  // back when the subscription's other iPhones let go of it.
   const paidBy = who.buyer && !who.install.revoked_at ? `b ${who.buyer.id}` : who.key;
   const { open, has, taken } = await ctx.db.prepare(
     `SELECT COUNT(DISTINCT leg) AS open, MAX(leg = ?2) AS has,
-       EXISTS (SELECT 1 FROM taken WHERE who IN (?1, ?3, ?4) AND leg = ?2) AS taken FROM follows WHERE who = ?1`)
+       EXISTS (SELECT 1 FROM taken WHERE leg = ?2 AND (who IN (?1, ?3)
+         OR who = ?4 AND EXISTS (SELECT 1 FROM flights WHERE leg = ?2 AND upstream_state != 'none'))) AS taken FROM follows WHERE who = ?1`)
     .bind(who.key, leg, `i ${who.id}`, paidBy).first();
   if (!has && open >= ctx.cfg.openFollows) throw new Refusal(429, "too_many");
 
@@ -88,8 +91,29 @@ async function followLeg(ctx, who, body, { code, number, day, from, to, leg }) {
   return describe(ctx, made);
 }
 
-export const chargeSearch = (ctx, who) =>
-  takeFromPerson(ctx, who.key, "search", who.isBuyer ? ctx.cfg.searchesPerBuyer : ctx.cfg.searchesPerPerson);
+export async function chargeSearch(ctx, who) {
+  await takeFromPerson(ctx, who.key, "search", who.isBuyer ? ctx.cfg.searchesPerBuyer : ctx.cfg.searchesPerPerson);
+  // Apple doesn't say which iPhone it is, so one can have any number of passes,
+  // each with its own searches. A purchase can't be made up.
+  if (!who.isBuyer) await takeFromPerson(ctx, await home(ctx), "search", ctx.cfg.searchesPerAddress);
+}
+
+/**
+ * Whoever shares an internet address today. The address itself isn't kept, and
+ * tomorrow's name for it is another one. In IPv6 a home has more addresses than
+ * it could ever use, all with the same first half.
+ */
+async function home(ctx) {
+  const address = ctx.address.includes(":") ? firstHalf(ctx.address) : ctx.address;
+  return `a ${await hmac(ctx.secrets.session, utf8(`address ${dayPeriod(ctx.now()).name} ${address}`))}`;
+}
+
+function firstHalf(address) {
+  const [start, end = ""] = address.toLowerCase().split("::");
+  const parts = (text) => text.split(":").filter(Boolean);
+  const all = [...parts(start), ...Array(Math.max(0, 8 - parts(start).length - parts(end).length)).fill("0"), ...parts(end)];
+  return all.slice(0, 4).map((part) => part.replace(/^0+(?=.)/, "")).join(":");
+}
 
 async function describe(ctx, made) {
   const row = await legRow(ctx, made.leg);

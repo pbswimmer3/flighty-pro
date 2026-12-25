@@ -37,6 +37,9 @@ export async function search(ctx, asked, charge = async () => {}) {
   await charge();
   const id = searchID(asked);
   return turn(ctx, id, async () => {
+    // Someone else may have asked since this looked.
+    const answered = await recall(ctx, asked);
+    if (answered) return answered;
     const found = await ask(ctx, asked);
     // One number, several legs: the others are named but not described.
     if (!asked.from) for (const from of found.others.slice(0, 3)) found.legs.push(...(await ask(ctx, { ...asked, from })).legs);
@@ -88,6 +91,8 @@ export async function current(ctx, leg) {
     // It failed a moment ago. Asking every time would use up everyone's lookups.
     if (row.look_failures && row.look_at > ctx.now()) throw new Refusal(503, "source_down");
     return await turn(ctx, `leg ${leg}`, async () => {
+      const latest = await legRow(ctx, leg);
+      if (latest.checked_at > row.checked_at) return parse(latest);
       const found = await ask(ctx, { code: known.code, number: known.number, day: known.day, from: known.from.iata });
       const ours = found.legs.filter((other) => isAbout(leg, other, known));
       const fresh = ours.find((other) => other.to.iata === known.to.iata) ?? ours[0];

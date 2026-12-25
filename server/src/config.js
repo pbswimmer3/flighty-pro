@@ -18,6 +18,8 @@ export function config(env) {
     requestsPerPerson: number(env.REQUESTS_PER_PERSON, 600),
     searchesPerPerson: number(env.SEARCHES_PER_PERSON, 10),
     searchesPerBuyer: number(env.SEARCHES_PER_BUYER, 40),
+    // Everyone at one internet address, together, without a subscription.
+    searchesPerAddress: number(env.SEARCHES_PER_ADDRESS, 30),
     followsPerPerson: number(env.FOLLOWS_PER_PERSON, 20),
     // One person, at any moment.
     openFollows: number(env.OPEN_FOLLOWS, 20),

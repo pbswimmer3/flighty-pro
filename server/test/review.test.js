@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test, { before } from "node:test";
+import { PLANS } from "../deploy.js";
 import { pretendFlight } from "../local/pretend.js";
 import { DeviceCheckError } from "../src/apple/devicecheck.js";
 import { tick } from "../src/timer.js";
@@ -578,6 +579,30 @@ test("after a refund, a flight taken back needs a free one", async () => {
   assert.equal((await w.call("GET", "/v1/status", { pass: who.pass })).body.free.left, 1);
 });
 
+test("two copies on a subscription that has just ended can't share a place that nobody has used yet", async () => {
+  const leaves = NOW + 12 * DAY, flights = [200, 201, 202].map((number) => ba(number, { departs: leaves }));
+  const w = world({ flights, appleRoot: apple.root });
+  const purchase = await buy({ expiresDate: NOW + DAY });
+  const [one, two] = [await w.join("one", { purchase }), await w.join("two", { purchase })];
+  const ids = [];
+  for (const flight of flights) {
+    ids.push((await w.follow(one, flight, times(leaves))).body.id);
+    await w.follow(two, flight, times(leaves));
+  }
+  // Over, with its day of grace, and the timer hasn't run.
+  w.now += 2 * DAY + MIN;
+  const answers = [];
+  for (const [i, flight] of flights.entries()) {
+    await w.call("DELETE", `/v1/follows/${ids[i]}`, { pass: one.pass });
+    const { status, body } = await w.follow(one, flight, times(leaves));
+    answers.push(status === 200 ? body.kind : body.error.code);
+  }
+  await run(w);
+  assert.deepEqual(answers, ["free", "free", "trial_used"]);
+  const { free, follows } = (await w.call("GET", "/v1/status", { pass: one.pass })).body;
+  assert.deepEqual([free.left, follows.length], [0, 2]);
+});
+
 test("deleting everything leaves a number for the month, and nothing that says which flights", async () => {
   const flights = month(3);
   const w = world({ flights, appleRoot: apple.root });
@@ -663,4 +688,79 @@ test("one subscriber can't use up everyone's month", async () => {
     w.now += DAY;
   }
   assert.equal(await counted(w, "follow"), 10);
+});
+
+// MARK: Lookups
+
+const packed = { FOLLOWS_PER_MONTH: PLANS.pack.follows, LOOKUPS_PER_MONTH: PLANS.pack.lookups, LOOKUPS_PER_DAY: PLANS.pack.perDay, LOOKUPS_PER_FLIGHT: PLANS.pack.perFlight };
+const searching = (w, who, number, from) => w.call("GET", `/flights/number/ZZ${number}/2027-01-13`, { pass: who.pass, from });
+
+test("one iPhone can't use up everyone's lookups, with however many passes", async () => {
+  const w = world({ flights: [ba()], env: packed });
+  let number = 1;
+  for (let i = 0; i < 30; i++) {
+    const who = await w.join("one iPhone");
+    for (let n = 0; n < 10; n++) await searching(w, who, number++, "203.0.113.7");
+    // Following something made up is no way around it.
+    await w.call("POST", "/v1/follows", { pass: who.pass, from: "203.0.113.7", body: { number: `ZZ${number++}`, day: "2027-01-13", from: "LHR", to: "JFK", flight: FLIGHT, device: who.device } });
+  }
+  assert.equal(await counted(w, "lookup"), 30);
+  assert.equal((await w.follow(await w.join("someone else"), ba())).status, 200);
+});
+
+test("one home counts as one, also with its many IPv6 addresses, and the next day it can search again", async () => {
+  const w = world({ env: packed });
+  for (let i = 0; i < 60; i++) await searching(w, await w.join(`phone ${i}`), i + 1, `2001:db8:1:2:${i}::1`);
+  assert.equal(await counted(w, "lookup"), 30);
+  await searching(w, await w.join("next door"), 100, "2001:db8:1:3::1");
+  assert.equal(await counted(w, "lookup"), 31);
+  w.now += DAY;
+  await searching(w, await w.join("phone"), 101, "2001:db8:1:2::1");
+  assert.equal(await counted(w, "lookup"), 32);
+});
+
+test("a subscriber isn't held up by the others at the same airport", async () => {
+  const w = world({ flights: [ba()], appleRoot: apple.root, env: packed });
+  for (let i = 0; i < 40; i++) await searching(w, await w.join(`phone ${i}`), i + 1, "198.51.100.1");
+  const who = await w.join("phone", { purchase: await buy() });
+  assert.equal((await searching(w, who, 500, "198.51.100.1")).body.error.code, "not_found");
+});
+
+test("an address is never written down, and what is counted for it is gone within three days", async () => {
+  const w = world({ env: packed });
+  await searching(w, await w.join("phone"), 1, "203.0.113.7");
+  const rows = async () => ask(w, "SELECT who FROM usage WHERE who LIKE 'a %'");
+  const [{ who: today }] = await rows();
+  assert.match(today, /^a [\w-]{20,}$/);
+  w.now += DAY;
+  await searching(w, await w.join("phone"), 2, "203.0.113.7");
+  assert.equal(new Set((await rows()).map(({ who }) => who)).size, 2, "nobody can tell that it is the same one");
+  for (w.now = Math.ceil(NOW / HOUR) * HOUR; w.now <= NOW + 4 * DAY; w.now += HOUR) await run(w);
+  assert.deepEqual(await rows(), []);
+});
+
+test("strangers can use up the month's searches, but not the lookups of the flights that are followed", async () => {
+  const w = world({ flights: some(2), env: { ...packed, LOOKUPS_PER_DAY: "4000" } });
+  assert.equal((await w.follow(await w.join("early"), ba(200))).status, 200);
+  for (let i = 0; i < 300; i++) await searching(w, await w.join(`phone ${i}`), i + 1);
+  assert.equal(await counted(w, "lookup"), PLANS.pack.lookups + PLANS.pack.perFlight);
+});
+
+test("ten people opening the app at the same moment cost one lookup, however long each of them takes to ask", async () => {
+  const w = world({ flights: [ba()] });
+  const people = await Promise.all(Array.from({ length: 10 }, () => w.join()));
+  for (const who of people) await w.follow(who, ba());
+  const before = w.source.lookups;
+  w.now += 3 * HOUR;
+  // Each gets as far as reading what is known, and then waits its turn.
+  const { prepare } = w.ctx.db;
+  let i = 0;
+  w.ctx.db.prepare = (sql) => {
+    const made = prepare.call(w.ctx.db, sql);
+    if (!sql.startsWith("INSERT INTO searches")) return made;
+    const wait = 15 * i++;
+    return { bind: (...values) => { const bound = made.bind(...values); return { ...bound, run: async () => { await new Promise((done) => setTimeout(done, wait)); return bound.run(); } }; } };
+  };
+  assert.deepEqual((await Promise.all(people.map((who) => w.look(who, ba())))).map(({ status }) => status), Array(10).fill(200));
+  assert.equal(w.source.lookups - before, 1);
 });

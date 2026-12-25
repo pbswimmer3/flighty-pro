@@ -11,6 +11,9 @@ import { money, serviceState } from "./usage.js";
 /** Everything the server does, given its database, sources and clock. */
 export async function handle(request, server) {
   const ctx = oneRun(server);
+  // Written by Cloudflare, over whatever the caller sent. Only `home` in
+  // follows.js looks at it.
+  ctx.address = request.headers.get("cf-connecting-ip") ?? "";
   const started = ctx.now();
   const { pathname, searchParams } = new URL(request.url);
   const [route, response] = await answer(request, ctx, pathname, searchParams);

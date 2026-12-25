@@ -228,7 +228,7 @@ Cloudflare counts it before the server sees it. At one request a second for a da
   says that the live service can't be reached and goes on with the free data. No live alerts come. Follows and subscriptions stay as they are.
 - **How you notice:** `node deploy.js check` fails, and Workers & Pages → `flightdash-live` shows the number of requests.
 - **What to do:** the $5 plan has 10 million requests a month and works at once. If it goes on, put the server on a domain of its own at Cloudflare:
-  there, one free rule can turn away an address that asks too often. Not needed to begin with.
+  there, one free rule can turn away an address that asks too often. The workers.dev address has to be switched off then. Not needed to begin with.
 
 ### The monthly limit
 

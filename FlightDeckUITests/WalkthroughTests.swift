@@ -142,6 +142,8 @@ final class WalkthroughTests: XCTestCase {
         buy.tap()
         XCTAssertTrue(app.staticTexts["You have Plus. Thank you."].waitForExistence(timeout: 15))
         picture("10 plus bought")
+        try session.takePlusBack()
+        XCTAssertTrue(buy.waitForExistence(timeout: 20))
         session.clearTransactions()
     }
 }

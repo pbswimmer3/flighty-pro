@@ -1,3 +1,4 @@
+import StoreKitTest
 import UIKit
 import XCTest
 
@@ -37,6 +38,14 @@ enum SimulatorFiles {
             let about = NSDictionary(contentsOf: $0.appendingPathComponent(".com.apple.mobile_container_manager.metadata.plist"))
             return about?["MCMMetadataIdentifier"] as? String == identifier
         }
+    }
+}
+
+extension SKTestSession {
+    /// Only a refund does: the app keeps Plus when the App Store merely finds no purchase.
+    /// Left on, it would change what the tests after this one see.
+    func takePlusBack() throws {
+        for bought in allTransactions() { try refundTransaction(identifier: bought.identifier) }
     }
 }
 

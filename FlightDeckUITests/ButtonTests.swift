@@ -165,6 +165,10 @@ final class ButtonTests: XCTestCase {
         press("Show all")
         XCTAssertTrue(all.waitForNonExistence(timeout: 5))
         XCTAssertGreaterThan(flights.count, 5)
+
+        // A refund takes it away again, on the page that is open.
+        try store.takePlusBack()
+        XCTAssertTrue(app.button("See them with Plus").waitForExistence(timeout: 20))
     }
 
     func testShowAllInTheLogbook() throws {
@@ -193,6 +197,8 @@ final class ButtonTests: XCTestCase {
         XCTAssertEqual(uses.value as? String, "1")
         key.tap()
         key.typeText("made-up")
+        // Nobody closes an app a tenth of a second after the last key, as this test did.
+        sleep(1)
 
         // Kept, and still there without the help of this test.
         app.launchArguments = plain

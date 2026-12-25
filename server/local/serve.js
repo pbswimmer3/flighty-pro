@@ -41,9 +41,10 @@ const flights = [
   pretendFlight({ code: "NH", number: "183", from: "HNL", to: "NRT", departs: fromHonolulu(2), minutes: 525, terminal: "2", gate: "C4", tail: "JA381A", model: "Airbus A380-800", arrTerminal: "1" }),
   pretendFlight({ code: "KE", number: "54", from: "HNL", to: "ICN", departs: fromHonolulu(3), minutes: 580, terminal: "2", gate: "C7", tail: "HL8081", model: "Boeing 787-9", arrTerminal: "2" }),
   pretendFlight({ code: "JL", number: "791", from: "HNL", to: "KIX", departs: fromHonolulu(4), minutes: 555, terminal: "2", gate: "C9", tail: "JA874J", model: "Boeing 787-9", arrTerminal: "1" }),
-  // One of its own for the test with the gate: following a flight again uses no
-  // free one, so the long walk has to find its flights new.
+  // For the two short tests: following a flight again uses no free one, so the
+  // long walk has to find its flights new.
   pretendFlight({ code: "JL", number: "793", from: "HNL", to: "NGO", departs: fromHonolulu(5), minutes: 540, terminal: "2", gate: "C1", tail: "JA875J", model: "Boeing 787-9", arrTerminal: "1" }),
+  pretendFlight({ code: "JL", number: "795", from: "HNL", to: "NRT", departs: fromHonolulu(6), minutes: 525, terminal: "2", gate: "C2", tail: "JA876J", model: "Boeing 787-9", arrTerminal: "2" }),
 ];
 const source = pretendSource(flights);
 const bits = pretendDeviceCheck();

@@ -384,22 +384,18 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
     }
 
-    /// Only a build with the switch on asks iOS to be started for an alert:
-    /// `TEST_RUNNER_FD_SWITCHED_ON=1`. Uninstall it afterwards, because it goes
-    /// on using the server on this Mac.
-    ///
-    /// On an iPhone the app then hears of the alert and asks the server. The
-    /// Simulator only starts it: on iOS 26 it doesn't call `didReceiveRemoteNotification`
-    /// in the plainest app either. What would follow is in `LiveReviewTests`, and
-    /// trying it on an iPhone in `GO_LIVE.md`.
-    func testAnAlertStartsTheClosedApp() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["FD_SWITCHED_ON"] == "1", "this build doesn't ask to be started")
+    /// On an iPhone, iOS also starts the closed app for this alert, and the app
+    /// takes the flight's planned alerts back. That can't be seen here: with the
+    /// switch on, the Simulator starts the app too, but on iOS 26 it never calls
+    /// `didReceiveRemoteNotification`, in the plainest app either. From that call
+    /// on it is tested in `LiveReviewTests`; the rest is a check in `GO_LIVE.md`.
+    func testAFlightIsCancelledWithTheAppClosed() throws {
         try tell("free-used")
-        app.launchArguments = ["-hasSeenWelcome", "YES", "-FDLiveService", Self.server, "-FDKeepsLiveService", "YES"]
+        app.launchArguments = ["-hasSeenWelcome", "YES", "-FDLiveService", Self.server]
         app.launch()
-        addFlight("JL73", shows: "HNL to HND")
+        addFlight("JL795", shows: "HNL to NRT")
         allowAlerts()
-        card("JL 73").tap()
+        card("JL 795").tap()
         let follow = app.buttons["Follow Live"]
         XCTAssertTrue(text("Live updates").waitForExistence(timeout: 10))
         scroll(to: follow)
@@ -408,17 +404,21 @@ final class LiveWalkthroughTests: XCTestCase {
         sleep(3)   // the phone tells the server where alerts go
         app.terminate()
         sleep(1)
-        try tell("change", ["number": "JL73", "phase": "cancelled"])
-        XCTAssertTrue(waitUntil(15) { app.state != .notRunning }, "iOS didn't start the app")
-        XCTAssertNotEqual(app.state, .runningForeground)
-        _ = alert("cancelled", picturing: "live 13 cancelled with the app closed")
+        try tell("change", ["number": "JL795", "phase": "cancelled"])
+        alert("cancelled", picturing: "live 13 cancelled with the app closed").tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+        XCTAssertTrue(app.navigationBars["JL 795"].waitForExistence(timeout: 20), "the tap opened another page")
 
-        app.activate()
-        card("JL 73").tap()
-        XCTAssertTrue(text("Cancelled").waitForExistence(timeout: 10))
+        // The alert opened the app without its launch arguments, so without a server.
+        app.terminate()
+        app.launch()
+        card("JL 795").tap()
+        XCTAssertTrue(text("Cancelled").waitForExistence(timeout: 20))
+        picture("live 13b cancelled")
         back()
         app.tabBars.buttons["Settings"].tap()
         removeEverything()
+        try tell("change", ["number": "JL795"])
     }
 
     /// Leaves nothing behind for the tests that need a fresh install.

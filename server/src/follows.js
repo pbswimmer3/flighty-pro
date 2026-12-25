@@ -49,10 +49,14 @@ async function followLeg(ctx, who, body, { code, number, day, from, to, leg }) {
   if ((await serviceState(ctx, now)) !== "working" && !["asked", "on", "paused"].includes((await legRow(ctx, leg))?.upstream_state)) {
     throw new Refusal(503, now.isOn ? "budget_used" : "paused");
   }
-  // The same flight on two iPhones of one subscriber is one flight.
+  // The same flight on two iPhones of one subscriber is one flight. One that was
+  // stopped and is taken up again is counted already, as a free one from before
+  // the subscription, or by a subscription that is over but was paid for.
+  const paidBy = who.buyer && !who.install.revoked_at ? `b ${who.buyer.id}` : who.key;
   const { open, has, taken } = await ctx.db.prepare(
-    `SELECT COUNT(DISTINCT leg) AS open, MAX(leg = ?2) AS has, EXISTS (SELECT 1 FROM taken WHERE who = ?1 AND leg = ?2) AS taken FROM follows WHERE who = ?1`)
-    .bind(who.key, leg).first();
+    `SELECT COUNT(DISTINCT leg) AS open, MAX(leg = ?2) AS has,
+       EXISTS (SELECT 1 FROM taken WHERE who IN (?1, ?3, ?4) AND leg = ?2) AS taken FROM follows WHERE who = ?1`)
+    .bind(who.key, leg, `i ${who.id}`, paidBy).first();
   if (!has && open >= ctx.cfg.openFollows) throw new Refusal(429, "too_many");
 
   if (isInReach(day, ctx.now())) {

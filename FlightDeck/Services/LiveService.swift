@@ -12,8 +12,6 @@ enum LiveService {
         // The server on this Mac: `-FDLiveService http://127.0.0.1:8787`, or
         // `-FDLiveService none` for a build as if it had no address.
         if let text = UserDefaults.standard.string(forKey: "FDLiveService") {
-            // For a start by iOS itself, which comes without arguments.
-            if UserDefaults.standard.bool(forKey: "FDKeepsLiveService") { UserDefaults.standard.set(text, forKey: "FDLiveService") }
             return text == "none" ? nil : URL(string: text)
         }
         #endif

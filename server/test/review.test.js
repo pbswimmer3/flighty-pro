@@ -542,6 +542,42 @@ test("stopping doesn't bring one back once it has begun, a second iPhone doesn't
   assert.equal(w.source.follows.size, 10);
 });
 
+test("a flight taken back after it was deleted costs nothing more, whoever paid for it", async () => {
+  const flights = month(4);
+  const w = world({ flights, appleRoot: apple.root, env: { FLIGHTS_PER_BUYER: "1" } });
+  const again = async (who, flight) => {
+    const { body } = await w.follow(who, flight);
+    assert.equal((await w.call("DELETE", `/v1/follows/${body.id}`, { pass: who.pass })).status, 204);
+    return w.follow(who, flight);
+  };
+  // A free one, and then a subscription whose month is full.
+  let who = await w.join("phone");
+  await w.follow(who, flights[0]);
+  who = await w.join("phone", { purchase: await buy({ expiresDate: NOW + HOUR }), pass: who.pass });
+  assert.equal((await w.follow(who, flights[1])).status, 200);
+  assert.equal((await w.follow(who, flights[2])).body.error.code, "month_limit");
+  assert.equal((await again(who, flights[0])).status, 200, "it was free");
+  assert.deepEqual((await w.call("GET", "/v1/status", { pass: who.pass })).body.subscription.months, { "2027-01": 1 });
+
+  // The subscription ends. Its flight was paid for, and takes no free one.
+  w.now += 2 * DAY / 24 + DAY;
+  w.source.flights = flights.map((_, i) => ba(600 + i, { departs: NOW + 3 * HOUR + i * MIN, depEst: w.now + 2 * HOUR, arrEst: w.now + 3 * HOUR, minutes: 60, at: w.now }));
+  const { subscription, free } = (await w.call("GET", "/v1/status", { pass: who.pass })).body;
+  assert.deepEqual([subscription.active, free.left], [false, 1]);
+  assert.equal((await again(who, flights[1])).status, 200);
+  assert.equal((await w.call("GET", "/v1/status", { pass: who.pass })).body.free.left, 1, "it was on the subscription");
+});
+
+test("after a refund, a flight taken back needs a free one", async () => {
+  const w = world({ flights: month(1), appleRoot: apple.root });
+  const who = await w.join("phone", { purchase: await buy({ signedDate: NOW }) });
+  const { body } = await w.follow(who, w.source.flights[0]);
+  await w.call("DELETE", `/v1/follows/${body.id}`, { pass: who.pass });
+  await w.join("phone", { purchase: await buy({ signedDate: NOW + 1000, revocationDate: NOW + 1000 }), pass: who.pass });
+  assert.equal((await w.follow(who, w.source.flights[0])).body.kind, "free");
+  assert.equal((await w.call("GET", "/v1/status", { pass: who.pass })).body.free.left, 1);
+});
+
 test("deleting everything leaves a number for the month, and nothing that says which flights", async () => {
   const flights = month(3);
   const w = world({ flights, appleRoot: apple.root });

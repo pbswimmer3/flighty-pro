@@ -63,8 +63,20 @@ For testing, a debug build takes the address from a launch argument: `-FDLiveSer
 FlightByte tells the server about a change, the server works out what is worth saying, and Apple's push service brings it. The rules
 are in `server/src/changes.js` and, for when the app itself notices, in `FlightChange.swift`. `server/test/change-cases.json` holds
 both to the same words. A phone that gets alerts from the server doesn't also announce the same change itself, and remembers that when iOS starts the app for an alert.
-Then the app also brings its list, planned alerts and widgets up to date, and lets go of a flight that was deleted. iOS doesn't start an app
-that was swiped away: the alert itself still comes, the rest waits until the app is opened.
+
+An alert has to change more than the Lock Screen: a widget with the old gate, or "should be boarding" for a flight that was cancelled, is
+worse than none. The app can't be counted on for that, because iOS starts it for an alert when it likes, minutes later or not at all. So:
+
+1. The alert carries the flight, as `news`, in the shape described below (`payload` in `server/src/alerts.js`).
+2. iOS runs the extension `FlightDashAlerts` before it shows the alert. `AlertNews` writes the widget and the flight's planned alerts, and
+   keeps the news. It knows the flight from `KeptFlights`, a copy that the app keeps in the shared Keychain for followed flights only.
+3. The app takes the news in before it asks the server (`FlightStore.takeNews`).
+
+The extension has no code of its own for any of this. The app's files for flights, texts, planned alerts and the widget are compiled into it, so
+the two can't say different things. Only the airport database stays out, because iOS gives such an extension about 24 MB; the two airports come along
+with the kept flight. Of two pieces of news, the one with the later `updated` counts, in whatever order they arrive.
+
+If iOS does start the app for an alert, it also updates the Live Activity, and lets go of a flight that was deleted.
 
 ## The answer the app can read
 
@@ -83,6 +95,7 @@ without an app update. `200` with a list (or `{"flights": [...]}`), `404` for no
 | `live` | no; missing means `true` | `false` when these are only planned times, as for a flight nobody follows |
 | `operatedBy` | no | the airline that flies it, if another one sells it |
 | `credit` | no | a source that has to be named next to the data, such as `Avinor` |
+| `updated` | for alerts | when the source said this, `2026-07-06T14:20:00.000Z`. News in an alert counts only with it, and only if it is later than what the app has |
 
 The date in the request is the departure airport's local day. The app checks origin and destination itself,
 because one number can fly several legs a day. For a flight someone follows, the same number leaving the same airport at the same time for

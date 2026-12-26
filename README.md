@@ -200,6 +200,7 @@ FlightDeck/
 └── Resources/   airports, airlines, ontime.sqlite
 FlightDashShared/    What the app and the widgets both use
 FlightDashWidgets/   Home and Lock Screen widgets, Live Activity
+FlightDashAlerts/    Runs with an alert from the live service (built from the app's own files)
 ```
 
 A few choices worth knowing:

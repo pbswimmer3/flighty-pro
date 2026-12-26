@@ -93,6 +93,11 @@ python3 scripts/switch_live_on.py https://flightdash-live.YOUR-NAME.workers.dev
 Commit the three files it changes, on a branch and not on `main`: a push to `main` goes to all testers. Codemagic makes new signing files by
 itself; if it says a profile doesn't have push, delete the old App Store profile at Apple and build again.
 
+**The alert extension needs signing of its own.** Since the first run of C the app contains a second extension, `com.personal.flightdeck.alerts`.
+It needs its own App ID and its own profile, without any capability to tick. Xcode makes both: open the project in Xcode's window, choose the
+target `FlightDashAlerts`, then Signing & Capabilities, with the team selected. Do this before a build from the command line or from Codemagic:
+Codemagic makes profiles, but no App ID.
+
 Run that build from Xcode on your own iPhone. Only this can prove what has never been tried for real: FlightByte's follows and messages, Apple's
 count of free flights and its push service, and the server on Cloudflare instead of on a Mac.
 
@@ -122,10 +127,29 @@ A Mac's Simulator can't prove this part. A gate nearly always comes, so a flight
 1. Restart the iPhone, unlock it once, and don't open Flight Dash. Now the app is really closed. (Don't swipe it away in the app switcher:
    iOS never starts an app again that was swiped away.)
 2. Wait for an alert about a gate or a new time. **Don't tap it.** Look at the widget a minute later: it has to show the new gate or time.
-   That proves that iOS started the app and that the app asked the server.
-3. Still without opening it, switch on Airplane Mode, then open Flight Dash. The flight's page has to show the new gate or time already. The
-   planned alerts, such as "should be boarding", are written anew in the same moment as the widget, so one for a cancelled flight goes too.
+3. Still without opening it, switch on Airplane Mode, then open Flight Dash. The flight's page has to show the new gate or time already.
+   The app has no connection then, so the news was on the iPhone before: from the extension or, if iOS was quick this time, from the app
+   itself. The planned alerts, such as "should be boarding", are written anew in the same moment as the widget, so one for a cancelled
+   flight goes too.
 4. If a time moved: "should be boarding" has to come for the new time, and not for the old one.
+
+**The first run, on 26 December 2026, failed at 2 and 3.** Two alerts, for a gate and for a delay of two hours, were on the iPhone two seconds
+after the server had sent them. The widget and the page in Airplane Mode still had the old time and no gate. The iPhone's own log says why. The
+server had also asked iOS to start the app, which is all that could be asked for then. iOS had put that in a queue. Two and a half minutes later,
+when the app was opened by hand, it hadn't come to it, and it did so 47 seconds after that. Low Power Mode was off. As soon as the app had a
+connection, it brought the page, the widget and all planned alerts in line by itself. So Apple's "content-available" can't be relied on for this.
+
+**What was mended.** The app has an extension, `FlightDashAlerts`, that iOS runs with every alert before showing it, whether or not the app is
+open. The server now sends the flight along with the alert. The extension writes the widget and that flight's planned alerts from it, and leaves
+the news for the app, which takes it in before it asks the server. The alert is shown unchanged, after 8 seconds at the latest. And an alert now
+says "delayed 2h 12m" instead of "delayed 2h 12m late".
+
+**To do C again:** put the server of this version online (`node deploy.js up`), and install a build with the extension. Open the app once with the
+flight followed, so that the extension has something to go by. Then steps 1 to 4. An older build goes on as before with the new server.
+
+What only this can show: that iOS runs the extension, that the extension may change the app's planned alerts, and how soon iOS redraws the
+widget. The Simulator shows alerts without running the extension. What the extension does is tested there as part of the app, and that an
+extension may change the app's planned alerts was seen there with another kind of extension.
 
 ### If something isn't as hoped
 
@@ -133,7 +157,8 @@ A Mac's Simulator can't prove this part. A gate nearly always comes, so a flight
 |---|---|
 | A: the flight starts anyway | Switch paid calls off in Cloudflare's dashboard, as in step 4, and tell Claude. That was flight 1 of 3, so go on with C |
 | B or D: no gate, although the airport shows one | Tell Claude. The follow or FlightByte's messages were built from its documentation and tested with made-up messages |
-| C: the alert comes but the widget stays old | Tell Claude. Until it is mended, a cancelled flight could still say "should be boarding" |
+| C: the alert comes, the page is right in Airplane Mode, but the widget stays old | Tell Claude. The news arrived, and iOS is making the widget wait: it limits how often one is redrawn |
+| C: the alert comes, but widget and page both stay old | Tell Claude. The extension didn't run or had nothing to go by. Until that is mended, a cancelled flight could still say "should be boarding" |
 | E or G: the Plan page counts one more | Tell Claude before step 7. The server looks a flight up in FlightByte's list before it asks again, so for G this could only happen when that list is wrong |
 | F: the flight starts | Don't let testers in. Each new install could cost 20 cents. Leave out G: that was the third flight |
 

@@ -29,7 +29,7 @@ The iPhone asks public services directly: nasstatus.faa.gov (airport status), av
 Only for live updates, and for flight numbers not in the built-in timetable, the app talks to our service. It gets the flight number, date and airports, a random number for this copy of the app, the push address and the subscription's receipt. No name, email, location, seat or notes. Flights are deleted there two days after landing, or at once with Settings > Live updates > Delete My Live Data; the host's automatic database backup keeps a copy for up to 30 days more. Apple's DeviceCheck counts the two free flights. No analytics, ads, tracking or third-party SDK. The app does not ask for location.
 
 BACKGROUND
-Timed alerts are local. Changes to flights followed live arrive as push; the remote-notification mode lets them also refresh the widget and Live Activity. Background App Refresh updates other flights near departure.
+Timed alerts are local. Changes to flights followed live arrive as push; a notification service extension lets them also refresh the widget and the planned alerts, and the remote-notification mode the Live Activity. Background App Refresh updates other flights near departure.
 
 SAFETY
 Aircraft positions are estimates. The app says it is not an air-traffic-control tool and must not be used for navigation.

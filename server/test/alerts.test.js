@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { pretendFlight } from "../local/pretend.js";
+import { payload } from "../src/alerts.js";
 import { changesBetween } from "../src/changes.js";
 import { read } from "../src/sources/flightbyte.js";
 import { tick } from "../src/timer.js";
@@ -48,7 +49,41 @@ test("a gate change reaches the phone once, however often it is sent", async () 
   const [{ token, env, collapse, payload }] = w.push.sent;
   assert.deepEqual([token, env, collapse], ["ab".repeat(32), "production", `${FLIGHT}.gateChange`]);
   assert.deepEqual(payload, { aps: { alert: { title: "BA 117 gate change", body: "Terminal 5, gate C62 — moved from B36." }, sound: "default",
-    "thread-id": FLIGHT, "interruption-level": "time-sensitive", "content-available": 1 } });
+    "thread-id": FLIGHT, "interruption-level": "time-sensitive", "content-available": 1, "mutable-content": 1 }, news: payload.news });
+});
+
+test("an alert brings the flight along, in the words the app reads", async () => {
+  const { w, who } = await followed();
+  await w.webhook({ follow: "sub_1", flight: flight({ gate: "C62", depEst: DEPARTS + 45 * MIN, arrEst: DEPARTS + 8 * HOUR + 45 * MIN, at: NOW + 1000 }) });
+  assert.equal(w.push.sent.length, 2);
+  const [read] = (await w.look(who, flight())).body;
+  for (const { payload: sent } of w.push.sent) {
+    assert.deepEqual(JSON.parse(JSON.stringify(sent.news)), JSON.parse(JSON.stringify(read)));
+    assert.equal(sent.news.departure.gate, "C62");
+    assert.equal(sent.news.updated, new Date(NOW + 1000).toISOString(), "so that the older of two can be told");
+    assert.ok(JSON.stringify(sent).length < 1500);
+  }
+});
+
+test("an alert that waited brings what is known by then", async () => {
+  const { w } = await followed();
+  w.push.answer = "failed";
+  await w.webhook({ follow: "sub_1", flight: flight({ gate: "C62", at: NOW + 1000 }) });
+  w.push.answer = "sent";
+  await w.webhook({ follow: "sub_1", flight: flight({ gate: "D1", at: NOW + 2000 }) });
+  w.now += 5 * MIN;
+  await tick(w.ctx);
+  const said = w.push.sent.slice(1).map(({ payload: { aps, news } }) => [aps.alert.body, news.departure.gate]);
+  assert.deepEqual(said.sort(), [["Terminal 5, gate C62 — moved from B36.", "D1"], ["Terminal 5, gate D1 — moved from C62.", "D1"]]);
+});
+
+test("an alert goes out without the flight when that is gone, or too long for Apple", () => {
+  const alert = { title: "BA 117 gate change", body: "Terminal 5, gate C62.", kind: "gateChange", flight: FLIGHT };
+  for (const message of [payload(alert), payload(alert, { number: "é".repeat(2000) })]) {
+    assert.equal(message.news, undefined);
+    assert.equal(message.aps["mutable-content"], undefined, "nothing for the extension to do");
+    assert.equal(message.aps.alert.title, "BA 117 gate change");
+  }
 });
 
 test("the app then reads what the alert said, without another paid lookup", async () => {

@@ -30,10 +30,11 @@ function clock(ms, zone, is24h) {
   return clocks.get(name)(ms);
 }
 
-function late(by) {
+function span(by) {
   const total = Math.abs(by), h = Math.floor(total / 60), m = total % 60;
-  return `${h ? `${h}h ${m}m` : `${m}m`} ${by > 0 ? "late" : "early"}`;
+  return h ? `${h}h ${m}m` : `${m}m`;
 }
+const punctual = (by) => (by === 0 ? "on time" : `${span(by)} ${by > 0 ? "late" : "early"}`);
 
 /** "T5", "Terminal 5" and "5" are one place, whichever source says it. */
 const terminal = (text) => text?.replace(/^(terminal\s+|t(?=\d))/i, "") ?? null;
@@ -60,13 +61,13 @@ export function changesBetween(old, now, { is24h = false } = {}) {
   const [before, after] = [delays(old), delays(now)];
   const departure = hasLeft ? 0 : after.dep - before.dep;
   if (Math.abs(departure) >= MATERIAL) {
-    say("delay", departure > 0 ? `${number} delayed ${after.dep === 0 ? "on time" : late(after.dep)}` : `${number} is leaving earlier`,
+    say("delay", departure < 0 ? `${number} is leaving earlier` : after.dep > 0 ? `${number} delayed ${span(after.dep)}` : `${number} is leaving ${punctual(after.dep)}`,
       `Now departing ${clock(now.dep.estimated ?? now.dep.scheduled, now.from.zone, is24h)} from ${now.from.iata}.`);
   }
   // When it reaches another airport says nothing about being late.
   const landing = now.status === "diverted" ? 0 : after.arr - before.arr;
   if (Math.abs(landing) >= MATERIAL && Math.abs(landing - departure) >= MATERIAL && !IS_DOWN.has(now.status)) {
-    say("delay", landing > 0 ? `${number} arriving ${after.arr === 0 ? "on time" : late(after.arr)}` : `${number} arriving earlier`,
+    say("delay", landing > 0 ? `${number} arriving ${punctual(after.arr)}` : `${number} arriving earlier`,
       `New arrival ${clock(now.arr.actual ?? now.arr.estimated ?? now.arr.scheduled, now.to.zone, is24h)} at ${now.to.iata}.`);
   }
 

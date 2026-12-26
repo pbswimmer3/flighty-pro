@@ -98,9 +98,10 @@ struct FlightChange: Identifiable, Equatable {
             let local = Fmt.time(new.bestDeparture, airportIATA: new.originIATA)
             changes.append(FlightChange(
                 alert: .delay,
-                title: departureShift > 0
-                    ? "\(number) delayed \(Fmt.delta(new.departureDelayMinutes))"
-                    : "\(number) is leaving earlier",
+                title: departureShift < 0 ? "\(number) is leaving earlier"
+                    : new.departureDelayMinutes > 0 ? "\(number) delayed \(Fmt.span(new.departureDelayMinutes))"
+                    // It was going to be earlier than this.
+                    : "\(number) is leaving \(Fmt.delta(new.departureDelayMinutes))",
                 body: "Now departing \(local) from \(new.originIATA)."))
         }
 

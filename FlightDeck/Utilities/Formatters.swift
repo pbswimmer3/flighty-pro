@@ -42,10 +42,13 @@ enum Fmt {
 
     static func delta(_ minutes: Int) -> String {
         if minutes == 0 { return "on time" }
+        return "\(span(minutes)) \(minutes > 0 ? "late" : "early")"
+    }
+
+    /// The same without saying which: "2h 12m".
+    static func span(_ minutes: Int) -> String {
         let h = abs(minutes) / 60, m = abs(minutes) % 60
-        var span = h > 0 ? "\(h)h \(m)m" : "\(m)m"
-        span = minutes > 0 ? "\(span) late" : "\(span) early"
-        return span
+        return h > 0 ? "\(h)h \(m)m" : "\(m)m"
     }
 
     /// "just now" / "4s ago" / "2m ago" — freshness of a live data sample.

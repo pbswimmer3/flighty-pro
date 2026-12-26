@@ -23,14 +23,7 @@ final class NotificationService: ObservableObject {
     /// isn't a black box.
     @Published private(set) var scheduledCount: Int = 0
 
-    /// iOS keeps at most 64 pending local notifications per app and silently
-    /// drops the rest. Staying under it deliberately, nearest first, means the
-    /// alerts that get dropped are always the ones furthest away.
-    private static let maxPending = 56
-
-    /// Every request this app creates is prefixed, so a cleanup can never
-    /// touch anything it didn't schedule.
-    private static let prefix = "flightdeck."
+    private static let prefix = PlannedAlerts.prefix
 
     private let center = UNUserNotificationCenter.current()
     private let foregroundPresenter = ForegroundPresenter()
@@ -115,100 +108,13 @@ final class NotificationService: ObservableObject {
         }
 
         let candidates = planned(for: flights, preferences: preferences, now: now)
-        for candidate in candidates {
-            let trigger = UNTimeIntervalNotificationTrigger(
-                timeInterval: max(candidate.date.timeIntervalSince(now), 1),
-                repeats: false)
-            let request = UNNotificationRequest(identifier: candidate.identifier,
-                                                content: candidate.content,
-                                                trigger: trigger)
-            try? await center.add(request)
-        }
+        for candidate in candidates { try? await center.add(candidate.request(from: now)) }
         scheduledCount = candidates.count
     }
 
     /// What iOS is given to deliver by itself for this list, soonest first.
-    func planned(for flights: [Flight], preferences: NotificationPreferences, now: Date = .now) -> [Candidate] {
-        let candidates = flights
-            // A made-up flight must never buzz like a real one.
-            .filter { $0.phase != .cancelled && $0.phase != .diverted && !$0.isSample }
-            .flatMap { scheduledRequests(for: $0, preferences: preferences, now: now) }
-            .sorted { $0.date < $1.date }
-        return Array(candidates.prefix(Self.maxPending))
-    }
-
-    struct Candidate {
-        var identifier: String
-        var date: Date
-        var content: UNNotificationContent
-    }
-
-    private func scheduledRequests(for flight: Flight,
-                                   preferences: NotificationPreferences,
-                                   now: Date) -> [Candidate] {
-        // Nothing further out than a week: iOS's pending budget is small, and
-        // a schedule that far ahead will have moved before it fires anyway.
-        let horizon = now.addingTimeInterval(7 * 24 * 3600)
-        var candidates: [Candidate] = []
-
-        func add(_ alert: FlightAlert, at date: Date, title: String, body: String) {
-            guard preferences.allows(alert),
-                  // The copy iOS held was just cleared, so one due in a few
-                  // seconds has to go back too.
-                  date > now,
-                  date < horizon else { return }
-            let content = UNMutableNotificationContent()
-            content.title = title
-            content.body = body
-            content.sound = .default
-            content.threadIdentifier = flight.id.uuidString   // one thread per flight
-            content.interruptionLevel = alert.isTimeSensitive ? .timeSensitive : .active
-            candidates.append(Candidate(
-                identifier: "\(Self.prefix)\(flight.id.uuidString).\(alert.rawValue)",
-                date: date,
-                content: content))
-        }
-
-        let number = flight.displayNumber
-        let route = "\(flight.originIATA) → \(flight.destinationIATA)"
-        let gate = flight.departureGate.map { "Gate \($0) at \(flight.originIATA)." }
-            ?? "Check the screens at \(flight.originIATA) for your gate."
-        let departsLocal = Fmt.time(flight.bestDeparture, airportIATA: flight.originIATA)
-        let arrivesLocal = Fmt.time(flight.bestArrival, airportIATA: flight.destinationIATA)
-
-        add(.checkIn, at: flight.checkInOpensAt,
-            title: "Check in for \(number)",
-            body: "\(route) tomorrow, departing \(departsLocal). Check-in should be open now.")
-
-        add(.boarding, at: flight.boardingStartsAt,
-            title: "\(number) should be boarding",
-            body: "\(gate) Departs \(departsLocal).")
-
-        add(.gateClose, at: flight.gateClosesAt,
-            title: "\(number) doors close soon",
-            body: "\(gate) Departs \(departsLocal).")
-
-        add(.departure, at: flight.bestDeparture,
-            title: "\(number) is due to depart",
-            body: "From \(flight.originIATA), landing \(arrivesLocal) at \(flight.destinationIATA).")
-
-        // Seen on the ground already, it has nothing left to announce but bags.
-        if !flight.phase.isComplete {
-            add(.landingSoon, at: flight.bestArrival.addingTimeInterval(-3600),
-                title: "\(number) should land in about an hour",
-                body: "Arriving \(arrivesLocal) at \(flight.destinationIATA).")
-
-            add(.landing, at: flight.bestArrival,
-                title: "\(number) should be landing",
-                body: "Due \(arrivesLocal) at \(flight.destinationIATA)."
-                    + (flight.arrivalGate.map { " Gate \($0)." } ?? ""))
-        }
-
-        add(.bags, at: flight.bagsExpectedAt,
-            title: flight.baggageClaim.map { "Bags at claim \($0)" } ?? "Bags should be out",
-            body: "\(number) baggage at \(flight.destinationIATA) around now.")
-
-        return candidates
+    func planned(for flights: [Flight], preferences: NotificationPreferences, now: Date = .now) -> [PlannedAlerts.Alert] {
+        PlannedAlerts.list(for: flights, preferences: preferences, now: now)
     }
 
     // MARK: - Change alerts

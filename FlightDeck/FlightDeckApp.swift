@@ -106,6 +106,7 @@ struct FlightDeckApp: App {
         live.reload()
         delayHistory.loadIfNeeded()
         flightStore.loadIfNeeded()
+        flightStore.takeNews()
         await notifications.refreshAuthorization()
         flightStore.syncOutside()
         // The App Store can take its time, and live flights shouldn't wait for it.

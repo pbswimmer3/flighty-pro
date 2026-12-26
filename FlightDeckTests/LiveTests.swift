@@ -61,6 +61,8 @@ final class LiveTests: XCTestCase {
         /// How it calls a followed flight's state, and follows only it knows of.
         var state = "live"
         var strangers: [[String: Any]] = []
+        /// When it was told what it says.
+        var told: Date?
         var flight: Flight!
 
         func load(_ request: URLRequest) async throws -> (Data, URLResponse) {
@@ -124,7 +126,7 @@ final class LiveTests: XCTestCase {
             return try answer(200, [wire()])
         }
 
-        private func wire() -> [String: Any] {
+        func wire() -> [String: Any] {
             func time(_ date: Date) -> [String: Any] {
                 let format = DateFormatter()
                 format.locale = Locale(identifier: "en_US_POSIX"); format.timeZone = .gmt; format.dateFormat = "yyyy-MM-dd HH:mm'Z'"
@@ -136,7 +138,9 @@ final class LiveTests: XCTestCase {
             if let leavesAt { departure["revisedTime"] = time(leavesAt) }
             var arrival: [String: Any] = ["airport": ["iata": goesTo ?? flight.destinationIATA], "scheduledTime": time(flight.scheduledArrival)]
             if let landsAt { arrival["revisedTime"] = time(landsAt) }
-            return ["number": number, "airline": ["name": airline, "iata": "BA"], "live": isLive, "status": status, "departure": departure, "arrival": arrival]
+            var answer: [String: Any] = ["number": number, "airline": ["name": airline, "iata": "BA"], "live": isLive, "status": status, "departure": departure, "arrival": arrival]
+            if let told { answer["updated"] = told.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
+            return answer
         }
     }
 
@@ -144,6 +148,7 @@ final class LiveTests: XCTestCase {
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
         SharedKeychain.set(nil as String?, for: .livePass)
+        KeptFlights.clear()
         file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
         server = FakeServer()
         clock = .now
@@ -153,6 +158,7 @@ final class LiveTests: XCTestCase {
     override func tearDown() async throws {
         defaults.removePersistentDomain(forName: suite)
         SharedKeychain.set(nil as String?, for: .livePass)
+        KeptFlights.clear()
         PushDelegate.onAlert = nil
         try? FileManager.default.removeItem(at: file)
         try? FileManager.default.removeItem(at: FlightFile.backupURL(for: file))

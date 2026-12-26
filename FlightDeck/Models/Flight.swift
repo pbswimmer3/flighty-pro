@@ -164,6 +164,10 @@ struct Flight: Identifiable, Codable, Hashable {
     /// Anything else was typed in or read off a ticket.
     var heard: GroundDetails?
 
+    /// When the live service was told what it last said here. Of two answers, or
+    /// an answer and an alert, the later one counts, whichever arrives last.
+    var told: Date?
+
     /// The terminal `departureGate` was typed for, while nobody names one any
     /// more. When a terminal is named again, it may be another.
     var gateTerminal: String?

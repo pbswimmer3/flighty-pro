@@ -29,7 +29,7 @@ final class LiveAlertTests: XCTestCase {
         flight.estimatedDeparture = state.depEst.map { leaves + $0 * 60 }
         flight.actualDeparture = state.depAct.map { leaves + $0 * 60 }
         flight.estimatedArrival = state.arrEst.map { lands + $0 * 60 }
-        flight.phase = AeroDataBoxProvider.phase(from: ["en_route": "enroute", "cancelled": "canceled"][state.status] ?? state.status)
+        flight.phase = ScheduleAnswer.phase(from: ["en_route": "enroute", "cancelled": "canceled"][state.status] ?? state.status)
         return flight
     }
 
@@ -48,8 +48,8 @@ final class LiveAlertTests: XCTestCase {
 
     func testTheAlertNamesItsFlight() {
         let id = UUID()
-        XCTAssertEqual(PushDelegate.flight(in: ["aps": ["thread-id": id.uuidString]]), id)
-        XCTAssertNil(PushDelegate.flight(in: ["aps": ["alert": "hi"]]))
-        XCTAssertNil(PushDelegate.flight(in: [:]))
+        XCTAssertEqual(PushedFlight.id(in: ["aps": ["thread-id": id.uuidString]]), id)
+        XCTAssertNil(PushedFlight.id(in: ["aps": ["alert": "hi"]]))
+        XCTAssertNil(PushedFlight.id(in: [:]))
     }
 }

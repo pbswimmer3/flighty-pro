@@ -25,7 +25,9 @@ struct LiveFollow: Codable, Equatable {
 /// anything, and nothing about it is shown.
 @MainActor
 final class LiveStore: ObservableObject {
-    @Published private(set) var follows: [UUID: LiveFollow] = [:]
+    @Published private(set) var follows: [UUID: LiveFollow] = [:] {
+        didSet { if follows.keys != oldValue.keys { onFollowsChange() } }
+    }
     /// Whether the service holds anything about this phone: it does from the
     /// first search or follow until that is deleted.
     @Published private(set) var isKnown = false
@@ -61,6 +63,9 @@ final class LiveStore: ObservableObject {
     var onBegin: (Flight) -> Void = { _ in }
     /// Called for a flight that is no longer followed.
     var onEnd: (UUID) -> Void = { _ in }
+
+    /// Called when a flight began or ceased to be followed.
+    var onFollowsChange: () -> Void = {}
 
     /// The subscription, if there is or was one. Set by the app.
     private(set) var purchase: LivePlanStore.Proof?
@@ -154,6 +159,10 @@ final class LiveStore: ObservableObject {
     var isInUse: Bool { isAvailable && !follows.isEmpty }
 
     func isFollowing(_ flight: Flight) -> Bool { isAvailable && follows[flight.id] != nil }
+
+    /// Whether what the service says is about this flight: not when it was
+    /// changed into another one a moment ago.
+    func hears(about flight: Flight) -> Bool { isAvailable && follows[flight.id]?.covers(Self.leg(of: flight)) == true }
 
     /// Whether following it could still tell anyone something.
     func canFollow(_ flight: Flight) -> Bool {
@@ -485,6 +494,7 @@ final class LiveStore: ObservableObject {
         hasFollowed = false
         alertSetup = nil
         save()
+        KeptFlights.clear()
         defaults.removeObject(forKey: Keys.shown)
         SharedKeychain.set(nil as String?, for: .livePass)
         isKnown = false
@@ -558,9 +568,23 @@ final class LiveStore: ObservableObject {
             throw LiveError.notFound
         }
         hear(live.first, about: flight.id)
+        // An alert may have overtaken this answer, and been taken in already.
+        if let told = updated.told, let known = flight.told, told < known { return flight }
         let latest = updated.keepingOwnDetails(of: flight)
         keepName(of: latest)
-        return latest
+        return keptNews(about: latest) ?? latest
+    }
+
+    /// What an alert said that this flight doesn't have yet, with it filled in.
+    /// The extension left it for the app.
+    func keptNews(about flight: Flight, in kept: KeptFlights? = .load()) -> Flight? {
+        guard hears(about: flight), let news = kept?.entries[flight.id]?.news, let updated = news.applied(to: flight) else { return nil }
+        // Heard then, not now: it says nothing about when to ask again.
+        heardAt[flight.id] = max(heardAt[flight.id] ?? .distantPast, news.heard)
+        credits[flight.id] = news.answer.credit
+        if follows[flight.id]?.state == .waiting { follows[flight.id]?.state = .live; save() }
+        keepName(of: updated)
+        return updated
     }
 
     private func keepName(of flight: Flight) {

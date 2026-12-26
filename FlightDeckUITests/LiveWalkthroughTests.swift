@@ -442,11 +442,13 @@ final class LiveWalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
     }
 
-    /// On an iPhone, iOS also starts the closed app for this alert, and the app
-    /// takes the flight's planned alerts back. That can't be seen here: with the
-    /// switch on, the Simulator starts the app too, but on iOS 26 it never calls
-    /// `didReceiveRemoteNotification`, in the plainest app either. From that call
-    /// on it is tested in `LiveReviewTests`; the rest is a check in `GO_LIVE.md`.
+    /// On an iPhone, iOS also runs the extension with this alert, which takes the
+    /// flight's planned alerts back. That can't be seen here: `simctl push` hands
+    /// the alert over like one from the phone itself, and no extension is run, in
+    /// the plainest app either. Nor does the Simulator on iOS 26 call
+    /// `didReceiveRemoteNotification` in an app it starts for an alert. What
+    /// happens from there on is tested in `AlertNewsTests` and `LiveReviewTests`;
+    /// the rest is a check in `GO_LIVE.md`.
     func testAFlightIsCancelledWithTheAppClosed() throws {
         try tell("free-used")
         app.launchArguments = ["-hasSeenWelcome", "YES", "-FDLiveService", Self.server]

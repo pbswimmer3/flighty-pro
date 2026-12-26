@@ -10,6 +10,7 @@ enum LiveWiring {
     static func connect(_ live: LiveStore, to store: FlightStore, settings: SettingsStore, plans: LivePlanStore? = nil) {
         live.onBegin = { [weak store] in store?.beginLive($0) }
         live.onEnd = { [weak store] in store?.endLive($0) }
+        live.onFollowsChange = { [weak store] in store?.keepFollowed() }
         guard live.isAvailable else { return }
         plans?.onChange = { [weak live, weak plans, weak store] in
             await live?.use(plans?.proof, isActive: plans?.plan.isActive == true)

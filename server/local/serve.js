@@ -56,7 +56,7 @@ const env = {
   ALLOW_SIMULATOR: "1", ALLOW_XCODE_PURCHASES: "1", CHECK_SECRET: process.env.CHECK_SECRET,
 };
 
-/** `simctl push` shows an alert the way Apple's service would. */
+/** `simctl push` shows an alert the way Apple's service would, but iOS runs no extension for it. */
 const simulatorPush = {
   isReady: true,
   check: async () => "ok",

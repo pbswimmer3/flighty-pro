@@ -188,7 +188,28 @@ final class FlightStore: ObservableObject {
     private func syncNotifications() {
         let snapshot = flights
         let preferences = settings.notifications
+        keepFollowed()
         Task { await NotificationService.shared.sync(flights: snapshot, preferences: preferences) }
+    }
+
+    /// The followed flights, for the extension that comes with an alert. What
+    /// isn't in the list any more it can't bring back.
+    func keepFollowed() {
+        guard isLoaded, !ScreenshotMode.isActive, let live = settings.live, live.isAvailable else { return }
+        // Someone's own service goes first, and then nobody listens to this one.
+        KeptFlights.keep(settings.ownService == nil ? flights.filter(live.hears) : [], preferences: settings.notifications)
+    }
+
+    /// Takes in what alerts brought while the app wasn't running, before anyone
+    /// is asked: there may be no connection. Nothing is announced, because the
+    /// alert has said it.
+    func takeNews() {
+        guard isLoaded, settings.ownService == nil, let live = settings.live, live.isInUse, let kept = KeptFlights.load() else { return }
+        let updated = flights.map { live.keptNews(about: $0, in: kept) ?? $0 }
+        guard updated != flights else { return }
+        flights = updated
+        sort()
+        save()
     }
 
     /// Re-derive the alert schedule from outside, whenever the user changes
@@ -253,6 +274,7 @@ final class FlightStore: ObservableObject {
         settings.reload()
         settings.live?.reload()
         loadIfNeeded()
+        takeNews()
         guard isLoaded else {
             // The phone hasn't been unlocked since it started. Try once more
             // later rather than never.
@@ -281,6 +303,7 @@ final class FlightStore: ObservableObject {
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
+        takeNews()
         var changed = false
         for flight in flights where flight.isActive || settings.live?.isDue(flight) == true {
             guard let updated = try? await settings.provider(for: flight).refresh(flight: flight),
@@ -346,6 +369,7 @@ final class FlightStore: ObservableObject {
     /// Flights followed live, when someone is looking: the app was opened, or
     /// an alert was tapped.
     func refreshLive() async {
+        takeNews()
         for flight in flights where settings.ownService == nil && settings.live?.isDue(flight, isAsked: true) == true {
             _ = await refresh(flight)
         }

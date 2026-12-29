@@ -21,7 +21,7 @@ struct AlertsPromptCard: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Get boarding and gate alerts")
+                        Text("Get boarding and landing alerts")
                             .scaledFont(15, weight: .heavy)
                         Text("Scheduled on your phone from your flight times — no account, no server.")
                             .scaledFont(13, weight: .medium)
@@ -41,9 +41,9 @@ struct AlertsPromptCard: View {
                         } label: {
                             Text("Turn On")
                                 .scaledFont(15, weight: .heavy)
-                                .foregroundStyle(.black)
+                                .foregroundStyle(Theme.onAccent)
                                 .padding(.horizontal, 20)
-                                .frame(minHeight: 40)
+                                .frame(minHeight: 44)
                                 .background(Theme.accent, in: Capsule())
                                 .contentShape(Capsule())
                         }

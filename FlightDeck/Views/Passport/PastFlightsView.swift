@@ -102,7 +102,7 @@ struct PastFlightsView: View {
         ContentUnavailableView {
             Label("No past flights yet", systemImage: "clock.arrow.circlepath")
         } description: {
-            Text("A flight moves here on its own 30 minutes after it lands.")
+            Text("A flight moves here on its own 30 minutes after it lands.").foregroundStyle(Theme.textSecondary)
         }
         .padding(.top, 40)
     }
@@ -143,9 +143,11 @@ struct PastFlightRow: View {
             VStack(alignment: .trailing, spacing: 4) {
                 if flight.phase == .cancelled {
                     StatusPill(text: "Cancelled", color: Theme.red)
-                } else if delayMinutes >= Flight.delayThresholdMinutes {
+                } else if flight.hasObservedArrival, delayMinutes >= Flight.delayThresholdMinutes {
                     StatusPill(text: "+\(delayMinutes) min", color: Theme.orange)
-                } else {
+                } else if flight.hasObservedArrival {
+                    // Not for a flight nobody watched land: its arrival is
+                    // only the time on the ticket.
                     StatusPill(text: "On Time", color: Theme.green)
                 }
                 Text(Fmt.duration(flight.duration))

@@ -85,6 +85,9 @@ struct LiveTrafficMapView: View {
             .overlay(alignment: .bottomLeading) { legend }
             .overlay(alignment: .bottom) { selectedCard }
         }
+        // Maps stay in their night look whatever the phone is set to: the
+        // aircraft and labels are drawn light-on-dark over imagery.
+        .environment(\.colorScheme, .dark)
         .onAppear { startIfActive() }
         .onDisappear { store.stop() }
         .onChange(of: scenePhase) { _, phase in
@@ -120,17 +123,12 @@ struct LiveTrafficMapView: View {
     // MARK: - The moving layer
 
     private func trafficLayer(_ proxy: MapProxy) -> some View {
-        TimelineView(.animation(minimumInterval: frameInterval, paused: scenePhase != .active)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: scenePhase != .active || store.tracks.isEmpty)) { timeline in
             Canvas { context, size in
                 draw(&context, size: size, proxy: proxy, now: timeline.date)
             }
         }
         .allowsHitTesting(false)   // gestures belong to the map underneath
-    }
-
-    /// Full display rate normally; 30 fps in Low Power Mode.
-    private var frameInterval: Double? {
-        ProcessInfo.processInfo.isLowPowerModeEnabled ? 1.0 / 30.0 : nil
     }
 
     private func draw(_ context: inout GraphicsContext,
@@ -393,7 +391,8 @@ struct LiveTrafficMapView: View {
         .accessibilityElement(children: .combine)
         .padding(10)
         // Step aside for the selected-aircraft card rather than sitting under it.
-        .padding(.bottom, selectedTrack == nil ? 0 : 78)
+        // Otherwise clear of Apple's logo and legal link, which have to stay visible.
+        .padding(.bottom, selectedTrack == nil ? 24 : 78)
     }
 
     private func legendRow(_ color: Color, _ text: String) -> some View {

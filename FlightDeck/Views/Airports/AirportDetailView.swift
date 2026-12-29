@@ -9,7 +9,10 @@ struct AirportDetailView: View {
 
     @State private var events: [AirportEvent] = []
     @State private var metar: Metar?
-    @State private var loaded = false
+    @State private var weatherLoaded = false
+    @State private var faaLoaded = false
+    /// An empty list means "nothing wrong" only if the FAA answered.
+    @State private var faaAnswered = false
 
     var body: some View {
         ScrollView {
@@ -46,11 +49,18 @@ struct AirportDetailView: View {
     }
 
     private func load() async {
-        if airport.isUS {
-            events = await FAAStatusService.shared.events(for: airport.iata)
-        }
+        // At once: a slow FAA shouldn't hold up the weather, or the other way round.
+        async let delays: Void = loadDelays()
         metar = await WeatherService.shared.metar(for: airport)
-        loaded = true
+        weatherLoaded = true
+        await delays
+    }
+
+    private func loadDelays() async {
+        guard airport.isUS else { return }
+        events = await FAAStatusService.shared.events(for: airport.iata).filter { $0.holds(at: .now) }
+        faaAnswered = await FAAStatusService.shared.hasAnswered
+        faaLoaded = true
     }
 
     // MARK: Header
@@ -88,21 +98,25 @@ struct AirportDetailView: View {
                 statusLine(icon: "info.circle.fill", color: Theme.accent,
                            title: "Delay programs unavailable",
                            detail: "Live ground stop/delay data comes from the FAA and covers US airports. Weather intelligence below still applies.")
-            } else if !loaded {
+            } else if !faaLoaded {
                 HStack(spacing: 10) {
                     ProgressView()
                     Text("Checking FAA airspace status…")
                         .scaledFont(13, weight: .medium)
                         .foregroundStyle(Theme.textSecondary)
                 }
+            } else if events.isEmpty, !faaAnswered {
+                statusLine(icon: "wifi.exclamationmark", color: Theme.orange,
+                           title: "Couldn't reach the FAA",
+                           detail: "Delays at \(airport.iata) are unknown right now. Pull down to try again.")
             } else if events.isEmpty {
                 statusLine(icon: "checkmark.seal.fill", color: Theme.green,
                            title: "Normal operations",
-                           detail: "No FAA ground stops, delay programs, or closures reported for \(airport.iata) right now.")
+                           detail: "No FAA ground stops, delay programs, or closures affecting airline flights at \(airport.iata) right now.")
             } else {
                 ForEach(events) { event in
                     statusLine(icon: event.icon, color: event.severityColor,
-                               title: event.kind.rawValue, detail: event.summary)
+                               title: event.title, detail: event.summary)
                 }
             }
         }
@@ -114,7 +128,7 @@ struct AirportDetailView: View {
             Image(systemName: icon)
                 .scaledFont(17, weight: .bold, design: .default)
                 .foregroundStyle(color)
-                .frame(width: 26)
+                .frame(minWidth: 26)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .scaledFont(15, weight: .heavy)
@@ -159,7 +173,7 @@ struct AirportDetailView: View {
                         .padding(.top, 2)
                 }
             } else {
-                Text(loaded ? "No METAR available for \(airport.icao)." : "Loading METAR…")
+                Text(weatherLoaded ? "No weather report for \(airport.iata) right now. Pull down to try again." : "Loading weather…")
                     .scaledFont(13, weight: .medium)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -177,7 +191,7 @@ struct AirportDetailView: View {
                 Image(systemName: "dot.radiowaves.up.forward")
                     .scaledFont(17, weight: .bold, design: .default)
                     .foregroundStyle(Theme.cyan)
-                    .frame(width: 26)
+                    .frame(minWidth: 26)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Airport-Wide Traffic")
                         .scaledFont(15, weight: .heavy)

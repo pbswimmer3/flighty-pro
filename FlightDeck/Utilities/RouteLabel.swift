@@ -54,8 +54,10 @@ struct RouteLabel: Equatable {
         let here = report.coordinate
         let note = "Schedule says \(route.arrow)"
 
-        // Coming *into* the scheduled origin: the reverse leg, arriving.
-        if let origin = airport(route.origin.iata) {
+        // Coming *into* the scheduled origin: the reverse leg, arriving. Unless
+        // the number comes back there anyway ("LAX → MCO → LAX").
+        if !route.airports.dropFirst().contains(where: { $0.iata == route.origin.iata }),
+           let origin = airport(route.origin.iata) {
             let field = CLLocationCoordinate2D(latitude: origin.lat, longitude: origin.lon)
             // Descending, or low and not climbing (a level segment on the
             // approach). Below 10,000 ft alone isn't enough: departures often
@@ -72,7 +74,8 @@ struct RouteLabel: Equatable {
         }
 
         // Climbing *out of* the scheduled destination: the reverse leg, departing.
-        if let destination = airport(route.destination.iata) {
+        if !route.airports.dropLast().contains(where: { $0.iata == route.destination.iata }),
+           let destination = airport(route.destination.iata) {
             let field = CLLocationCoordinate2D(latitude: destination.lat, longitude: destination.lon)
             if GreatCircle.distanceMiles(from: here, to: field) < Limits.nearAirportMiles,
                altitude < Limits.terminalAltitudeFeet,

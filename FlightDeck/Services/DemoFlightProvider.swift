@@ -1,50 +1,8 @@
 import Foundation
 
-/// Zero-configuration provider. Generates realistic flights *relative to the
-/// current clock* so the app always demos well: something in the air right
-/// now, a tight connection later today, a flight tomorrow, one landed
-/// yesterday. Statuses evolve as real time passes.
-struct DemoFlightProvider: FlightDataProvider {
-
-    func searchFlights(number: String, date: Date) async throws -> [Flight] {
-        // Pretend any searched flight exists: fabricate a plausible flight on
-        // that date so the add-flight flow is testable end to end.
-        try? await Task.sleep(nanoseconds: 400_000_000)  // feel like a network call
-        let parsed = Self.parseDesignator(number)
-        guard let parsed else { throw FlightDataError.notFound }
-
-        let cal = Calendar.current
-        var dep = cal.startOfDay(for: date)
-        dep = cal.date(byAdding: .hour, value: 13, to: dep) ?? dep
-        dep = cal.date(byAdding: .minute, value: (abs(number.hashValue) % 4) * 15, to: dep) ?? dep
-
-        let routes = [("SFO", "JFK", 5.4), ("LAX", "ORD", 4.1), ("SEA", "DEN", 2.6),
-                      ("ATL", "MIA", 1.9), ("BOS", "LHR", 6.6), ("DFW", "LAS", 2.7)]
-        let route = routes[abs(parsed.number.hashValue) % routes.count]
-
-        var f = Flight(
-            airlineName: Self.airlineName(for: parsed.code),
-            airlineCode: parsed.code,
-            flightNumber: parsed.number,
-            callSign: nil,
-            originIATA: route.0,
-            destinationIATA: route.1,
-            scheduledDeparture: dep,
-            scheduledArrival: dep.addingTimeInterval(route.2 * 3600),
-            departureTerminal: "2", departureGate: "D\(1 + abs(parsed.number.hashValue) % 20)",
-            arrivalTerminal: "4", arrivalGate: "B\(1 + abs(parsed.code.hashValue) % 30)",
-            baggageClaim: "\(3 + abs(parsed.number.hashValue) % 9)",
-            aircraftModel: "Boeing 737-900ER", registration: "N\(400 + abs(parsed.number.hashValue) % 500)DM")
-        f.isLiveData = false
-        return [f]
-    }
-
-    func refresh(flight: Flight) async throws -> Flight {
-        var f = flight
-        f.phase = f.effectivePhase
-        f.lastUpdated = .now
-        return f
-    }
+/// The sample trip: made-up flights placed around the current time, for looking
+/// around the app before adding a real one. Always labelled, never counted.
+enum DemoFlightProvider {
 
     // MARK: - Sample trip
 
@@ -123,7 +81,11 @@ struct DemoFlightProvider: FlightDataProvider {
         landed.phase = .arrived
         flights.append(landed)
 
-        return flights
+        return flights.map { flight in
+            var sample = flight
+            sample.source = .sample
+            return sample
+        }
     }
 
     // MARK: - Screenshot seed
@@ -160,6 +122,7 @@ struct DemoFlightProvider: FlightDataProvider {
                 aircraftModel: r.8, registration: "N\(610 + i * 7)DN")
             f.id = UUID(uuidString: String(format: "5C5C0000-0000-4000-8000-%012d", i + 1)) ?? UUID()
             f.seat = r.9
+            f.source = .liveLookup
             f.isLiveData = false
             if r.10 {
                 f.phase = .cancelled
@@ -174,28 +137,13 @@ struct DemoFlightProvider: FlightDataProvider {
 
     // MARK: - Helpers
 
-    /// "DL 482", "dl482", "UA1" → ("DL", "482")
+    /// "DL 482", "dl482", "B6 1" → ("DL", "482"). See `FlightDesignator`.
     static func parseDesignator(_ raw: String) -> (code: String, number: String)? {
-        let cleaned = raw.uppercased().replacingOccurrences(of: " ", with: "")
-        guard cleaned.count >= 3 else { return nil }
-        let letters = cleaned.prefix { $0.isLetter }
-        let rest = cleaned.drop { $0.isLetter }
-        guard (2...3).contains(letters.count), !rest.isEmpty, rest.allSatisfy(\.isNumber) else {
-            return nil
-        }
-        return (String(letters), String(rest))
+        FlightDesignator(raw).map { ($0.airlineCode, $0.number) }
     }
 
     static func airlineName(for code: String) -> String {
-        let names: [String: String] = [
-            "AA": "American Airlines", "DL": "Delta Air Lines", "UA": "United Airlines",
-            "WN": "Southwest Airlines", "AS": "Alaska Airlines", "B6": "JetBlue",
-            "NK": "Spirit Airlines", "F9": "Frontier Airlines", "BA": "British Airways",
-            "LH": "Lufthansa", "AF": "Air France", "KL": "KLM", "EK": "Emirates",
-            "QR": "Qatar Airways", "SQ": "Singapore Airlines", "AC": "Air Canada",
-            "VS": "Virgin Atlantic", "IB": "Iberia", "QF": "Qantas", "NH": "ANA",
-            "JL": "Japan Airlines", "TK": "Turkish Airlines",
-        ]
-        return names[code] ?? "\(code) Airlines"
+        let airline = code.count == 3 ? AirlineDirectory.airline(icao: code) : AirlineDirectory.airline(iata: code)
+        return airline?.name ?? code
     }
 }

@@ -3,22 +3,19 @@ import SwiftUI
 /// Home tab: the user's live flights, in Today / Upcoming sections.
 ///
 /// Only flights that haven't been archived yet appear here — a flight retires
-/// itself 30 minutes after landing and moves to the Passport's Past Flights
+/// itself 30 minutes after landing and moves to the Logbook's Past Flights
 /// list. See `Flight.archivesAt`.
 struct MyFlightsView: View {
     @EnvironmentObject private var store: FlightStore
-    @State private var showingAdd = false
-
-    /// A fresh install opens on a sample trip. Without a word of explanation
-    /// that reads as somebody else's real flights, so the first launch says
-    /// what they are — once.
-    @AppStorage("hasSeenWelcome") private var hasSeenWelcome = false
-    @State private var showingWelcome = false
+    @EnvironmentObject private var router: AppRouter
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $router.flightsPath) {
             ScrollView {
-                LazyVStack(spacing: 14) {
+                // Not lazy on purpose. As a lazy stack the app stopped answering
+                // here, laying the rows out again and again; see FullListTests.
+                // The list is short: flights still to come and three flown.
+                VStack(spacing: 14) {
                     if store.flights.isEmpty {
                         emptyState
                     } else {
@@ -46,7 +43,7 @@ struct MyFlightsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        showingAdd = true
+                        router.sheet = .add
                     } label: {
                         Image(systemName: "plus.circle.fill")
                             .font(.title3)
@@ -54,27 +51,16 @@ struct MyFlightsView: View {
                     .accessibilityLabel("Add Flight")
                 }
             }
-            .sheet(isPresented: $showingAdd) {
-                AddFlightView()
-            }
             .refreshable {
                 await store.refreshActive()
             }
             .navigationDestination(for: Flight.self) { flight in
-                FlightDetailView(flightID: flight.id)
+                // An alert or a link swaps one flight for another while a page
+                // is open. Without its own identity the page would stay, and
+                // take the seat being typed, the aircraft and the question
+                // before removing along to the other flight.
+                FlightDetailView(flightID: flight.id).id(flight.id)
             }
-        }
-        // Never in screenshot mode: the store captures must open on the
-        // flights, not on a sheet covering them.
-        .onAppear {
-            if !hasSeenWelcome && !ScreenshotMode.isActive {
-                showingWelcome = true
-            }
-        }
-        // Marked seen on any dismissal — the button or a swipe down — so it
-        // can't come back on the next launch.
-        .sheet(isPresented: $showingWelcome, onDismiss: { hasSeenWelcome = true }) {
-            WelcomeView()
         }
     }
 
@@ -110,7 +96,7 @@ struct MyFlightsView: View {
                     .foregroundStyle(Theme.green)
             }
         } description: {
-            Text("All \(store.pastFlights.count) of your flights have landed. Add the next one whenever you're ready.")
+            Text("All of your flights are in the past. Add the next one whenever you're ready.").foregroundStyle(Theme.textSecondary)
         } actions: {
             addFlightButton
         }
@@ -118,7 +104,7 @@ struct MyFlightsView: View {
     }
 
     /// A peek at the most recent completed flights, with the full log a tap
-    /// away in the Passport.
+    /// away in the Logbook.
     @ViewBuilder
     private var pastFlightsLink: some View {
         if !store.pastFlights.isEmpty {
@@ -171,30 +157,28 @@ struct MyFlightsView: View {
                     .foregroundStyle(Theme.accent)
             }
         } description: {
-            Text("Add a flight by number, or load a sample trip to explore the app.")
+            Text("Add one by number, or from a boarding pass, your calendar or a confirmation email.").foregroundStyle(Theme.textSecondary)
         } actions: {
             addFlightButton
             Button("Load Sample Trip") {
                 store.addSampleTrip()
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.accent)
-            .frame(minHeight: 44)
+            .buttonStyle(TextButtonStyle())
         }
         .padding(.top, 60)
     }
 
-    /// Black on the accent blue: white on it is ~3.3:1, black ~5.4:1.
     private var addFlightButton: some View {
         Button {
-            showingAdd = true
+            router.sheet = .add
         } label: {
             Label("Add Flight", systemImage: "plus")
                 .font(.headline)
                 .padding(.horizontal, 20)
                 .frame(minHeight: 44)
                 .background(Theme.accent, in: Capsule())
-                .foregroundStyle(.black)
+                .foregroundStyle(Theme.onAccent)
         }
         .buttonStyle(.plain)
     }

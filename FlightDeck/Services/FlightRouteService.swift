@@ -1,24 +1,20 @@
 import Foundation
 
-/// "Where is that aircraft actually going?" — resolved from a callsign alone,
-/// with no API key, anywhere in the world.
+/// "Where does this flight number go?", from a callsign or a flight number,
+/// anywhere in the world.
 ///
-/// ADS-B tells us a callsign and a position; it says nothing about the route.
-/// `adsbdb.com` maintains a free, keyless, community-maintained callsign →
-/// route table, which is the only way this app can put "SFO → LHR" next to a
-/// contact on the map. Two consequences worth keeping in mind:
+/// ADS-B gives a callsign and a position and says nothing about the route.
+/// The Virtual Radar Server project keeps a public callsign → route table,
+/// released as CC0, and adsb.lol serves it as one small static file per
+/// callsign. Two consequences worth keeping in mind:
 ///
 /// * **It's a schedule table, not an observation.** It says which route that
-///   flight number normally flies, not where this particular airframe is
-///   heading today. Everything rendered from it is labelled as a lookup, never
-///   as a live fact — same rule as the extrapolated positions on the map.
+///   flight number normally flies, not where this airframe is heading today.
+///   Everything rendered from it is labelled as a lookup, never as a live
+///   fact, the same rule as the extrapolated positions on the map.
 /// * **Coverage is uneven.** Airline flights resolve well; private, military
 ///   and freight callsigns frequently don't. A miss is normal and must render
 ///   as "route unknown", not as an error.
-///
-/// Doubles as the app's keyless international fallback: when a schedule
-/// provider can't answer a flight-number lookup, this still knows the city
-/// pair, which is enough to prefill a manual entry.
 actor FlightRouteService {
     static let shared = FlightRouteService()
 
@@ -31,25 +27,35 @@ actor FlightRouteService {
 
     struct Route: Sendable, Hashable {
         var callsignICAO: String
-        var callsignIATA: String?
-        var airlineName: String?
-        var airlineIATA: String?
-        var origin: Airport
-        /// Populated for the tag-along leg of a multi-stop rotation.
-        var midpoint: Airport?
-        var destination: Airport
+        /// In the order flown. More than two when one number covers several
+        /// legs: "LAX → MCO → LAX" is out and back under the same number.
+        var airports: [Airport]
 
-        /// "SFO → LHR", or "LHR → ROB → FNA" when there's a stop.
-        var arrow: String {
-            ([origin.iata] + [midpoint?.iata].compactMap { $0 } + [destination.iata])
-                .joined(separator: " → ")
+        var origin: Airport { airports[0] }
+        var destination: Airport { airports[airports.count - 1] }
+
+        var arrow: String { airports.map(\.iata).joined(separator: " → ") }
+
+        var airline: AirlineDirectory.Airline? {
+            AirlineDirectory.airline(icao: String(callsignICAO.prefix(3)))
         }
+        var airlineName: String? { airline?.name }
 
         /// What the user's flight number would look like: "BA 137".
         var displayNumber: String? {
-            guard let iata = callsignIATA,
-                  let parsed = DemoFlightProvider.parseDesignator(iata) else { return nil }
-            return "\(parsed.code) \(parsed.number)"
+            guard let airline else { return nil }
+            let number = callsignICAO.dropFirst(3).drop { $0 == "0" }
+            guard !number.isEmpty, number.allSatisfy(\.isNumber) else { return nil }
+            return "\(airline.iata) \(number)"
+        }
+
+        /// One city pair, with no choice to make.
+        var isSingleLeg: Bool { airports.count == 2 }
+
+        init?(callsignICAO: String, airports: [Airport]) {
+            guard airports.count >= 2 else { return nil }
+            self.callsignICAO = callsignICAO
+            self.airports = airports
         }
     }
 
@@ -64,18 +70,11 @@ actor FlightRouteService {
     /// shouldn't be written off forever.
     private let missRetryAfter: TimeInterval = 15 * 60
 
-    /// Look up a callsign or flight designator. Accepts either form —
-    /// "BAW117", "BA117", "BA 117" — because the map has ICAO callsigns and
-    /// the add-flight screen has IATA designators, and the service resolves
-    /// both.
-    func route(for rawCallsign: String) async -> Route? {
-        let key = rawCallsign
-            .uppercased()
-            .filter { $0.isLetter || $0.isNumber }
-
-        // The endpoint rejects anything shorter than a real callsign, and
-        // registrations of private aircraft ("N512DA") are never routes.
-        guard key.count >= 3 else { return nil }
+    /// Look up a callsign or a flight number. Takes either form, "BAW117" or
+    /// "BA 117", because the map has callsigns and the add screen has ticket
+    /// numbers.
+    func route(for raw: String) async -> Route? {
+        guard let key = Self.callsign(from: raw) else { return nil }
 
         switch cache[key] {
         case .hit(let route):
@@ -86,30 +85,34 @@ actor FlightRouteService {
             break
         }
 
-        guard let url = URL(string: "https://api.adsbdb.com/v0/callsign/\(key)") else { return nil }
+        guard let url = URL(string: "https://vrs-standing-data.adsb.lol/routes/\(key.prefix(2))/\(key).json")
+        else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 12
 
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            // 404 "unknown callsign" and 400 "invalid callsign" both come back
-            // with a plain string in `response`, so decoding would fail anyway;
-            // checking the status first just keeps the intent legible.
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                cache[key] = .miss(at: .now)
-                return nil
-            }
-            let decoded = try JSONDecoder().decode(Envelope.self, from: data)
-            guard let route = decoded.response.flightroute?.route else {
-                cache[key] = .miss(at: .now)
-                return nil
-            }
-            cache[key] = .hit(route)
-            return route
-        } catch {
+        // An unknown callsign is a plain 404, which decodes to nothing.
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let wire = try? JSONDecoder().decode(WireRoute.self, from: data),
+              let route = wire.route
+        else {
             cache[key] = .miss(at: .now)
             return nil
         }
+        cache[key] = .hit(route)
+        return route
+    }
+
+    /// "BA 117" → "BAW117"; "BAW117" stays. `nil` for anything that can't be an
+    /// airline flight, such as the registration of a private aircraft.
+    static func callsign(from raw: String) -> String? {
+        let key = raw.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        let prefix = key.prefix(3)
+        if prefix.count == 3, prefix.allSatisfy(\.isLetter), key.dropFirst(3).first?.isNumber == true, key.count <= 8 {
+            return key
+        }
+        guard let designator = FlightDesignator(raw) else { return nil }
+        return AirlineDirectory.callsign(airlineCode: designator.airlineCode, number: designator.number)
     }
 
     /// Fire-and-forget warm-up so a tap on the map renders the route
@@ -122,67 +125,26 @@ actor FlightRouteService {
 
     // MARK: - Wire format
 
-    private struct Envelope: Decodable {
-        var response: Response
-
-        /// `response` is an object on success and a bare string ("unknown
-        /// callsign") on failure, so it has to decode leniently or every miss
-        /// throws.
-        struct Response: Decodable {
-            var flightroute: WireRoute?
-
-            init(from decoder: Decoder) throws {
-                guard let container = try? decoder.container(keyedBy: CodingKeys.self) else {
-                    flightroute = nil
-                    return
-                }
-                flightroute = try? container.decodeIfPresent(WireRoute.self, forKey: .flightroute)
-            }
-
-            private enum CodingKeys: String, CodingKey { case flightroute }
-        }
-    }
-
     private struct WireRoute: Decodable {
-        var callsign: String?
-        var callsign_icao: String?
-        var callsign_iata: String?
-        var airline: WireAirline?
-        var origin: WireAirport?
-        var midpoint: WireAirport?
-        var destination: WireAirport?
+        struct WireAirport: Decodable {
+            var iata: String?
+            var name: String?
+            var location: String?
+            var countryiso2: String?
+        }
+
+        var callsign: String
+        var _airports: [WireAirport]?
 
         var route: Route? {
-            guard let origin = origin?.airport, let destination = destination?.airport else { return nil }
-            return Route(callsignICAO: callsign_icao ?? callsign ?? "",
-                         callsignIATA: callsign_iata,
-                         airlineName: airline?.name,
-                         airlineIATA: airline?.iata,
-                         origin: origin,
-                         midpoint: midpoint?.airport,
-                         destination: destination)
-        }
-    }
-
-    private struct WireAirline: Decodable {
-        var name: String?
-        var icao: String?
-        var iata: String?
-    }
-
-    private struct WireAirport: Decodable {
-        var iata_code: String?
-        var icao_code: String?
-        var name: String?
-        var municipality: String?
-        var country_iso_name: String?
-
-        var airport: Airport? {
-            guard let iata = iata_code, !iata.isEmpty else { return nil }
-            return Airport(iata: iata,
-                           name: name,
-                           municipality: municipality,
-                           countryISO: country_iso_name)
+            // A stop with no IATA code would silently change the city pair.
+            let stops = _airports ?? []
+            let airports = stops.compactMap { stop -> Airport? in
+                guard let iata = stop.iata, iata.count == 3 else { return nil }
+                return Airport(iata: iata, name: stop.name, municipality: stop.location, countryISO: stop.countryiso2)
+            }
+            guard airports.count == stops.count else { return nil }
+            return Route(callsignICAO: callsign, airports: airports)
         }
     }
 }

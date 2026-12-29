@@ -6,15 +6,17 @@ Counts characters (Keywords: UTF-8 bytes). Exit 1 if any field is over or missin
 Usage: python scripts/check_listing.py [--write] [path ...]
   --write  also rewrite each field's "Count: **N / limit unit**" line from the
            real count, so no count is ever typed by hand.
-Default paths: listing.md and review-notes.md (required fields are checked in
-listing.md only).
+Default paths: listing.md, review-notes.md and overhaul/SUBMIT.md (required fields
+are checked in listing.md only). SUBMIT.md repeats the texts so the owner can
+work from one page; a field that differs from its original is an error.
 """
 import re
 import sys
 from pathlib import Path
 
 STORE = Path(__file__).resolve().parent.parent / "docs" / "store"
-DEFAULT = [STORE / "listing.md", STORE / "review-notes.md"]
+SUBMIT = STORE.parent / "overhaul" / "SUBMIT.md"
+DEFAULT = [STORE / "listing.md", STORE / "review-notes.md", SUBMIT]
 COUNT = re.compile(r"^Count: \*\*[\d,]+ / ([\d,]+)([^*]*)\*\*", re.M)
 REQUIRED = ["Name", "Subtitle", "Promotional Text", "Description", "Keywords", "What's New"]
 HEAD = re.compile(r"^###\s+(.+?)\s*\((?:[^)]*?)(\d[\d,]*)[^)]*\)\s*$")
@@ -95,6 +97,12 @@ def main():
     bad = False
     for path in paths:
         bad |= check(path, write, required=path.name == "listing.md")
+    seen = {}
+    for path in paths:
+        for name, _, body, _, _ in parse(path.read_text(encoding="utf-8")) if path.exists() else []:
+            if seen.setdefault(name, (path.name, body))[1] != body:
+                print(f"DIFFERENT: '{name}' in {path.name} and {seen[name][0]}")
+                bad = True
     return 1 if bad else 0
 
 

@@ -14,6 +14,8 @@ struct StatusPill: View {
         Text(text.uppercased())
             .scaledFont(large ? 13 : 11, weight: .heavy)
             .kerning(0.6)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
             .padding(.horizontal, large ? 14 : 10)
             .padding(.vertical, large ? 7 : 5)
             .background(filled ? color.opacity(0.18) : Color.clear)

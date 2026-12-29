@@ -65,6 +65,7 @@ struct FlightTrackingMapView: View {
     @StateObject private var traffic = TrafficStore()
     @StateObject private var routes = RouteLookup()
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Seeded in `init`, not left as `.automatic`. Setting the position from
     /// `onAppear` is too late — MapKit has already framed the route line and
@@ -202,10 +203,12 @@ struct FlightTrackingMapView: View {
         MapReader { proxy in
             Map(position: $camera, interactionModes: [.pan, .zoom, .rotate]) {
                 if let origin, let destination {
-                    MapPolyline(coordinates: GreatCircle.points(from: origin.coordinate,
-                                                                to: destination.coordinate))
-                        .stroke(Theme.accent.opacity(0.85),
-                                style: StrokeStyle(lineWidth: 2.5, dash: [6, 5]))
+                    let lines = GreatCircle.lines(from: origin.coordinate, to: destination.coordinate)
+                    ForEach(lines.indices, id: \.self) { n in
+                        MapPolyline(coordinates: lines[n])
+                            .stroke(Theme.accent.opacity(0.85),
+                                    style: StrokeStyle(lineWidth: 2.5, dash: [6, 5]))
+                    }
 
                     Annotation(origin.iata, coordinate: origin.coordinate) { airportDot }
                     Annotation(destination.iata, coordinate: destination.coordinate) { airportDot }
@@ -237,6 +240,10 @@ struct FlightTrackingMapView: View {
         .overlay(alignment: .bottomTrailing) { controls }
         .overlay(alignment: .bottom) { bottomPanel }
         .ignoresSafeArea(edges: .bottom)
+        // Maps stay in their night look whatever the phone is set to: the
+        // aircraft and labels are drawn light-on-dark over imagery.
+        .environment(\.colorScheme, .dark)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         .navigationTitle(flight.displayNumber)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -331,14 +338,11 @@ struct FlightTrackingMapView: View {
 
     private func routeRegion() -> MKCoordinateRegion? {
         guard let origin, let destination else { return nil }
-        let midLat = (origin.lat + destination.lat) / 2
-        let midLon = (origin.lon + destination.lon) / 2
-        let latDelta = max(abs(origin.lat - destination.lat) * 1.6, 4)
-        let lonDelta = max(abs(origin.lon - destination.lon) * 1.6, 4)
+        let extent = GreatCircle.extent(from: origin.coordinate, to: destination.coordinate)
         return MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: midLat, longitude: midLon),
-            span: MKCoordinateSpan(latitudeDelta: min(latDelta, 140),
-                                   longitudeDelta: min(lonDelta, 300)))
+            center: extent.middle,
+            span: MKCoordinateSpan(latitudeDelta: min(max(extent.latitude * 1.6, 4), 140),
+                                   longitudeDelta: min(max(extent.longitude * 1.6, 4), 300)))
     }
 
     private func zoom(by factor: Double) {
@@ -358,7 +362,7 @@ struct FlightTrackingMapView: View {
     /// The flight page normally has the tracker running already; this covers
     /// coming back from the background, where it was deliberately stopped.
     private func startTrackingOwnAircraft() {
-        guard flight.isLiveData, flight.isActive, let callSign = flight.callSign else { return }
+        guard !flight.isSample, flight.isActive, let callSign = flight.callSign else { return }
         tracker.start(callSign: callSign)
     }
 
@@ -371,7 +375,7 @@ struct FlightTrackingMapView: View {
     /// before then, so another leg's aircraft sharing the flight number can't
     /// take over a track that's already locked on.
     private func feedOwnAircraftFromTraffic() {
-        guard flight.isLiveData, flight.isActive, let updated = traffic.lastUpdate else { return }
+        guard !flight.isSample, flight.isActive, let updated = traffic.lastUpdate else { return }
         let candidate: TrafficStore.Track?
         if let hex = tracker.track?.report.hex {
             candidate = traffic.tracks.first { $0.report.hex == hex }
@@ -406,7 +410,7 @@ struct FlightTrackingMapView: View {
     // MARK: - The moving layer
 
     private func movingLayer(_ proxy: MapProxy) -> some View {
-        TimelineView(.animation(minimumInterval: frameInterval, paused: scenePhase != .active)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: scenePhase != .active || nothingMoves)) { timeline in
             Canvas { context, size in
                 draw(&context, size: size, proxy: proxy, now: timeline.date)
             }
@@ -414,9 +418,9 @@ struct FlightTrackingMapView: View {
         .allowsHitTesting(false)
     }
 
-    private var frameInterval: Double? {
-        ProcessInfo.processInfo.isLowPowerModeEnabled ? 1.0 / 30.0 : nil
-    }
+    /// An aircraft crosses a few points a second at most, so 30 frames are
+    /// smooth, and an empty map needs none.
+    private var nothingMoves: Bool { traffic.tracks.isEmpty && tracker.track == nil }
 
     /// Everything except our own aircraft, which is drawn last and larger.
     private var otherTracks: [TrafficStore.Track] {
@@ -851,9 +855,11 @@ struct FlightTrackingMapView: View {
                     .scaledFont(11, weight: .medium)
                     .monospacedDigit()
                     .foregroundStyle(Theme.textSecondary)
+                // Beside the text there is no room for it in large type.
+                if typeSize.isAccessibilitySize { StatusPill(text: sourceLabel, color: sourceColor) }
             }
-            Spacer()
-            StatusPill(text: sourceLabel, color: sourceColor)
+            Spacer(minLength: 0)
+            if !typeSize.isAccessibilitySize { StatusPill(text: sourceLabel, color: sourceColor).layoutPriority(1) }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -871,9 +877,9 @@ struct FlightTrackingMapView: View {
             }
             if let speed = track.report.groundSpeedKts { parts.append("\(Int(speed)) kt") }
         } else {
-            // A sample or hand-entered flight has no airframe to find, so the
-            // real traffic around it is around a plane that isn't there.
-            if !flight.isLiveData { parts.append("Not a live flight — placed from the schedule") }
+            // The traffic around it is real either way, so say when the
+            // aircraft in the middle of it isn't being seen.
+            parts.append(flight.isSample ? "Sample flight, placed from its times" : "No signal yet, placed from the schedule")
             parts.append("\(Int(flight.progress(at: .now) * 100))% of the way")
             parts.append("lands \(Fmt.relative(flight.bestArrival))")
         }
@@ -893,7 +899,8 @@ struct FlightTrackingMapView: View {
         if phase.isAirborne { return "No ADS-B contact yet — \(showing)" }
         let wanted = (phase.isComplete ? flight.destinationIATA : flight.originIATA).uppercased()
         if parked.iata != wanted { return "Can't place \(wanted) on the map — \(showing) instead" }
-        return phase.isComplete ? "Arrived — \(showing)" : "Not airborne yet — \(showing)"
+        if phase.isComplete { return "\(flight.landingIsKnown ? "Arrived" : "Was due to land") — \(showing)" }
+        return "Not airborne yet — \(showing)"
     }
 
     private var sourceLabel: String {

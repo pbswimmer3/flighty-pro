@@ -12,7 +12,7 @@ enum ConnectionRules {
     static let maxConnectionMinutes = 6 * 60
 }
 
-/// Risk rating for a connection, mirroring Flighty's four buckets.
+/// Risk rating for a connection, in four steps.
 enum ConnectionRisk: String, CaseIterable {
     case longLayover = "Long layover"
     case relaxed = "Relaxed"

@@ -50,9 +50,6 @@ struct Airport: Identifiable, Codable, Hashable {
 
     /// "2:47 PM" in the airport's local time.
     func localTimeString(_ date: Date = .now) -> String {
-        let f = DateFormatter()
-        f.timeStyle = .short
-        f.timeZone = timeZone
-        return f.string(from: date)
+        Fmt.time(date, tz: timeZone)
     }
 }

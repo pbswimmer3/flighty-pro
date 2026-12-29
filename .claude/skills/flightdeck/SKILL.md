@@ -1,14 +1,16 @@
 ---
 name: flightdeck
-description: Orientation for the FlightDeck iOS app (SwiftUI flight tracker in this repo) — architecture, data flow, the Passport/delay-forecast/live-tracking subsystems, invariants that are easy to break, and how to build and test. Use whenever working on anything under FlightDeck/, the Xcode project, or questions about how this app tracks flights, computes stats, or forecasts arrivals.
+description: Orientation for the FlightDeck iOS app (SwiftUI flight tracker in this repo) — architecture, data flow, the logbook/delay-forecast/live-tracking/Plus subsystems, invariants that are easy to break, and how to build and test. Use whenever working on anything under FlightDeck/, the Xcode project, or questions about how this app tracks flights, computes stats, or forecasts arrivals.
 ---
 
 # FlightDeck
 
-A personal-use iOS flight tracker in the spirit of Flighty Pro. SwiftUI,
-iOS 17+, MapKit, **zero third-party dependencies**, no backend.
+An iOS flight tracker, shown to people as **Flight Dash**. SwiftUI, iOS 17+,
+MapKit, **zero third-party dependencies**, no backend, no account.
 
-Not affiliated with Flighty. Ships no Flighty artwork or code.
+Not affiliated with Flighty. Ships no Flighty artwork, code or wording: avoid
+its names for things (the lifetime totals tab is "Logbook", though the code
+still says `Passport`).
 
 ## Reading order for a cold start
 
@@ -16,9 +18,11 @@ Not affiliated with Flighty. Ships no Flighty artwork or code.
 2. `plan.md` — phase-by-phase build log, and the explicit non-goals.
 3. `docs/flighty-research.md` — what the real Flighty does, what we matched,
    and the gaps we left on purpose.
-4. `docs/live-traffic-plan.md` — the dead-reckoning design behind smooth
+4. `docs/overhaul/PLAN.md` and `docs/overhaul/MONETIZATION.md`: why flights work
+   without a key, and what Plus sells.
+5. `docs/live-traffic-plan.md` — the dead-reckoning design behind smooth
    aircraft motion.
-5. `docs/simulator-test-plan.md` — manual test script for the iOS simulator.
+6. `docs/simulator-test-plan.md` — manual test script for the iOS simulator.
 
 ## Build & run
 
@@ -30,9 +34,11 @@ The target uses a **filesystem-synchronized root group**, so any `.swift` file
 added anywhere under `FlightDeck/` is compiled automatically — never edit
 `project.pbxproj` to add a file.
 
-There is no app test target. Codemagic's `compile-check` workflow builds every
-pull request into `main`; beyond that, verification is: build for an iOS 17+
-simulator, then walk `docs/simulator-test-plan.md`.
+Three more targets sit beside the app: `FlightDashWidgets` (widgets and Live
+Activity), `FlightDeckTests` (unit tests, scheme `FlightDeck`) and
+`FlightDeckUITests` (fresh-install walk-through, purchase, accessibility audit,
+launch time; scheme `FlightDeckUI`). Code both the app and the widgets need
+lives in `FlightDashShared/`.
 
 **TestFlight feedback is wired to Claude** (`docs/feedback-autofix.md`):
 App Store Connect webhook → `relay/` (Cloudflare Worker) →
@@ -47,8 +53,9 @@ The pipeline's own tests: `npm test` in `relay/` and
 `python3 -m unittest discover -s scripts -p 'test_*.py'`. Keep the allowlist
 (`ALLOWED` in the script) and the tool scopes in the workflow in step.
 
-**Demo Mode is on by default** and needs no API key, so the whole app is
-exercisable on a fresh install.
+**A fresh install needs no key.** Flights come from bundled records, imports or
+typing. The sample trip (`DemoFlightProvider`) loads only when asked for, is
+marked `Flight.isSample`, and never counts in totals or on-time rates.
 
 ## Architecture
 
@@ -70,22 +77,49 @@ Three `@EnvironmentObject`s are injected at the root in `FlightDeckApp`:
 `SettingsStore`, `FlightStore`, `DelayHistoryStore`. Anything reading flights or
 history must have all of them in scope, including in `#Preview`s.
 
-Tabs: **Flights · Passport · Airports · Connection · Settings**.
+Tabs: **Flights · Odds · Logbook · Airports · Settings**. `AppRouter` owns the
+tab, the flights navigation path and the one sheet slot; widgets, alerts, links
+and opened files all go through it.
 
 ### Data sources
 
-| Source | Key? | Used for |
-|---|---|---|
-| `DemoFlightProvider` | none | Demo Mode — flights generated relative to *now* |
-| AeroDataBox (RapidAPI) | yes | Real schedules and status |
-| adsb.lol | none | Live aircraft positions, radius traffic search — 500 requests/day per address, all through `AdsbClient` |
-| adsbdb.com | none | Callsign → route + airline (`FlightRouteService`) |
-| FAA NAS Status | none | Ground stops / delay programs (US only) |
-| aviationweather.gov | none | METAR |
+| Source | Used for |
+|---|---|
+| `ontime.sqlite` (US BTS, bundled) | Usual times by flight number, on-time records — `OnTimeHistory`, `OnDeviceProvider` |
+| VRS standing data (CC0) | Callsign → route (`FlightRouteService`) |
+| `airlines.json` (Wikidata, CC0) | Airline names and codes (`AirlineDirectory`) |
+| adsb.lol (ODbL) | Live aircraft positions, radius traffic search — 500 requests/day per address, all through `AdsbClient` |
+| FAA NAS Status | Ground stops / delay programs (US only) |
+| aviationweather.gov | METAR |
+| AeroDataBox (RapidAPI) | Only for people who saved a key in an earlier build (`hasHadOwnKey`) |
 
-`SettingsStore.provider` picks Demo vs AeroDataBox. Demo Mode is treated as
-"on" whenever `demoMode` is set **or** the key is empty.
+**Say only what is known.** Usual times are marked as usual until a live source
+confirms them (`Flight.hasLiveInformation`), so an unconfirmed flight never
+reads "On Time". `LiveStatusEstimator` turns aircraft positions into estimates.
+A stage that comes from the clock alone reads "due" or "not confirmed":
+`FlightWording` (`stageLabel`, `stageHeadline`, `stageSubtitle`) is the only
+place those sentences are written, so don't print `FlightStage.label` directly.
 
+**One flight number can fly several legs a day.** `LiveStatusEstimator` never
+treats movement on the ground as a departure (an arriving aircraft looks the
+same), and accepts a landing only from an aircraft it saw flying or already
+matched to this flight. A landing nobody saw gets no `actualArrival`, or the
+logbook would record a delay that never happened. Climbing away from the
+destination after the flight was due is the *next* leg. A map that shows an
+aircraft as "yours" asks `LiveStatusEstimator.isAircraft(of:_:at:)` first
+(`AircraftTracker.isThisFlight`).
+
+**The timetable's arrival clock is from the last month flown.** Never show
+`UsualFlight.arrivalMinutes` for a date: use `arrivalClock(on:)`, which keeps the
+time in the air. Arizona, Hawaii and Puerto Rico don't change their clocks, so
+the recorded pair is an hour out for half the year.
+
+**Weather and FAA programs count only on the day** (`Flight.isShapedByConditions`).
+Delay minutes are zero when the schedule itself is a guess (`timesAreGuessed`).
+Gates, terminals and cancellations are not in any source above, so nothing may
+claim them. `docs/live-service.md` is the design for a paid feed.
+
+**Projected flights** apply to the AeroDataBox path only.
 **Flights can be added any distance out.** AeroDataBox's status endpoint
 reliably answers about a week ahead on the free/Basic plans
 (`AeroDataBoxProvider.liveWindowDays`), but that is no longer a wall checked
@@ -107,6 +141,9 @@ The provider also accepts both the bare-array and `{"flights": […]}` response
 shapes, treats an empty body as `.notFound`, passes the service's own error
 text through as `.service`, refreshes on the departure airport's local date,
 and carries the user's seat across a refresh.
+
+**Keychain items outlive the app.** `FreshInstall.clearLeftovers` runs first in
+`FlightDeckApp.init` and clears them when its marker file is missing.
 
 ## Subsystems
 
@@ -131,7 +168,7 @@ midnight while still airborne.
 `Flight.stage(at:)` returns a `FlightStage` — thirteen cases from
 `.checkInOpen` through `.gateClosing`, `.taxiingOut`, `.landingSoon` to
 `.arrived`. It's derived from the clock, so the UI advances on its own and is
-correct in Demo Mode. **`effectivePhase` is collapsed out of `stage()`**, so the
+correct for the sample trip too. **`effectivePhase` is collapsed out of `stage()`**, so the
 coarse phase and the fine stage can never disagree; don't reimplement either
 one separately.
 
@@ -157,11 +194,12 @@ certificate, and they fire with the app closed. Two rules that matter:
   nearest-first, so what gets dropped is always the furthest away.
 
 Change alerts (`FlightChange.between`) are a pure diff between two `Flight`
-snapshots, fired from `FlightStore.refreshActive`. They can only be noticed
-while the app is awake — there is no background refresh — and Settings says so
-in plain words. Don't let the UI imply otherwise.
+snapshots, fired from `FlightStore.refreshActive`. They are noticed while the
+app is open or when iOS grants a background refresh (`BackgroundRefresh`),
+which it does not promise. Settings says so in plain words. Don't let the UI
+imply otherwise.
 
-### Passport
+### Logbook (`PassportStats`)
 
 `PassportStats.build(from:scope:now:)` is a **pure function over the whole
 flight log**. There is no second copy of the data: delete a flight and every
@@ -179,7 +217,7 @@ pill — that's a UI nicety, not a statistic. Don't unify them without deciding
 which meaning you want.
 
 Distance comes from the airport database (see "Airports" below). Flights whose
-endpoints it can't resolve contribute no mileage, and the Passport says so via
+endpoints it can't resolve contribute no mileage, and the logbook says so via
 `unresolvedAirports` rather than silently undercounting.
 
 ### Airports
@@ -190,7 +228,7 @@ terminal notes, researched MCTs) is what the Airports tab lists. **World**
 positional arrays, decoded lazily on first miss) sits behind it, generated by
 `scripts/build_world_airports.py` from mwgg/Airports (MIT). World airports carry
 `isFromWorldList` and typical MCTs (45/90), which the detail page labels as
-defaults. Country names must match the curated spelling — the Passport counts
+defaults. Country names must match the curated spelling — the logbook counts
 countries by that string — and the script's override table guarantees it.
 
 Every map, timezone and distance lookup goes through `airport(iata:)`. The
@@ -260,8 +298,8 @@ slowed down on a 429. Now:
 **Labels are earned by a tap, never drawn by default.** Printing a callsign
 over every contact turned a busy field into a wall of text, and a callsign on
 its own doesn't answer the question people have — which is where that aircraft
-is *going*. A tap resolves the callsign through `FlightRouteService` (adsbdb,
-keyless, global) and shows `BAW53M / LHR → NAS`. Route lookups are fired on
+is *going*. A tap resolves the callsign through `FlightRouteService` (VRS
+standing data, keyless, global) and shows `BAW53M / LHR → NAS`. Route lookups are fired on
 selection only; prefetching everything in view would be dozens of requests a
 minute against a free community service. `RouteLookup` is the `@MainActor`
 cache the `Canvas` reads synchronously — it cannot `await` mid-frame.
@@ -301,11 +339,15 @@ It's fed from two places:
 - `FlightStore.recordCompletedFlights()` on every clock tick — idempotent.
 - `DelayHistoryBackfill`, run when a flight page opens and the route hasn't
   been scanned in 12 hours. Real provider history with a key (sequential, ~15
-  sampled dates, deliberately not concurrent — free tiers rate-limit hard);
-  deterministic seeded synthetic history in Demo Mode.
+  sampled dates, deliberately not concurrent — free tiers rate-limit hard).
 
-`ArrivalForecaster.forecast(for:history:context:)` returns `nil` once the
-flight is down or cancelled. The model, in order:
+
+`ArrivalForecaster.forecast(for:history:record:context:)` returns `nil` once the
+flight is down or cancelled. `record` is the bundled US history (national →
+airport and hour → route → flight number, blended in `OnTimeHistory.profile`)
+and wins over the phone's own history when present. Held-out tests put it only
+about 6% better than the national rate, so copy may call it a guide, never a
+prediction. The model, in order:
 
 1. Hierarchical shrinkage from a 21% baseline through five progressively
    narrower tiers of history, each shrunk toward the tier below it.
@@ -314,9 +356,13 @@ flight is down or cancelled. The model, in order:
 3. Once airborne, origin-side evidence is dropped — it's already in the live
    estimate — and the band narrows with flight progress.
 
-**Synthetic history must stay visibly labelled.** `DelayObservation.Source`
-carries `.simulated`, `ArrivalForecast.usesSimulatedHistory` propagates it, and
-the card renders a Demo Mode warning. Don't let generated data pass as real.
+### Plus
+
+One non-consumable, `com.personal.flightdeck.plus`, sells route comparison
+beyond three free routes and backup flights. `PlusStore` reads StoreKit's
+current entitlements and keeps the last answer in the Keychain so a launch
+offline still knows. **Everything version 1.0 had stays free.** Test against
+`Config/FlightDash.storekit`; no App Store is involved.
 
 ## Conventions
 
@@ -332,27 +378,22 @@ the card renders a Demo Mode warning. Don't let generated data pass as real.
 - Comments explain *why*, especially where a simpler-looking approach was
   tried and failed. Match that density.
 - Persistence is JSON in Application Support (`flights.json`,
-  `delay-history.json`). The AeroDataBox key is in UserDefaults — a documented
-  trade-off for a dependency-free personal app; Keychain would be correct for
-  anything shipped.
+  `delay-history.json`). A file that can't be read is never overwritten: see
+  `FlightStore.isLoaded`. Keys live in the Keychain (`SharedKeychain`).
 
 ## Known gaps
 
-- **No Live Activities, widgets, Watch app or CarPlay.** All four need an app
-  extension target, which is the one thing that would force editing
-  `project.pbxproj`. Live Activities are the highest-value item left.
+- **No Watch app or CarPlay.**
 - **No push.** Local notifications cover every alert with a knowable time;
   change alerts need the app awake. "Faster than the airline" is out of reach
   without a server.
-- No test target — the forecaster's math (`percentile`, `logit`, `normalCDF`,
-  shrinkage) is the obvious first candidate, and `Flight.stage(at:)` /
-  `FlightChange.between` are both pure and now equally worth covering.
 - The world airport list covers every IATA-coded airport in mwgg/Airports
   (~7,900). A brand-new airport missing from it still degrades gracefully —
   the route map names the code it can't place.
-- No calendar / TripIt / email import. Calendar is the tractable one.
-- Seat is user-entered; nothing supplies it automatically.
-- `Flight.inbound` ("where's my plane") is only ever populated in Demo Mode —
+- Airline-app calendar entries and emails are read by pattern; an unusual layout
+  falls back to the form.
+- Seat comes from a scanned boarding pass or is typed.
+- `Flight.inbound` ("where's my plane") is only ever populated for the sample trip —
   no provider we use returns the previous rotation.
 
 `docs/flighty-research.md` §5 is the full feature-by-feature audit against

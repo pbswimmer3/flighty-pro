@@ -1,14 +1,28 @@
 import Foundation
 
 /// Time/date formatting helpers. Flight times are always rendered in the
-/// *airport's* local timezone (like Flighty), not the phone's.
+/// *airport's* local timezone, not the phone's.
 enum Fmt {
 
-    static func time(_ date: Date, tz: TimeZone?) -> String {
+    /// Making a `DateFormatter` costs far more than using one, and the flight
+    /// list alone asks for dozens of times on every tick of its clock.
+    /// `NSCache` can be read from any thread, and so can the formatters.
+    private static let formatters = NSCache<NSString, DateFormatter>()
+
+    private static func formatter(_ name: String, tz: TimeZone?, _ setUp: (DateFormatter) -> Void) -> DateFormatter {
+        let zone = tz ?? .current
+        let key = "\(name) \(zone.identifier)" as NSString
+        if let ready = formatters.object(forKey: key) { return ready }
         let f = DateFormatter()
-        f.timeStyle = .short
-        f.timeZone = tz ?? .current
-        return f.string(from: date)
+        f.locale = .autoupdatingCurrent
+        setUp(f)
+        f.timeZone = zone
+        formatters.setObject(f, forKey: key)
+        return f
+    }
+
+    static func time(_ date: Date, tz: TimeZone?) -> String {
+        formatter("time", tz: tz) { $0.timeStyle = .short }.string(from: date)
     }
 
     static func time(_ date: Date, airportIATA: String) -> String {
@@ -16,10 +30,7 @@ enum Fmt {
     }
 
     static func dayAndDate(_ date: Date, tz: TimeZone? = nil) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "EEE, MMM d"
-        f.timeZone = tz ?? .current
-        return f.string(from: date)
+        formatter("day", tz: tz) { $0.dateFormat = "EEE, MMM d" }.string(from: date)
     }
 
     static func duration(_ interval: TimeInterval) -> String {

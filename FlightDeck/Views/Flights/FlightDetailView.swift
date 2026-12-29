@@ -7,6 +7,7 @@ struct FlightDetailView: View {
     @EnvironmentObject private var store: FlightStore
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var history: DelayHistoryStore
+    @Environment(\.dynamicTypeSize) private var typeSize
     let flightID: UUID
 
     @State private var signals: [IntelSignal] = []
@@ -17,7 +18,11 @@ struct FlightDetailView: View {
     @State private var forecast: ArrivalForecast?
     @State private var isBuildingForecast = false
     @State private var seatDraft = ""
+    @FocusState private var seatIsFocused: Bool
+    @State private var refreshNote: String?
+    @State private var backups: [UsualFlight] = []
     @State private var confirmRemove = false
+    @State private var isEditing = false
     /// Owned here so the map header, the tracking screen and the traffic view
     /// all read the same live track — and so the poll is cancelled when this
     /// page is popped, not when it's merely covered by a pushed view.
@@ -45,8 +50,17 @@ struct FlightDetailView: View {
             VStack(spacing: 14) {
                 mapHeader(flight)
                 FlightStageBar(flight: flight)
+                if let refreshNote {
+                    Text(refreshNote)
+                        .scaledFont(13, weight: .medium)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                sourceNotice(flight)
                 projectionNotice(flight)
+                LiveActivityButton(flight: flight)
                 forecastCard(flight)
+                BackupFlightsCard(flight: flight, options: backups, now: store.clock)
                 intelCard
                 timelineCard(flight)
                 endpointCard(flight, isDeparture: true)
@@ -60,15 +74,40 @@ struct FlightDetailView: View {
         }
         .navigationTitle("\(flight.displayNumber)")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable {
-            await store.refresh(flight)
-            await loadIntel(flight)
+        .refreshable { await refresh(flight) }
+        // A database read, so once per route and time, not on every redraw.
+        .task(id: [flight.originIATA, flight.destinationIATA, flight.scheduledDeparture.description]) {
+            backups = BackupFlightsCard.backups(for: flight, in: OnTimeHistory.shared.flights(
+                from: flight.originIATA, to: flight.destinationIATA))
         }
+        .task(id: refreshNote) {
+            guard refreshNote != nil else { return }
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { refreshNote = nil }
+        }
+        // This page already follows the aircraft every few seconds, so let what
+        // it sees move the times too.
+        .onAppear {
+            tracker.isThisFlight = { [store, flightID] report in
+                store.flights.first { $0.id == flightID }.map { LiveStatusEstimator.isAircraft(of: $0, report) } ?? true
+            }
+        }
+        .onChange(of: tracker.lastUpdate) {
+            if let report = tracker.track?.report { store.ingest(report, for: flightID) }
+        }
+        .sheet(isPresented: $isEditing) {
+            FlightFormView(editing: flight)
+        }
+        .closesForLinks($isEditing)
         .task(id: flight.lastUpdated) {
-            seatDraft = flight.seat ?? ""
             await loadIntel(flight)
             await backfillHistory(flight)
             rebuildForecast(flight)
+        }
+        // Every live estimate updates the flight, so the seat is copied in only
+        // when the seat itself changed, never over what is being typed.
+        .onChange(of: flight.seat, initial: true) { _, seat in
+            if !seatIsFocused { seatDraft = seat ?? "" }
         }
         .onDisappear { commitSeat(flight) }
         // Removing used to be a long-press on the card only — undiscoverable,
@@ -77,12 +116,14 @@ struct FlightDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {
-                        Task {
-                            await store.refresh(flight)
-                            await loadIntel(flight)
-                        }
+                        Task { await refresh(flight) }
                     } label: {
                         Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                    if !flight.isLiveData, !flight.isSample {
+                        Button { isEditing = true } label: {
+                            Label("Edit Flight", systemImage: "pencil")
+                        }
                     }
                     Button(role: .destructive) {
                         confirmRemove = true
@@ -100,8 +141,22 @@ struct FlightDetailView: View {
                             titleVisibility: .visible) {
             Button("Remove Flight", role: .destructive) { store.remove(flight) }
         } message: {
-            Text("It leaves your Passport too — every stat is computed from your flights.")
+            Text("It leaves your Logbook too, because every total there is counted from your flights.")
         }
+    }
+
+    private func refresh(_ flight: Flight) async {
+        // At once, or a dead connection would keep this waiting for each in turn.
+        async let intel: Void = loadIntel(flight)
+        let found = await store.refresh(flight)
+        await intel
+        refreshNote = switch found {
+        case .updated: "Updated just now."
+        case .nothingNew where flight.hasFlown(): "This flight is over."
+        case .nothingNew: "Nothing new yet. The aircraft's signal usually shows up around departure."
+        case .unreachable: "Couldn't refresh right now. Check your connection, or try again in a minute."
+        }
+        if let refreshNote { AccessibilityNotification.Announcement(refreshNote).post() }
     }
 
     // MARK: - Map header → tracking
@@ -132,8 +187,13 @@ struct FlightDetailView: View {
                 .padding(.vertical, 8)
                 .background(.black.opacity(0.72), in: Capsule())
                 .padding(12)
+                // In large type it would reach Apple's legal link, bottom left.
+                .padding(.bottom, typeSize.isAccessibilitySize ? 20 : 0)
+                .environment(\.colorScheme, .dark)
             }
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
+            // The map underneath can swallow a tap, although it is told not to take any.
+            .overlay { Color.clear.contentShape(Rectangle()) }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(trackingPrompt(flight))
@@ -150,11 +210,63 @@ struct FlightDetailView: View {
         return "See traffic at \(parked.iata)"
     }
 
+    // MARK: Where these times came from
+
+    /// Says plainly what is known when no service has confirmed the flight:
+    /// whose times these are, and what the app can and can't find out.
+    @ViewBuilder
+    private func sourceNotice(_ flight: Flight) -> some View {
+        if flight.isSample {
+            notice(icon: "wand.and.stars", color: Theme.sample, title: "Sample flight",
+                   text: "Everything on this page is made up except the weather, the airport status and the other aircraft on the map.")
+        } else if flight.timesAreGuessed == true, flight.actualDeparture == nil || flight.actualArrival == nil {
+            VStack(alignment: .leading, spacing: 10) {
+                notice(icon: "questionmark.circle", color: Theme.orange, title: "Times are a guess",
+                       text: "The file you imported left out a time. Noon or a typical flight time stands in for what was missing.")
+                Button("Add the real times") { isEditing = true }
+                    .scaledFont(14, weight: .semibold)
+                    .buttonStyle(TextButtonStyle())
+            }
+            .cardStyle()
+        } else if !flight.isLiveData, !flight.hasFlown() {
+            VStack(alignment: .leading, spacing: 10) {
+                notice(icon: flight.hasUsualTimes ? "calendar" : "ticket", color: Theme.accent,
+                       title: flight.hasUsualTimes ? "Usual times, not confirmed" : "Times from your ticket",
+                       text: (flight.hasUsualTimes
+                              ? "These are the times \(flight.displayNumber) usually keeps. Check them against your ticket. "
+                              : "")
+                           + "On the day, Flight Dash follows the aircraft's own signal for takeoff, position and landing. "
+                           + "It can't see gate changes or cancellations, so keep an eye on the airline for those.")
+                Button("Edit times or gate") { isEditing = true }
+                    .scaledFont(14, weight: .semibold)
+                    .buttonStyle(TextButtonStyle())
+            }
+            .cardStyle()
+        }
+    }
+
+    private func notice(icon: String, color: Color, title: String, text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .scaledFont(15, weight: .bold, design: .default)
+                .foregroundStyle(color)
+                .frame(minWidth: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).scaledFont(14, weight: .bold)
+                Text(text)
+                    .scaledFont(13, weight: .regular)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
     // MARK: Projected schedule
 
-    /// Times copied from another week must never pass for a confirmed
-    /// schedule — same principle as the simulated-history warning on the
-    /// forecast card.
+    /// Times copied from another week must never pass for a confirmed schedule.
     @ViewBuilder
     private func projectionNotice(_ flight: Flight) -> some View {
         if let reference = flight.projectedFrom {
@@ -165,7 +277,7 @@ struct FlightDetailView: View {
                 Image(systemName: "calendar.badge.clock")
                     .scaledFont(15, weight: .bold, design: .default)
                     .foregroundStyle(Theme.orange)
-                    .frame(width: 24)
+                    .frame(minWidth: 24)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Projected schedule")
                         .scaledFont(14, weight: .bold)
@@ -203,13 +315,13 @@ struct FlightDetailView: View {
     private var intelCard: some View {
         if !signals.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(title: "Flight Intel", systemImage: "brain.head.profile")
+                SectionHeader(title: "What could slow it down", systemImage: "exclamationmark.triangle")
                 ForEach(signals) { signal in
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: signal.icon)
                             .scaledFont(15, weight: .bold, design: .default)
                             .foregroundStyle(signal.color)
-                            .frame(width: 24)
+                            .frame(minWidth: 24)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(signal.title)
                                 .scaledFont(14, weight: .bold)
@@ -257,13 +369,13 @@ struct FlightDetailView: View {
         let now = Date.now
         let next = flight.nextMilestone(at: now)
         return flight.milestones.map { milestone in
-            let iata = milestone.kind == .landing || milestone.kind == .bags
-                ? flight.destinationIATA
-                : flight.originIATA
+            let isAtDestination = milestone.kind == .landing || milestone.kind == .bags
+            // A tick says it happened. The clock alone can't.
+            let isKnown = isAtDestination ? flight.landingIsKnown : milestone.kind != .departure || flight.departureIsKnown
             return TimelineEntry(
                 title: title(for: milestone, flight: flight),
-                time: Fmt.time(milestone.date, airportIATA: iata) + dayMarker(for: milestone, flight: flight),
-                done: now >= milestone.date,
+                time: Fmt.time(milestone.date, airportIATA: isAtDestination ? flight.destinationIATA : flight.originIATA) + dayMarker(for: milestone, flight: flight),
+                done: isKnown && now >= milestone.date,
                 highlight: milestone.kind == next?.kind,
                 isEstimated: milestone.isEstimated)
         }
@@ -381,13 +493,13 @@ struct FlightDetailView: View {
         .cardStyle()
     }
 
-    // MARK: Inbound aircraft ("Where's my plane")
+    // MARK: The aircraft's previous flight
 
     @ViewBuilder
     private func inboundCard(_ flight: Flight) -> some View {
         if let inbound = flight.inbound {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Where's My Plane", systemImage: "location.viewfinder")
+                SectionHeader(title: "Your aircraft right now", systemImage: "location.viewfinder")
                 HStack(spacing: 12) {
                     Image(systemName: "airplane.arrival")
                         .font(.title3)
@@ -436,7 +548,7 @@ struct FlightDetailView: View {
                         value: "\(Fmt.grouped(GreatCircle.distanceMiles(from: origin.coordinate, to: dest.coordinate))) mi")
             }
 
-            // Seat is the one detail no provider knows, and the Passport's
+            // Seat is the one detail no provider knows, and the Logbook's
             // "top seat" stat is only as good as what gets typed here.
             HStack {
                 Text("Seat")
@@ -449,7 +561,8 @@ struct FlightDetailView: View {
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
-                    .frame(width: 90)
+                    .frame(minWidth: 90, minHeight: 44)
+                    .focused($seatIsFocused)
                     .onSubmit { commitSeat(flight) }
             }
             .padding(.vertical, 2)
@@ -469,7 +582,7 @@ struct FlightDetailView: View {
     private func weatherCards(_ flight: Flight) -> some View {
         if originMetar != nil || destinationMetar != nil {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Weather", systemImage: "cloud.sun.fill")
+                SectionHeader(title: "Weather now", systemImage: "cloud.sun.fill")
                 if let metar = originMetar {
                     weatherRow(iata: flight.originIATA, metar: metar)
                 }
@@ -510,16 +623,18 @@ struct FlightDetailView: View {
     // MARK: - Data loading
 
     private func loadIntel(_ flight: Flight) async {
-        signals = await FlightIntel.signals(for: flight)
-
-        if let origin = AirportDatabase.shared.airport(iata: flight.originIATA) {
-            originMetar = await WeatherService.shared.metar(for: origin)
-            originEvents = origin.isUS ? await FAAStatusService.shared.events(for: origin.iata) : []
-        }
-        if let dest = AirportDatabase.shared.airport(iata: flight.destinationIATA) {
-            destinationMetar = await WeatherService.shared.metar(for: dest)
-            destinationEvents = dest.isUS ? await FAAStatusService.shared.events(for: dest.iata) : []
-        }
+        let origin = AirportDatabase.shared.airport(iata: flight.originIATA)
+        let destination = AirportDatabase.shared.airport(iata: flight.destinationIATA)
+        async let signals = FlightIntel.signals(for: flight)
+        async let originWeather = FlightIntel.weather(at: origin)
+        async let destinationWeather = FlightIntel.weather(at: destination)
+        async let originEvents = FlightIntel.events(at: origin)
+        async let destinationEvents = FlightIntel.events(at: destination)
+        let answers = await (signals, originWeather, destinationWeather, originEvents, destinationEvents)
+        // The flight changed while this waited: the page has asked again by now,
+        // and these are about the old times.
+        guard self.flight?.lastUpdated == flight.lastUpdated else { return }
+        (self.signals, originMetar, destinationMetar, self.originEvents, self.destinationEvents) = answers
         rebuildForecast(flight)
     }
 
@@ -527,15 +642,15 @@ struct FlightDetailView: View {
     /// forecast has something to work from. Cheap on repeat visits: the store
     /// remembers when a route was last scanned.
     private func backfillHistory(_ flight: Flight) async {
-        guard !flight.hasFlown(), flight.phase != .cancelled else { return }
+        guard !flight.hasFlown(), flight.phase != .cancelled, !flight.isSample,
+              settings.hasScheduleService, record(for: flight) == nil else { return }
         guard history.needsBackfill(originIATA: flight.originIATA,
                                     destinationIATA: flight.destinationIATA) else { return }
 
         isBuildingForecast = true
         defer { isBuildingForecast = false }
 
-        let isDemo = settings.demoMode || settings.aeroDataBoxKey.isEmpty
-        let backfill = DelayHistoryBackfill(provider: settings.provider, isDemo: isDemo)
+        let backfill = DelayHistoryBackfill(provider: settings.searchProvider)
         let observations = await backfill.observations(for: flight)
         guard !Task.isCancelled else { return }
 
@@ -544,16 +659,25 @@ struct FlightDetailView: View {
                                destinationIATA: flight.destinationIATA)
     }
 
+    private func record(for flight: Flight) -> ArrivalForecaster.Record? {
+        OnTimeHistory.shared.profile(airline: flight.airlineCode, number: flight.flightNumber,
+                                     from: flight.originIATA, to: flight.destinationIATA,
+                                     departureHour: flight.departureHourLocal,
+                                     month: flight.originCalendar.component(.month, from: flight.scheduledDeparture))
+    }
+
     private func rebuildForecast(_ flight: Flight) {
+        let isToday = flight.isShapedByConditions()
         let context = ForecastContext(
             inboundDelayMinutes: flight.inbound?.delayMinutes ?? 0,
-            originEvents: originEvents,
-            destinationEvents: destinationEvents,
-            originIsIFR: isLowVisibility(originMetar),
-            destinationIsIFR: isLowVisibility(destinationMetar))
+            originEvents: isToday ? originEvents : [],
+            destinationEvents: isToday ? destinationEvents : [],
+            originIsIFR: isToday && isLowVisibility(originMetar),
+            destinationIsIFR: isToday && isLowVisibility(destinationMetar))
 
         forecast = ArrivalForecaster.forecast(for: flight,
                                               history: history.window(),
+                                              record: record(for: flight),
                                               context: context)
     }
 

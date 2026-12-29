@@ -80,15 +80,28 @@ enum FlightAlert: String, CaseIterable, Codable {
             }
         }
 
-        var detail: String {
+        /// What this group can really send. Gates, belts, cancellations and
+        /// aircraft swaps come only from a schedule service, which most people
+        /// don't have, so nothing promises them without one.
+        func detail(withScheduleService: Bool) -> String {
             switch self {
             case .checkIn:    return "When check-in opens, a day before you fly."
-            case .gate:       return "Boarding starts, gate closing, and gate changes."
-            case .movement:   return "Push-back, an hour before landing, and touchdown."
-            case .bags:       return "Which belt your bags are coming out on."
-            case .disruption: return "New delays, cancellations, diversions, and a late inbound aircraft."
+            case .gate:       return withScheduleService
+                ? "Boarding, gate closing, and gate changes."
+                : "When boarding should start and when the gate should close."
+            case .movement:   return "When it's due to leave, an hour before landing, and landing."
+            case .bags:       return withScheduleService
+                ? "Which belt your bags are coming out on."
+                : "About when your bags should be out."
+            case .disruption: return withScheduleService
+                ? "New delays, cancellations, diversions, and a late inbound aircraft."
+                : "When the aircraft's own signal shows it leaving or landing late."
             case .aircraft:   return "When the tail number or aircraft type assigned to your flight changes."
             }
+        }
+
+        static func available(withScheduleService: Bool) -> [Group] {
+            allCases.filter { withScheduleService || $0 != .aircraft }
         }
 
         var systemImage: String {

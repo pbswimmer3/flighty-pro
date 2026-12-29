@@ -56,7 +56,7 @@ struct AirportsView: View {
                 // One fetch covers every US airport — badge rows that have events.
                 let events = await FAAStatusService.shared.allEvents()
                 var counts: [String: Int] = [:]
-                for e in events { counts[e.airportIATA, default: 0] += 1 }
+                for e in events where e.holds(at: .now) { counts[e.airportIATA, default: 0] += 1 }
                 eventCounts = counts
             }
         }
@@ -71,7 +71,9 @@ struct AirportRow: View {
         HStack(spacing: 14) {
             Text(airport.iata)
                 .scaledFont(20, weight: .heavy)
-                .frame(width: 62, height: 44)
+                .padding(.horizontal, 8)
+                .frame(minWidth: 62, minHeight: 44)
+                .fixedSize()
                 .background(Theme.cardElevated)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {

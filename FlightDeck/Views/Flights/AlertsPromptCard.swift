@@ -9,6 +9,7 @@ import SwiftUI
 struct AlertsPromptCard: View {
     @EnvironmentObject private var notifications: NotificationService
     @EnvironmentObject private var store: FlightStore
+    @EnvironmentObject private var live: LiveStore
     @AppStorage("alertsPromptDismissed") private var dismissed = false
 
     var body: some View {
@@ -23,7 +24,9 @@ struct AlertsPromptCard: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Get boarding and landing alerts")
                             .scaledFont(15, weight: .heavy)
-                        Text("Scheduled on your phone from your flight times — no account, no server.")
+                        Text(live.isAvailable
+                             ? "Scheduled on your phone from your flight times. For flights you follow live, changes come as they happen."
+                             : "Scheduled on your phone from your flight times — no account, no server.")
                             .scaledFont(13, weight: .medium)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)

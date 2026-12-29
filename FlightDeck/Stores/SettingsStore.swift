@@ -97,31 +97,59 @@ final class SettingsStore: ObservableObject {
 
     // MARK: - Where flights come from
 
+    /// Set by the app. Without a server address it changes nothing.
+    weak var live: LiveStore?
+
+    /// Someone's own key comes before everything else: they chose it.
+    var ownService: AeroDataBoxProvider? {
+        usesOwnKey && !aeroDataBoxKey.isEmpty ? AeroDataBoxProvider(key: aeroDataBoxKey) : nil
+    }
+
+    @MainActor private var liveService: LiveStore? { live.flatMap { $0.isAvailable ? $0 : nil } }
+
     /// Gates, delays and cancellations come from a schedule service when there
     /// is one to ask.
-    var hasScheduleService: Bool { scheduleService != nil }
+    @MainActor var hasScheduleService: Bool { ownService != nil || liveService?.isInUse == true }
 
-    private var scheduleService: AeroDataBoxProvider? {
-        if usesOwnKey, !aeroDataBoxKey.isEmpty { return AeroDataBoxProvider(access: .userKey(aeroDataBoxKey)) }
-        return LiveService.provider
+    @MainActor var searchProvider: FlightDataProvider {
+        ownService ?? liveService.map { LiveSearchProvider(live: $0) } ?? OnDeviceProvider()
     }
-
-    var searchProvider: FlightDataProvider { scheduleService ?? OnDeviceProvider() }
 
     /// Decided per flight, because one list can hold all kinds.
-    func provider(for flight: Flight) -> FlightDataProvider {
+    @MainActor func provider(for flight: Flight, isAsked: Bool = false) -> FlightDataProvider {
         if flight.isSample { return SampleProvider() }
-        return scheduleService ?? OnDeviceProvider()
+        if let ownService { return ownService }
+        if let liveService, liveService.isFollowing(flight) { return LiveProvider(live: liveService, isAsked: isAsked) }
+        return OnDeviceProvider()
     }
-}
 
-/// The hosted relay described in `docs/live-service.md`. Off unless the build
-/// names one in Info.plist, and none does yet.
-enum LiveService {
-    static let baseURL: URL? = (Bundle.main.object(forInfoDictionaryKey: "FDLiveServiceURL") as? String)
-        .flatMap { $0.isEmpty ? nil : URL(string: $0) }
+    // MARK: Times copied from another week
 
-    static var provider: AeroDataBoxProvider? {
-        baseURL.map { AeroDataBoxProvider(access: .service(baseURL: $0, token: { await PlusStore.signedEntitlement() })) }
+    /// How close a flight has to be before its real schedule can be asked for.
+    /// `nil` when there is nobody to ask, or nobody who may be: the live service
+    /// hears nothing by itself about someone who never followed a flight.
+    @MainActor var confirmsWithinDays: Int? {
+        ownService != nil ? AeroDataBoxProvider.liveWindowDays : liveService?.hasFollowed == true ? LiveService.reachDays : nil
+    }
+
+    @MainActor func confirmingProvider(for flight: Flight) -> FlightDataProvider {
+        guard ownService == nil, let liveService, !liveService.isFollowing(flight) else { return provider(for: flight) }
+        return LiveSearchProvider(live: liveService)
+    }
+
+    /// Whoever replaces a flight's route and times with every answer. Changing
+    /// them in the app would last until the next one.
+    enum Keeper { case live, ownKey }
+
+    /// `nil` when they are the person's to change.
+    @MainActor func keeper(of flight: Flight) -> Keeper? {
+        guard flight.isLiveData else { return nil }
+        return ownService != nil ? .ownKey : liveService?.isFollowing(flight) == true ? .live : nil
+    }
+
+    /// Whether something that knows more than the aircraft's position is
+    /// keeping this flight up to date.
+    @MainActor func isKeptUpToDate(_ flight: Flight) -> Bool {
+        flight.isLiveData && (ownService != nil || liveService?.hasFreshNews(of: flight.id) == true)
     }
 }

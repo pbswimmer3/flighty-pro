@@ -1,0 +1,43 @@
+# Flight Dash live data. Nothing has been deployed from it yet.
+# deploy.js fills in the database, in a copy. Whether money may be spent, and how
+# much, isn't here: it is in the database, so putting a version online never
+# changes it.
+# The steps, and what each costs, are in docs/overhaul/live/GO_LIVE.md.
+name = "flightdash-live"
+main = "src/worker.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+# No second address for every earlier version.
+preview_urls = false
+
+# Request logs would put a flight number next to an IP address. Off, and only
+# src/log.js writes anything.
+[observability]
+enabled = false
+
+[triggers]
+# Two halves of the same work, so each has a run's full allowance (src/timer.js).
+crons = ["*/5 * * * *", "2,7,12,17,22,27,32,37,42,47,52,57 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "flightdash-live"
+database_id = "set-by-the-owner"
+migrations_dir = "migrations"
+
+[vars]
+# Live flights a month in a subscription. Where it is promised, and how to change
+# it, is in GO_LIVE.md.
+FLIGHTS_PER_BUYER = "10"
+# App Review and TestFlight buy in Apple's sandbox. Nobody with the app from the
+# App Store can, so this stays on.
+ALLOW_SANDBOX_PURCHASES = "1"
+
+# Secrets, given to Cloudflare by deploy.js, never here:
+#   SESSION_SECRET             any 32 or more random characters
+#   FLIGHTBYTE_KEY
+#   FLIGHTBYTE_WEBHOOK_SECRET  any random text; FlightByte signs with it
+#   APPLE_TEAM_ID
+#   DEVICECHECK_KEY_ID, DEVICECHECK_KEY
+#   APNS_KEY_ID, APNS_KEY
+#   CHECK_SECRET               a new one for every `node deploy.js check`

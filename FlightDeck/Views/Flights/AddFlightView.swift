@@ -8,6 +8,7 @@ import SwiftUI
 struct AddFlightView: View {
     @EnvironmentObject private var store: FlightStore
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var live: LiveStore
     @Environment(\.dismiss) private var dismiss
 
     @State private var flightNumber = ""
@@ -100,7 +101,7 @@ struct AddFlightView: View {
         } footer: {
             if let message {
                 Text(message).foregroundStyle(Theme.textPrimary)
-            } else if !settings.hasScheduleService {
+            } else if settings.ownService == nil, !live.isAvailable {
                 Text("Finds flights within the US on \(OnTimeHistory.airlineNames). For any other flight, import it or enter it below.").foregroundStyle(Theme.textSecondary)
             }
         }

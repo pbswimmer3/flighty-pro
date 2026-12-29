@@ -167,6 +167,6 @@ final class ImportWaysTests: XCTestCase {
 
     private func answerCalendarQuestion(_ answer: String) {
         let button = springboard.buttons[answer]
-        if button.waitForExistence(timeout: 5) { button.tap() }
+        if button.waitForExistence(timeout: 5) { button.answer() }
     }
 }

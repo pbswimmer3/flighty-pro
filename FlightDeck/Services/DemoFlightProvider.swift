@@ -143,7 +143,6 @@ enum DemoFlightProvider {
     }
 
     static func airlineName(for code: String) -> String {
-        let airline = code.count == 3 ? AirlineDirectory.airline(icao: code) : AirlineDirectory.airline(iata: code)
-        return airline?.name ?? code
+        AirlineDirectory.name(for: code)
     }
 }

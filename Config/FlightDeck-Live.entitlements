@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Not used by any build yet. FlightDeck.entitlements plus push, for when
+	     the App ID has the Push Notifications capability: with it switched off
+	     there, signing with this file fails. scripts/switch_live_on.py
+	     makes the project use it; see docs/overhaul/live/GO_LIVE.md. -->
+	<key>aps-environment</key>
+	<string>development</string>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.personal.flightdeck.shared</string>
+	</array>
+</dict>
+</plist>

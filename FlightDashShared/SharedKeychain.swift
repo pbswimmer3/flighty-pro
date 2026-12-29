@@ -3,16 +3,21 @@ import Security
 
 /// Small values the app keeps in the iOS Keychain.
 ///
-/// Two things live here. The user's AeroDataBox key, because an API key doesn't
-/// belong in a plist that ends up in unencrypted backups. And the snapshot the
-/// widgets draw: a widget is a separate process, and a keychain group is the
-/// one shared place that needs nothing registered in the developer portal
-/// (an App Group does).
+/// Two kinds of things live here. The user's AeroDataBox key, because an API key
+/// doesn't belong in a plist that ends up in unencrypted backups. And what the
+/// app shares with its extensions, such as the snapshot the widgets draw: each
+/// is a separate process, and a keychain group is the one shared place that
+/// needs nothing registered in the developer portal (an App Group does).
 enum SharedKeychain {
     enum Item: String, CaseIterable {
         case aeroDataBoxKey
         case widgetSnapshot
         case entitlement
+        /// Names this copy of the app to the live data service. Not a person.
+        case livePass
+        /// The flights followed live, for the extension that iOS runs with an
+        /// alert about one of them (`KeptFlights`).
+        case followedFlights
     }
 
     private static let service = "com.personal.flightdeck"
@@ -55,7 +60,7 @@ enum SharedKeychain {
     }
 
     /// No explicit access group: the first group in the entitlement is the
-    /// shared one in both the app and the widget extension, and that is the
+    /// shared one in the app and both its extensions, and that is the
     /// default for new items and searched on reads.
     private static func baseQuery(_ item: Item) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,

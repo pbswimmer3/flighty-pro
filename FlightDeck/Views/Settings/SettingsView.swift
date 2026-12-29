@@ -10,7 +10,9 @@ struct SettingsView: View {
     @State private var confirmClearHistory = false
     @State private var didSendTest = false
     @State private var showsPlus = false
+    @State private var showsLive = false
     @EnvironmentObject private var plus: PlusStore
+    @EnvironmentObject private var live: LiveStore
 
     private let privacyPolicyURL = URL(string: "https://pbswimmer3.github.io/flight-dash/privacy/")! // hosted from github.com/pbswimmer3/flight-dash (GitHub Pages)
 
@@ -33,6 +35,8 @@ struct SettingsView: View {
                             LabeledContent("Flight Dash Plus") { Text(plus.isUnlocked ? "On" : "See what's in it") }
                         }
                     }
+
+                    LiveSettingsSection(showsPlan: $showsLive)
 
                     // Only for people who set a key up in an earlier version.
                     if settings.hasHadOwnKey {
@@ -101,7 +105,7 @@ struct SettingsView: View {
                     } header: {
                         Text("About").foregroundStyle(Theme.textSecondary)
                     } footer: {
-                        Text("Flight Dash is an independent flight tracker. It has no account, and your flights stay on this device. Airport status comes from the FAA, weather from NOAA, live aircraft positions from the adsb.lol community network, and usual times and on-time records from the US Bureau of Transportation Statistics. Positions on maps are estimates — this is not an air-traffic-control tool and must never be used for navigation or separation. Not affiliated with any airline or data provider.").foregroundStyle(Theme.textSecondary)
+                        Text("Flight Dash is an independent flight tracker. It has no account, and your \(live.isAvailable ? "list of flights stays on this device. Only flights you follow live or look up go to Flight Dash's own service" : "flights stay on this device"). Airport status comes from the FAA, weather from NOAA, live aircraft positions from the adsb.lol community network, and usual times and on-time records from the US Bureau of Transportation Statistics. Positions on maps are estimates — this is not an air-traffic-control tool and must never be used for navigation or separation. Not affiliated with any airline or data provider.").foregroundStyle(Theme.textSecondary)
                     }
                 }
                 .listRowBackground(Theme.card)
@@ -111,6 +115,10 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .sheet(isPresented: $showsPlus) { PlusView() }
             .closesForLinks($showsPlus)
+            // Not on its row: a list builds the page of a row anew each time the
+            // row changes, and a tap on Close at that moment is lost.
+            .sheet(isPresented: $showsLive) { LivePlanView() }
+            .closesForLinks($showsLive)
             .confirmationDialog("Remove all tracked flights?",
                                 isPresented: $confirmClear,
                                 titleVisibility: .visible) {
@@ -215,7 +223,10 @@ struct SettingsView: View {
         case .notDetermined:
             return "Boarding, gate-close, departure, landing and baggage alerts are scheduled on your device, so they arrive even when Flight Dash isn't open."
         default:
-            return "Timed alerts (boarding, gate close, departure, landing, bags) are scheduled ahead on your device and arrive with the app closed. \(settings.hasScheduleService ? "New delays, gate moves and cancellations" : "Delays") are found when the app refreshes. iOS lets it do that now and then in the background, so open Flight Dash when it matters. There's no push server behind this app."
+            if live.sendsAlerts {
+                return "Timed alerts (boarding, gate close, departure, landing, bags) are scheduled ahead on your device. For flights you follow live, new delays, gate moves and cancellations are sent to this iPhone as they happen. Both arrive with the app closed."
+            }
+            return "Timed alerts (boarding, gate close, departure, landing, bags) are scheduled ahead on your device and arrive with the app closed. \(settings.hasScheduleService ? "New delays, gate moves and cancellations" : "Delays") are found when the app refreshes. iOS lets it do that now and then in the background, so open Flight Dash when it matters.\(live.isAvailable ? "" : " There's no push server behind this app.")"
         }
     }
 }

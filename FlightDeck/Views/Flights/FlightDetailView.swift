@@ -7,6 +7,7 @@ struct FlightDetailView: View {
     @EnvironmentObject private var store: FlightStore
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var history: DelayHistoryStore
+    @EnvironmentObject private var live: LiveStore
     @Environment(\.dynamicTypeSize) private var typeSize
     let flightID: UUID
 
@@ -57,6 +58,7 @@ struct FlightDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 sourceNotice(flight)
+                LiveCard(flight: flight)
                 projectionNotice(flight)
                 LiveActivityButton(flight: flight)
                 forecastCard(flight)
@@ -96,7 +98,7 @@ struct FlightDetailView: View {
             if let report = tracker.track?.report { store.ingest(report, for: flightID) }
         }
         .sheet(isPresented: $isEditing) {
-            FlightFormView(editing: flight)
+            FlightFormView(editing: flight, keeper: settings.keeper(of: flight))
         }
         .closesForLinks($isEditing)
         .task(id: flight.lastUpdated) {
@@ -120,7 +122,7 @@ struct FlightDetailView: View {
                     } label: {
                         Label("Refresh", systemImage: "arrow.clockwise")
                     }
-                    if !flight.isLiveData, !flight.isSample {
+                    if !flight.isSample {
                         Button { isEditing = true } label: {
                             Label("Edit Flight", systemImage: "pencil")
                         }
@@ -228,10 +230,11 @@ struct FlightDetailView: View {
                     .buttonStyle(TextButtonStyle())
             }
             .cardStyle()
-        } else if !flight.isLiveData, !flight.hasFlown() {
+        } else if !flight.isLiveData, !flight.hasFlown(), !live.isFollowing(flight) {
             VStack(alignment: .leading, spacing: 10) {
                 notice(icon: flight.hasUsualTimes ? "calendar" : "ticket", color: Theme.accent,
-                       title: flight.hasUsualTimes ? "Usual times, not confirmed" : "Times from your ticket",
+                       title: flight.hasUsualTimes ? "Usual times, not confirmed"
+                           : flight.source == .liveLookup ? "Times from the schedule" : "Times from your ticket",
                        text: (flight.hasUsualTimes
                               ? "These are the times \(flight.displayNumber) usually keeps. Check them against your ticket. "
                               : "")
@@ -271,8 +274,6 @@ struct FlightDetailView: View {
     private func projectionNotice(_ flight: Flight) -> some View {
         if let reference = flight.projectedFrom {
             let zone = flight.originAirport?.timeZone
-            let confirms = flight.scheduledDeparture
-                .addingTimeInterval(-Double(AeroDataBoxProvider.liveWindowDays) * 86_400)
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "calendar.badge.clock")
                     .scaledFont(15, weight: .bold, design: .default)
@@ -281,7 +282,7 @@ struct FlightDetailView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Projected schedule")
                         .scaledFont(14, weight: .bold)
-                    Text("The live feed doesn't reach this date yet, so these are \(flight.displayNumber)'s times from \(Fmt.dayAndDate(reference, tz: zone)). The real schedule replaces them the first time the app is open from about \(Fmt.dayAndDate(confirms, tz: zone)), with an alert if the times moved.")
+                    Text("The live feed doesn't reach this date yet, so these are \(flight.displayNumber)'s times from \(Fmt.dayAndDate(reference, tz: zone)). \(whenConfirmed(flight, tz: zone))")
                         .scaledFont(12, weight: .medium)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -290,6 +291,17 @@ struct FlightDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .cardStyle()
         }
+    }
+
+    /// Who will replace the times of a projected flight, and when.
+    private func whenConfirmed(_ flight: Flight, tz zone: TimeZone?) -> String {
+        guard let days = settings.confirmsWithinDays else {
+            return settings.live?.canFollow(flight) == true
+                ? "Follow it live to get the real schedule as soon as there is one, or check it against your ticket."
+                : "Check them against your ticket."
+        }
+        let day = Fmt.dayAndDate(flight.scheduledDeparture.addingTimeInterval(-Double(days) * 86_400), tz: zone)
+        return "The real schedule replaces them the first time the app is open from about \(day), with an alert if the times moved."
     }
 
     // MARK: Arrival forecast
@@ -643,14 +655,14 @@ struct FlightDetailView: View {
     /// remembers when a route was last scanned.
     private func backfillHistory(_ flight: Flight) async {
         guard !flight.hasFlown(), flight.phase != .cancelled, !flight.isSample,
-              settings.hasScheduleService, record(for: flight) == nil else { return }
+              let service = settings.ownService, record(for: flight) == nil else { return }
         guard history.needsBackfill(originIATA: flight.originIATA,
                                     destinationIATA: flight.destinationIATA) else { return }
 
         isBuildingForecast = true
         defer { isBuildingForecast = false }
 
-        let backfill = DelayHistoryBackfill(provider: settings.searchProvider)
+        let backfill = DelayHistoryBackfill(provider: service)
         let observations = await backfill.observations(for: flight)
         guard !Task.isCancelled else { return }
 

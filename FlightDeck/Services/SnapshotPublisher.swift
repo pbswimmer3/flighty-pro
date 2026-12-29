@@ -26,6 +26,18 @@ enum SnapshotPublisher {
         WidgetCenter.shared.reloadTimelines(ofKind: FlightSnapshot.widgetKind)
     }
 
+    /// One flight has changed, and the rest of the list isn't known here. One
+    /// that the widgets don't have stays out of them.
+    static func update(_ flight: Flight, at now: Date = .now) {
+        guard var list = FlightSnapshot.stored(), let index = list.firstIndex(where: { $0.id == flight.id }) else { return }
+        let old = list
+        if flight.isArchived(at: now) { list.remove(at: index) } else { list[index] = snapshot(of: flight, at: now) }
+        list.sort { $0.departure < $1.departure }
+        guard isVisiblyDifferent(list, from: old) else { return }
+        FlightSnapshot.save(list)
+        WidgetCenter.shared.reloadTimelines(ofKind: FlightSnapshot.widgetKind)
+    }
+
     /// Flights still ahead or in the air, soonest first. Samples only when
     /// there is no real flight in the list at all.
     static func snapshots(from flights: [Flight], at now: Date) -> [FlightSnapshot] {

@@ -180,9 +180,29 @@ extension FlightDraft {
             updated.timesAreUsual = nil
             if updated.source == .timetable { updated.source = .manual }
         }
+        if !sameFlight || fresh.departureTerminal != flight.departureTerminal || fresh.departureGate != flight.departureGate { updated.gateTerminal = nil }
         updated.departureTerminal = fresh.departureTerminal
         updated.departureGate = fresh.departureGate
         updated.seat = fresh.seat
+        return updated
+    }
+
+    /// The terminal, gate and seat, for a flight whose route and times a service
+    /// keeps. Only what was changed, and nothing the service has named by now.
+    /// - Parameter shown: the service's terminal, as the form showed it when the
+    ///   gate was typed. The flight may have moved to another one since.
+    func groundDetails(changedFrom offered: FlightDraft, on flight: Flight, gateIn shown: String?) -> Flight {
+        var updated = flight
+        if terminal != offered.terminal, !flight.isHeard(\.departureTerminal, \.departureTerminal) {
+            updated.departureTerminal = Self.cleaned(terminal)
+            updated.gateTerminal = nil
+        }
+        let place = shown ?? Self.cleaned(terminal)
+        if gate != offered.gate, !flight.isHeard(\.departureGate, \.departureGate), !GroundDetails.isAnother(updated.departureTerminal, than: place) {
+            updated.departureGate = Self.cleaned(gate)
+            updated.gateTerminal = updated.departureTerminal == nil ? place : nil
+        }
+        if seat != offered.seat { updated.seat = Self.cleaned(seat) }
         return updated
     }
 

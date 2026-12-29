@@ -200,6 +200,7 @@ FlightDeck/
 └── Resources/   airports, airlines, ontime.sqlite
 FlightDashShared/    What the app and the widgets both use
 FlightDashWidgets/   Home and Lock Screen widgets, Live Activity
+FlightDashAlerts/    Runs with an alert from the live service (built from the app's own files)
 ```
 
 A few choices worth knowing:
@@ -221,7 +222,8 @@ More detail:
 
 ## Not included
 
-A Watch app, push notifications, live gates and cancellations. Live traffic is volunteer-fed, so coverage is
+A Watch app. Live gates, delays, cancellations and alerts with the app closed are built but not
+switched on: [docs/live-service.md](docs/live-service.md). Live traffic is volunteer-fed, so coverage is
 patchy away from major hubs.
 
 > ⚠️ Not an ATC tool. Never use it for navigation or separation.

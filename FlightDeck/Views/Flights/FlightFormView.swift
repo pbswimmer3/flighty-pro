@@ -24,9 +24,16 @@ struct FlightFormView: View {
     @FocusState private var isTyping: Bool
 
     private let purpose: Purpose
-    private let offered: FlightDraft
+    /// What the form opened with. The page underneath goes on changing.
+    @State private var offered: FlightDraft
     /// Said at the top when the values came from somewhere worth doubting.
     private let hint: String?
+    /// Someone else keeps the route and times, and maybe the gate. Stays that way
+    /// while the form is open, even if live updates end meanwhile: it opened
+    /// without those fields, so it can't save them.
+    @State private var keeper: SettingsStore.Keeper?
+    /// The service's terminal at the time the gate was typed.
+    @State private var gateIn: String?
     /// Handed the finished draft instead of adding it, for the import review.
     private let onSave: ((FlightDraft) -> Void)?
     private let onAdded: () -> Void
@@ -35,18 +42,27 @@ struct FlightFormView: View {
         var draft = draft
         if draft.day == nil { draft.day = FlightDraft.phoneCalendar.dateComponents([.year, .month, .day], from: .now) }
         _draft = State(initialValue: draft)
-        offered = draft
+        _offered = State(initialValue: draft)
         _hasDeparture = State(initialValue: draft.departure != nil)
         _hasArrival = State(initialValue: draft.arrival != nil)
         purpose = .add
+        _keeper = State(initialValue: nil)
         self.hint = hint
         self.onSave = onSave
         self.onAdded = onAdded
     }
 
-    init(editing flight: Flight) {
-        offered = FlightDraft(editing: flight)
-        _draft = State(initialValue: offered)
+    /// - Parameter keeper: whoever would replace a changed route or time with
+    ///   the next answer. Those are then left out.
+    init(editing flight: Flight, keeper: SettingsStore.Keeper? = nil) {
+        _keeper = State(initialValue: keeper)
+        var draft = FlightDraft(editing: flight)
+        // The service's own aren't this form's to hand back: it may have taken
+        // them back by the time this is saved.
+        if keeper != nil, flight.isHeard(\.departureTerminal, \.departureTerminal) { draft.terminal = "" }
+        if keeper != nil, flight.isHeard(\.departureGate, \.departureGate) { draft.gate = "" }
+        _offered = State(initialValue: draft)
+        _draft = State(initialValue: draft)
         _hasDeparture = State(initialValue: true)
         _hasArrival = State(initialValue: true)
         purpose = .edit(flight)
@@ -66,8 +82,12 @@ struct FlightFormView: View {
                                 .foregroundStyle(Theme.textPrimary)
                         }
                     }
-                    flightSection
-                    timesSection
+                    if let keeper {
+                        keeperSection(keeper)
+                    } else {
+                        flightSection
+                        timesSection
+                    }
                     groundSection
                 }
                 .listRowBackground(Theme.card)
@@ -155,10 +175,47 @@ struct FlightFormView: View {
     }
 
     private var groundSection: some View {
-        Section(header: Text("Optional").foregroundStyle(Theme.textSecondary)) {
-            field("Terminal", text: $draft.terminal)
-            field("Gate", text: $draft.gate)
+        Section {
+            if let terminal = heard(\.departureTerminal, \.departureTerminal) { LabeledContent("Terminal", value: terminal) }
+            else { field("Terminal", text: $draft.terminal) }
+            if let gate = heard(\.departureGate, \.departureGate) { LabeledContent("Gate", value: gate) }
+            else { field("Gate", text: $draft.gate).onChange(of: draft.gate) { gateIn = heard(\.departureTerminal, \.departureTerminal) } }
             field("Seat", text: $draft.seat)
+        } header: {
+            Text(keeper == nil ? "Optional" : "Terminal, gate and seat").foregroundStyle(Theme.textSecondary)
+        } footer: {
+            if keeper != nil { Text(groundFooter).foregroundStyle(Theme.textSecondary) }
+        }
+    }
+
+    /// Why the rest of the form isn't here, and how to get it.
+    private func keeperSection(_ keeper: SettingsStore.Keeper) -> some View {
+        Section {
+            Label(Self.explain(keeper, number: draft.airlineCode + " " + draft.flightNumber), systemImage: "info.circle")
+                .scaledFont(14)
+                .foregroundStyle(Theme.textPrimary)
+        }
+    }
+
+    static func explain(_ keeper: SettingsStore.Keeper, number: String) -> String {
+        switch keeper {
+        case .live: "The route and times of \(number) come from live updates. To change them yourself, tap Stop Live Updates on the flight's page first."
+        case .ownKey: "The route and times of \(number) come from AeroDataBox. To change them yourself, turn off \u{201c}Use my AeroDataBox key\u{201d} in Settings first."
+        }
+    }
+
+    /// What the service says right now, which isn't the person's to change.
+    private func heard(_ detail: KeyPath<Flight, String?>, _ place: KeyPath<GroundDetails, String?>) -> String? {
+        guard keeper != nil, case .edit(let flight) = purpose, flight.isHeard(detail, place) else { return nil }
+        return flight[keyPath: detail]
+    }
+
+    private var groundFooter: String {
+        switch (heard(\.departureTerminal, \.departureTerminal) != nil, heard(\.departureGate, \.departureGate) != nil) {
+        case (true, true): "The terminal and gate come from there too, and change by themselves."
+        case (true, false): "The terminal comes from there too. Your gate stays until there is word of another one."
+        case (false, true): "The gate comes from there too. Your terminal stays until there is word of another one."
+        case (false, false): "Your terminal and gate stay until there is word of others."
         }
     }
 
@@ -238,7 +295,7 @@ struct FlightFormView: View {
 
     // MARK: - Values
 
-    private var isReady: Bool { draft.isComplete && draft.arrivalDate != nil }
+    private var isReady: Bool { keeper != nil || draft.isComplete && draft.arrivalDate != nil }
 
     /// Pickers work in the phone's own time zone. Only the parts matter: the
     /// draft puts them back together at the airport.
@@ -264,6 +321,10 @@ struct FlightFormView: View {
         } else if case .edit(let original) = purpose {
             // The flight may have moved on while the form was open.
             let current = store.flights.first { $0.id == original.id } ?? original
+            guard keeper == nil else {
+                store.update(draft.groundDetails(changedFrom: offered, on: current, gateIn: gateIn))
+                return dismiss()
+            }
             guard let updated = draft.applied(to: current) else { return }
             store.update(updated)
         } else {

@@ -28,6 +28,7 @@ struct AcknowledgementsView: View {
     """
 
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var live: LiveStore
 
     var body: some View {
         List {
@@ -45,8 +46,12 @@ struct AcknowledgementsView: View {
                            links: [("Source", "https://github.com/vradarserver/standing-data")])
                     source("Airline names and codes", "Wikidata, public domain (CC0).",
                            links: [("wikidata.org", "https://www.wikidata.org")])
-                    if settings.hasHadOwnKey || settings.hasScheduleService {
+                    if settings.hasHadOwnKey {
                         source("Flight data", "AeroDataBox", links: [("aerodatabox.com", "https://aerodatabox.com")])
+                    }
+                    if live.isAvailable {
+                        source("Live flight data", "FlightByte. For airports in Norway, flight data from Avinor.",
+                               links: [("flightbyte.dev", "https://flightbyte.dev"), ("avinor.no", "https://www.avinor.no")])
                     }
                     source("Maps", "Apple Maps")
                 }

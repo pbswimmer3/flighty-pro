@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 
 /// Where a flight is in its day, at a resolution people actually think in.
 ///
@@ -60,16 +60,6 @@ enum FlightStage: String, CaseIterable, Equatable {
         case .arrived:      return "checkmark.circle.fill"
         case .cancelled:    return "xmark.octagon.fill"
         case .diverted:     return "arrow.triangle.branch"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .cancelled, .diverted:            return Theme.red
-        case .gateClosing:                     return Theme.orange
-        case .boarding:                        return Theme.green
-        case .taxiingIn, .atGate, .arrived:    return Theme.green
-        default:                               return Theme.accent
         }
     }
 

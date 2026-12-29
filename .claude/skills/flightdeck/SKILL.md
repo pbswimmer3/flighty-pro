@@ -34,8 +34,11 @@ The target uses a **filesystem-synchronized root group**, so any `.swift` file
 added anywhere under `FlightDeck/` is compiled automatically — never edit
 `project.pbxproj` to add a file.
 
-Three more targets sit beside the app: `FlightDashWidgets` (widgets and Live
-Activity), `FlightDeckTests` (unit tests, scheme `FlightDeck`) and
+Four more targets sit beside the app: `FlightDashWidgets` (widgets and Live
+Activity), `FlightDashAlerts` (the notification service extension; it compiles
+some of the app's own files, listed in the project as its membership
+exceptions, so a file one of those starts to need goes on that list),
+`FlightDeckTests` (unit tests, scheme `FlightDeck`) and
 `FlightDeckUITests` (fresh-install walk-through, purchase, accessibility audit,
 launch time; scheme `FlightDeckUI`). Code both the app and the widgets need
 lives in `FlightDashShared/`.

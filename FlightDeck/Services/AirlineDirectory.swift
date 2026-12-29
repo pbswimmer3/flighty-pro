@@ -24,6 +24,11 @@ enum AirlineDirectory {
         return rows.compactMap { $0.count == 3 ? Airline(iata: $0[0], icao: $0[1], name: $0[2]) : nil }
     }()
 
+    /// The code stands in for a name nobody knows.
+    static func name(for code: String) -> String {
+        (code.count == 3 ? airline(icao: code) : airline(iata: code))?.name ?? code
+    }
+
     static func airline(iata code: String) -> Airline? {
         byIATA[code.uppercased()]
     }
